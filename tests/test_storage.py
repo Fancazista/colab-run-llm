@@ -1,0 +1,100 @@
+from pathlib import Path
+
+import pytest
+
+from colab_llm.storage import (
+    ModelPathResult,
+    ensure_drive_layout,
+    prepare_model_for_serving,
+    resolve_gguf_files,
+)
+
+
+def test_resolve_gguf_files_matches_single_file_and_ignores_mmproj():
+    repo_files = [
+        "README.md",
+        "mmproj-model-f16.gguf",
+        "Inkling-2-Mini-26B-Q4_K_M.gguf",
+        "Inkling-2-Mini-26B-Q8_0.gguf",
+    ]
+    resolved = resolve_gguf_files(repo_files, quant="Q4_K_M", fallback_quant="IQ4_XS")
+    assert resolved == ("Inkling-2-Mini-26B-Q4_K_M.gguf",)
+
+
+def test_resolve_gguf_files_matches_multishard_and_orders_shards():
+    repo_files = [
+        "Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf",
+        "Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+        "Qwen4-35B-A3B-Q4_K_M.gguf",
+    ]
+    resolved = resolve_gguf_files(repo_files, quant="Q8_0")
+    assert resolved == (
+        "Q8_0/Qwen4-35B-A3B-Q8_0-00001-of-00002.gguf",
+        "Q8_0/Qwen4-35B-A3B-Q8_0-00002-of-00002.gguf",
+    )
+
+
+def test_resolve_gguf_files_uses_fallback_quant():
+    repo_files = ["Qwen3.8-27B-IQ4_XS.gguf", "Qwen3.8-27B-Q8_0.gguf"]
+    resolved = resolve_gguf_files(repo_files, quant="Q4_K_M", fallback_quant="IQ4_XS")
+    assert resolved == ("Qwen3.8-27B-IQ4_XS.gguf",)
+
+
+def test_resolve_gguf_files_filters_by_filename_contains():
+    repo_files = [
+        "Qwen3.8-27B-CODER-IQ3_M.gguf",
+        "Qwen3.8-27B-CODER-MAX-MTP-IQ3_M.gguf",
+        "Qwen3.8-27B-CODER-MAX-MTP-IQ2_M.gguf",
+    ]
+    resolved = resolve_gguf_files(
+        repo_files,
+        quant="IQ3_M",
+        fallback_quant="IQ2_M",
+        filename_contains="MAX-MTP",
+    )
+    assert resolved == ("Qwen3.8-27B-CODER-MAX-MTP-IQ3_M.gguf",)
+
+
+def test_resolve_gguf_files_raises_when_neither_quant_found():
+    with pytest.raises(FileNotFoundError, match="No GGUF files found"):
+        resolve_gguf_files(["README.md"], quant="Q4_K_M", fallback_quant="IQ4_XS")
+
+
+def test_ensure_drive_layout_creates_expected_directories(tmp_path):
+    layout = ensure_drive_layout(tmp_path / "colab-llm")
+    assert layout["models"].is_dir()
+    assert layout["bin"].is_dir()
+    assert layout["logs"].is_dir()
+
+
+def test_stages_multishard_to_local_ssd_when_enough_free_space(tmp_path, monkeypatch):
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard1 = drive_dir / "model-00001-of-00002.gguf"
+    shard2 = drive_dir / "model-00002-of-00002.gguf"
+    shard1.write_bytes(b"1" * 1024)
+    shard2.write_bytes(b"2" * 1024)
+
+    ssd_dir = tmp_path / "ssd"
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 1_000, 9_000))
+    res = prepare_model_for_serving([shard1, shard2], ssd_dir, prefer_local_ssd=True)
+    assert isinstance(res, ModelPathResult)
+    assert res.source == "local_ssd"
+    assert res.use_no_mmap is False
+    assert res.model_path == ssd_dir / shard1.name
+    assert len(res.shard_paths) == 2
+    assert all(p.exists() for p in res.shard_paths)
+
+
+def test_falls_back_to_drive_no_mmap_when_ssd_low(tmp_path, monkeypatch):
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard1 = drive_dir / "model.gguf"
+    shard1.write_bytes(b"0" * 1024)
+
+    ssd_dir = tmp_path / "ssd"
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 9_500, 500))
+    res = prepare_model_for_serving([shard1], ssd_dir, prefer_local_ssd=True)
+    assert res.source == "drive_direct"
+    assert res.use_no_mmap is True
+    assert res.model_path == shard1

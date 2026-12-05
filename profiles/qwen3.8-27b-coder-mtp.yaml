@@ -1,0 +1,163 @@
+model_id: qwen3.8-27b-coder-mtp
+hf_repo: DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF
+architecture: dense
+filename_contains: MAX-MTP
+jinja: true
+sampling:
+  temp: 0.4
+  top_p: 0.90
+  top_k: 20
+  min_p: 0.05
+tiers:
+  t4_16gb:
+    single:
+      supported: true
+      quant: IQ3_M
+      fallback_quant: IQ2_M
+      ngl: 32
+      ctx_size: 32768
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: "on"
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags: []
+      estimated_vram_gb: 14.0
+    parallel:
+      supported: false
+      reason: "27B dense model does not fit multi-slot KV cache on 16GB VRAM; use single mode or GPU >= L4."
+  v100_16gb:
+    single:
+      supported: true
+      quant: IQ3_M
+      fallback_quant: IQ2_M
+      ngl: 32
+      ctx_size: 32768
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: auto
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags: []
+      estimated_vram_gb: 14.0
+    parallel:
+      supported: false
+      reason: "27B dense model does not fit multi-slot KV cache on 16GB VRAM; use single mode or GPU >= L4."
+  l4_24gb:
+    single:
+      supported: true
+      quant: Q4_K_M
+      fallback_quant: IQ4_XS
+      ngl: 99
+      ctx_size: 65536
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: "on"
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags: []
+      estimated_vram_gb: 21.5
+    parallel:
+      supported: true
+      quant: IQ4_XS
+      fallback_quant: Q3_K_M
+      ngl: 99
+      ctx_size: 65536
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: "on"
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags: []
+      estimated_vram_gb: 20.0
+  a100_40gb:
+    single:
+      supported: true
+      quant: Q6_K
+      fallback_quant: Q5_K_M
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: "on"
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags: []
+      estimated_vram_gb: 32.7
+    parallel:
+      supported: true
+      quant: Q5_K_M
+      fallback_quant: Q4_K_M
+      ngl: 99
+      ctx_size: 131072
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: "on"
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags: []
+      estimated_vram_gb: 29.9
+  a100_80gb:
+    single:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: "on"
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags: []
+      estimated_vram_gb: 61.3
+    parallel:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 262144
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: "on"
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags: []
+      estimated_vram_gb: 47.3
+  h100_80gb:
+    single:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: "on"
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags: []
+      estimated_vram_gb: 61.3
+    parallel:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 262144
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: "on"
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags: []
+      estimated_vram_gb: 47.3

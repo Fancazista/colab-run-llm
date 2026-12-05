@@ -1,0 +1,95 @@
+from pathlib import Path
+
+import pytest
+
+from colab_llm.profiles import ResolvedProfile
+from colab_llm.server import (
+    build_llama_server_cmd,
+    build_llama_server_env,
+    wait_for_server_ready,
+)
+from colab_llm.storage import ModelPathResult
+
+
+def _sample_profile(parallel: int = 2, cache_reuse: int | None = 256) -> ResolvedProfile:
+    return ResolvedProfile(
+        model_id="qwen4-35b-a3b",
+        hf_repo="orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        quant="Q4_K_M",
+        fallback_quant="IQ4_XS",
+        ngl=99,
+        ctx_size=131072,
+        parallel=parallel,
+        continuous_batching=parallel > 1,
+        cache_reuse=cache_reuse,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=("-ot", ".ffn_.*_exps.=CPU"),
+        sampling={"temp": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0},
+        estimated_vram_gb=12.0,
+    )
+
+
+def test_build_llama_server_cmd_never_includes_api_key_and_sets_required_flags():
+    prof = _sample_profile(parallel=2, cache_reuse=256)
+    mres = ModelPathResult(
+        model_path=Path("/drive/m-00001-of-00002.gguf"),
+        shard_paths=(Path("/drive/m-00001-of-00002.gguf"),),
+        use_no_mmap=True,
+        source="drive_direct",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, port=8080)
+    assert "--api-key" not in cmd
+    assert "--host" in cmd and cmd[cmd.index("--host") + 1] == "127.0.0.1"
+    assert "--port" in cmd and cmd[cmd.index("--port") + 1] == "8080"
+    assert "--alias" in cmd and cmd[cmd.index("--alias") + 1] == "qwen4-35b-a3b"
+    assert "--jinja" in cmd
+    assert "-cb" in cmd
+    assert "--cache-reuse" in cmd and cmd[cmd.index("--cache-reuse") + 1] == "256"
+    assert "--no-mmap" in cmd
+    assert "-ot" in cmd and ".ffn_.*_exps.=CPU" in cmd
+
+
+def test_build_llama_server_env_sets_llama_api_key():
+    env = build_llama_server_env("super_secret_key", base_env={"PATH": "/usr/bin"})
+    assert env["LLAMA_API_KEY"] == "super_secret_key"
+    assert env["PATH"] == "/usr/bin"
+
+
+def test_wait_for_server_ready_polls_health_then_authenticated_models():
+    calls: list[tuple[str, dict[str, str]]] = []
+    responses = [
+        (503, {}),
+        (200, {"status": "ok"}),
+        (200, {"data": [{"id": "qwen4-35b-a3b"}]}),
+    ]
+
+    def fake_get(url: str, headers: dict[str, str], timeout_s: float):
+        calls.append((url, headers))
+        return responses.pop(0)
+
+    models = wait_for_server_ready(
+        "http://127.0.0.1:8080",
+        api_key="tok123",
+        timeout_s=5.0,
+        poll_interval_s=0.0,
+        http_get=fake_get,
+    )
+    assert models == {"data": [{"id": "qwen4-35b-a3b"}]}
+    assert calls[0][0].endswith("/health")
+    assert calls[1][0].endswith("/health")
+    assert calls[2][0].endswith("/v1/models")
+    assert calls[2][1]["Authorization"] == "Bearer tok123"
+
+
+def test_wait_for_server_ready_raises_on_timeout():
+    with pytest.raises(TimeoutError, match="llama-server did not become ready"):
+        wait_for_server_ready(
+            "http://127.0.0.1:8080",
+            api_key="tok123",
+            timeout_s=0.01,
+            poll_interval_s=0.005,
+            http_get=lambda url, headers, timeout_s: (503, {}),
+        )

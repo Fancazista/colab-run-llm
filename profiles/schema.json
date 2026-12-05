@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Colab LLM Model Profile",
+  "type": "object",
+  "required": ["model_id", "hf_repo", "architecture", "sampling", "tiers"],
+  "additionalProperties": false,
+  "properties": {
+    "model_id": { "type": "string", "minLength": 1 },
+    "hf_repo": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
+    "architecture": { "type": "string", "enum": ["moe", "dense"] },
+    "filename_contains": { "type": ["string", "null"] },
+    "jinja": { "type": "boolean", "default": true },
+    "sampling": {
+      "type": "object",
+      "required": ["temp", "top_p", "top_k", "min_p"],
+      "additionalProperties": false,
+      "properties": {
+        "temp": { "type": "number", "minimum": 0 },
+        "top_p": { "type": "number", "minimum": 0, "maximum": 1 },
+        "top_k": { "type": "integer", "minimum": 0 },
+        "min_p": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "tiers": {
+      "type": "object",
+      "required": ["t4_16gb", "v100_16gb", "l4_24gb", "a100_40gb", "a100_80gb", "h100_80gb"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^(t4_16gb|v100_16gb|l4_24gb|a100_40gb|a100_80gb|h100_80gb)$": {
+          "type": "object",
+          "required": ["single", "parallel"],
+          "additionalProperties": false,
+          "properties": {
+            "single": { "$ref": "#/$defs/modeConfig" },
+            "parallel": { "$ref": "#/$defs/modeConfig" }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "modeConfig": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["supported", "reason"],
+          "additionalProperties": false,
+          "properties": {
+            "supported": { "const": false },
+            "reason": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "supported",
+            "quant",
+            "ngl",
+            "ctx_size",
+            "parallel",
+            "continuous_batching",
+            "flash_attn",
+            "cache_type_k",
+            "cache_type_v",
+            "estimated_vram_gb"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "supported": { "const": true },
+            "quant": { "type": "string", "minLength": 1 },
+            "fallback_quant": { "type": ["string", "null"] },
+            "ngl": { "type": "integer", "minimum": 0 },
+            "ctx_size": { "type": "integer", "minimum": 1024 },
+            "parallel": { "type": "integer", "minimum": 1 },
+            "continuous_batching": { "type": "boolean" },
+            "cache_reuse": { "type": ["integer", "null"], "minimum": 0 },
+            "flash_attn": { "type": "string", "enum": ["on", "off", "auto"] },
+            "cache_type_k": { "type": "string", "enum": ["f16", "q8_0", "q4_0"] },
+            "cache_type_v": { "type": "string", "enum": ["f16", "q8_0", "q4_0"] },
+            "extra_flags": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "estimated_vram_gb": { "type": "number", "minimum": 0.1 }
+          }
+        }
+      ]
+    }
+  }
+}

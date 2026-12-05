@@ -1,0 +1,189 @@
+"""Google Drive storage layout, dynamic HF GGUF resolution (single + split), and SSD staging."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+import hashlib
+import os
+from pathlib import Path
+import re
+import shutil
+from typing import Literal
+
+_SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class ModelPathResult:
+    """Resolved model path and I/O strategy for llama-server."""
+
+    model_path: Path
+    shard_paths: tuple[Path, ...]
+    use_no_mmap: bool
+    source: Literal["local_ssd", "drive_direct"]
+
+
+def ensure_drive_layout(drive_root: Path) -> dict[str, Path]:
+    """Create and return the standard persistent directory layout on Google Drive."""
+    layout = {
+        "models": drive_root / "models",
+        "bin": drive_root / "bin",
+        "logs": drive_root / "logs",
+    }
+    for directory in layout.values():
+        directory.mkdir(parents=True, exist_ok=True)
+    return layout
+
+
+def _match_quant_files(
+    repo_files: Sequence[str],
+    quant: str,
+    filename_contains: str | None = None,
+) -> list[str]:
+    token_re = re.compile(rf"(?:^|[^A-Za-z0-9]){re.escape(quant)}(?:[^A-Za-z0-9]|$)", re.IGNORECASE)
+    needle = filename_contains.lower() if filename_contains else None
+    candidates: list[str] = []
+    for path in repo_files:
+        lower = path.lower()
+        if not lower.endswith(".gguf"):
+            continue
+        name_lower = Path(path).name.lower()
+        if "mmproj" in name_lower:
+            continue
+        if needle and needle not in name_lower:
+            continue
+        if token_re.search(path):
+            candidates.append(path)
+    return sorted(candidates)
+
+
+def resolve_gguf_files(
+    repo_files: Sequence[str],
+    quant: str,
+    fallback_quant: str | None = None,
+    filename_contains: str | None = None,
+) -> tuple[str, ...]:
+    """Resolve single or multi-shard GGUF files for a target quantization (with fallback)."""
+    for candidate_quant in (quant, fallback_quant):
+        if not candidate_quant:
+            continue
+        matched = _match_quant_files(
+            repo_files,
+            candidate_quant,
+            filename_contains=filename_contains,
+        )
+        if not matched:
+            continue
+
+        # Prefer multi-shard group if shards exist, otherwise return the first single file.
+        sharded = [f for f in matched if _SHARD_RE.search(f)]
+        if sharded:
+            return tuple(sorted(sharded))
+        return (matched[0],)
+
+    raise FileNotFoundError(
+        f"No GGUF files found for quant={quant!r} (fallback={fallback_quant!r}, "
+        f"filename_contains={filename_contains!r})"
+    )
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def download_gguf_to_drive(
+    hf_repo: str,
+    quant: str,
+    fallback_quant: str | None,
+    drive_models_dir: Path,
+    hf_token: str | None = None,
+    repo_files: Sequence[str] | None = None,
+    filename_contains: str | None = None,
+) -> tuple[Path, ...]:
+    """Download single or multi-shard GGUF files from Hugging Face to Drive with hf_transfer."""
+    from huggingface_hub import HfApi, hf_hub_download
+
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+
+    files_list = (
+        list(repo_files)
+        if repo_files is not None
+        else HfApi(token=hf_token).list_repo_files(repo_id=hf_repo)
+    )
+    selected = resolve_gguf_files(
+        files_list,
+        quant=quant,
+        fallback_quant=fallback_quant,
+        filename_contains=filename_contains,
+    )
+
+    repo_dir = drive_models_dir / hf_repo.replace("/", "--")
+    repo_dir.mkdir(parents=True, exist_ok=True)
+
+    downloaded: list[Path] = []
+    for rel_path in selected:
+        local_path = Path(
+            hf_hub_download(
+                repo_id=hf_repo,
+                filename=rel_path,
+                local_dir=str(repo_dir),
+                token=hf_token,
+            )
+        )
+        sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
+        if not sidecar.exists():
+            sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
+        downloaded.append(local_path)
+
+    return tuple(downloaded)
+
+
+def prepare_model_for_serving(
+    drive_gguf_paths: Sequence[Path],
+    local_ssd_dir: Path,
+    prefer_local_ssd: bool = True,
+    safety_factor: float = 1.2,
+) -> ModelPathResult:
+    """Stage GGUF shards to local SSD when disk space suffices, else serve from Drive (--no-mmap)."""
+    if not drive_gguf_paths:
+        raise ValueError("drive_gguf_paths must contain at least one GGUF file")
+
+    paths = tuple(Path(p) for p in drive_gguf_paths)
+    if not prefer_local_ssd:
+        return ModelPathResult(
+            model_path=paths[0],
+            shard_paths=paths,
+            use_no_mmap=True,
+            source="drive_direct",
+        )
+
+    total_bytes = sum(p.stat().st_size for p in paths)
+    probe_dir = local_ssd_dir if local_ssd_dir.exists() else local_ssd_dir.parent
+    _, _, free_bytes = shutil.disk_usage(probe_dir)
+
+    if free_bytes >= int(total_bytes * safety_factor):
+        local_ssd_dir.mkdir(parents=True, exist_ok=True)
+        staged: list[Path] = []
+        for src in paths:
+            dst = local_ssd_dir / src.name
+            if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+                shutil.copy2(src, dst)
+            staged.append(dst)
+        return ModelPathResult(
+            model_path=staged[0],
+            shard_paths=tuple(staged),
+            use_no_mmap=False,
+            source="local_ssd",
+        )
+
+    return ModelPathResult(
+        model_path=paths[0],
+        shard_paths=paths,
+        use_no_mmap=True,
+        source="drive_direct",
+    )

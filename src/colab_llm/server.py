@@ -1,0 +1,133 @@
+"""llama-server command builder, environment setup, launch, and readiness healthcheck."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+import json
+import os
+from pathlib import Path
+import subprocess
+import time
+from typing import Any
+import urllib.error
+import urllib.request
+
+from colab_llm.profiles import ResolvedProfile
+from colab_llm.storage import ModelPathResult
+
+HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
+
+
+def _default_http_get(url: str, headers: dict[str, str], timeout_s: float) -> tuple[int, dict[str, Any]]:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            payload = json.loads(raw) if raw.strip() else {}
+            return (resp.status, payload)
+    except urllib.error.HTTPError as exc:
+        return (exc.code, {})
+    except (OSError, ValueError):
+        return (0, {})
+
+
+def build_llama_server_cmd(
+    binary: Path,
+    profile: ResolvedProfile,
+    model_res: ModelPathResult,
+    host: str = "127.0.0.1",
+    port: int = 8080,
+) -> list[str]:
+    """Build llama-server CLI arguments without exposing secrets on the command line."""
+    cmd = [
+        str(binary),
+        "-m",
+        str(model_res.model_path),
+        "--host",
+        host,
+        "--port",
+        str(port),
+        "--alias",
+        profile.model_id,
+        "-ngl",
+        str(profile.ngl),
+        "-c",
+        str(profile.ctx_size),
+        "-np",
+        str(profile.parallel),
+        "-fa",
+        profile.flash_attn,
+        "-ctk",
+        profile.cache_type_k,
+        "-ctv",
+        profile.cache_type_v,
+    ]
+    if profile.jinja:
+        cmd.append("--jinja")
+    if profile.continuous_batching:
+        cmd.append("-cb")
+    if profile.cache_reuse is not None:
+        cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
+    if model_res.use_no_mmap:
+        cmd.append("--no-mmap")
+    if profile.extra_flags:
+        cmd.extend(profile.extra_flags)
+    return cmd
+
+
+def build_llama_server_env(
+    api_key: str,
+    base_env: Mapping[str, str] | None = None,
+    lib_dir: Path | None = None,
+) -> dict[str, str]:
+    """Build process environment with LLAMA_API_KEY and optional LD_LIBRARY_PATH."""
+    if not api_key or not api_key.strip():
+        raise ValueError("api_key must be a non-empty string")
+    env = dict(os.environ if base_env is None else base_env)
+    env["LLAMA_API_KEY"] = api_key
+    if lib_dir is not None:
+        existing = env.get("LD_LIBRARY_PATH", "")
+        env["LD_LIBRARY_PATH"] = f"{lib_dir}:{existing}" if existing else str(lib_dir)
+    return env
+
+
+def start_llama_server(
+    binary: Path,
+    profile: ResolvedProfile,
+    model_res: ModelPathResult,
+    api_key: str,
+    log_path: Path | None = None,
+    host: str = "127.0.0.1",
+    port: int = 8080,
+) -> subprocess.Popen:
+    """Launch llama-server as a background subprocess bound to loopback."""
+    cmd = build_llama_server_cmd(binary, profile, model_res, host=host, port=port)
+    env = build_llama_server_env(api_key, lib_dir=binary.parent)
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("ab") as log_fh:
+            return subprocess.Popen(cmd, env=env, stdout=log_fh, stderr=subprocess.STDOUT)
+    return subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def wait_for_server_ready(
+    base_url: str,
+    api_key: str,
+    timeout_s: float = 300.0,
+    poll_interval_s: float = 2.0,
+    http_get: HttpGetFn = _default_http_get,
+) -> dict[str, Any]:
+    """Poll /health until HTTP 200, then verify authenticated GET /v1/models."""
+    root = base_url.rstrip("/")
+    deadline = time.monotonic() + timeout_s
+    auth_headers = {"Authorization": f"Bearer {api_key}"}
+
+    while time.monotonic() < deadline:
+        status, _ = http_get(f"{root}/health", {}, 5.0)
+        if status == 200:
+            m_status, models_payload = http_get(f"{root}/v1/models", auth_headers, 10.0)
+            if m_status == 200:
+                return models_payload
+        time.sleep(poll_interval_s)
+
+    raise TimeoutError(f"llama-server did not become ready at {root} within {timeout_s}s")
