@@ -163,11 +163,10 @@ def prepare_model_for_serving(
         )
 
     total_bytes = sum(p.stat().st_size for p in paths)
-    probe_dir = local_ssd_dir if local_ssd_dir.exists() else local_ssd_dir.parent
-    _, _, free_bytes = shutil.disk_usage(probe_dir)
+    local_ssd_dir.mkdir(parents=True, exist_ok=True)
+    _, _, free_bytes = shutil.disk_usage(local_ssd_dir)
 
     if free_bytes >= int(total_bytes * safety_factor):
-        local_ssd_dir.mkdir(parents=True, exist_ok=True)
         staged: list[Path] = []
         for src in paths:
             dst = local_ssd_dir / src.name

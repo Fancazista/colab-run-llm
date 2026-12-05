@@ -98,3 +98,28 @@ def test_falls_back_to_drive_no_mmap_when_ssd_low(tmp_path, monkeypatch):
     assert res.source == "drive_direct"
     assert res.use_no_mmap is True
     assert res.model_path == shard1
+
+
+def test_prepare_model_for_serving_creates_nested_missing_ssd_dir_before_disk_usage(
+    tmp_path, monkeypatch
+):
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard1 = drive_dir / "model.gguf"
+    shard1.write_bytes(b"0" * 1024)
+
+    ssd_dir = tmp_path / "missing_parent" / "models" / "m1"
+    probed_paths: list[Path] = []
+
+    def fake_disk_usage(path):
+        p = Path(path)
+        assert p.exists(), f"disk_usage called on non-existent path: {p}"
+        probed_paths.append(p)
+        return (10_000, 1_000, 9_000)
+
+    monkeypatch.setattr("shutil.disk_usage", fake_disk_usage)
+    res = prepare_model_for_serving([shard1], ssd_dir, prefer_local_ssd=True)
+    assert probed_paths == [ssd_dir]
+    assert ssd_dir.is_dir()
+    assert res.source == "local_ssd"
+    assert res.model_path == ssd_dir / shard1.name
