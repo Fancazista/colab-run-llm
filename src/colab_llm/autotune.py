@@ -1,0 +1,106 @@
+"""Pure runtime auto-tuning decision engine for llama-server."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class AutoTuneDecision:
+    """Computed runtime flags and diagnostics for llama-server."""
+
+    lazy_mode: str | None
+    cache_ram_mb: int | None
+    load_mode: str | None
+    threads: int | None
+    threads_batch: int | None
+    should_prewarm_ple: bool
+    reasons: tuple[str, ...] = ()
+
+
+def compute_autotune_decision(
+    *,
+    system_ram_gb: float | None,
+    available_ram_gb: float | None = None,
+    vram_mb: int | None = None,
+    physical_cores: int | None = None,
+    ple_size_gb: float = 0.0,
+    use_no_mmap: bool = False,
+    has_cpu_offload: bool = False,
+) -> AutoTuneDecision:
+    """Compute safe, deterministic runtime flags from detected Colab resources."""
+    del vram_mb  # Reserved for future dynamic VRAM-aware tuning.
+    reasons: list[str] = []
+
+    effective_avail_gb: float | None
+    if available_ram_gb is not None:
+        effective_avail_gb = available_ram_gb
+    elif system_ram_gb is not None:
+        effective_avail_gb = system_ram_gb * 0.85
+    else:
+        effective_avail_gb = None
+
+    lazy_mode: str | None = None
+    if ple_size_gb > 0.0:
+        if use_no_mmap:
+            lazy_mode = "off"
+            reasons.append("lazy_mode=off (use_no_mmap requires non-mmap load)")
+        elif effective_avail_gb is not None and effective_avail_gb >= ple_size_gb + 6.0:
+            lazy_mode = "off"
+            reasons.append(
+                f"lazy_mode=off (avail={effective_avail_gb:.1f}GB >= ple={ple_size_gb:.1f}GB+6GB)"
+            )
+        else:
+            lazy_mode = "on"
+            reasons.append("lazy_mode=on (tight or unknown RAM)")
+
+    load_mode: str | None = None
+    if use_no_mmap:
+        load_mode = "none"
+        reasons.append("load_mode=none (use_no_mmap)")
+    elif lazy_mode == "on":
+        load_mode = "mmap"
+        reasons.append("load_mode=mmap (required by lazy_mode=on)")
+    elif has_cpu_offload:
+        load_mode = "none"
+        reasons.append("load_mode=none (cpu offload without lazy_mode=on)")
+
+    if effective_avail_gb is None or effective_avail_gb < 20.0:
+        cache_ram_mb = 0
+        reasons.append("cache_ram=0 (tight or unknown RAM)")
+    else:
+        ple_resident_gb = ple_size_gb if lazy_mode == "off" else 0.0
+        offload_overhead_gb = 6.0 if has_cpu_offload else 2.0
+        residual_gb = effective_avail_gb - ple_resident_gb - offload_overhead_gb
+        if residual_gb < 8.0:
+            cache_ram_mb = 0
+        elif residual_gb < 24.0:
+            cache_ram_mb = 4096
+        elif residual_gb < 48.0:
+            cache_ram_mb = 8192
+        else:
+            cache_ram_mb = 16384
+        reasons.append(f"cache_ram={cache_ram_mb} (residual={residual_gb:.1f}GB)")
+
+    threads: int | None = None
+    threads_batch: int | None = None
+    if physical_cores is not None and physical_cores > 0:
+        threads = max(1, physical_cores)
+        threads_batch = threads
+        reasons.append(f"threads={threads} (physical_cores)")
+
+    should_prewarm_ple = bool(
+        ple_size_gb > 0.0 and lazy_mode == "off" and load_mode in (None, "mmap")
+    )
+    if should_prewarm_ple:
+        reasons.append("prewarm_ple=True")
+
+    return AutoTuneDecision(
+        lazy_mode=lazy_mode,
+        cache_ram_mb=cache_ram_mb,
+        load_mode=load_mode,
+        threads=threads,
+        threads_batch=threads_batch,
+        should_prewarm_ple=should_prewarm_ple,
+        reasons=tuple(reasons),
+    )

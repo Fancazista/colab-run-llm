@@ -667,3 +667,18 @@ def test_schema_and_resolve_profile_cross_repo_aux_and_ple(tmp_path: Path) -> No
     assert resolved.effective_mtp_repo == "unsloth/Qwen4-35B-A3B-GGUF"
     assert resolved.ple_filename == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
     assert resolved.effective_ple_repo == "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+
+
+def test_profiles_do_not_hardcode_autotuned_flags():
+    import yaml
+
+    forbidden = {"--lazy-mode", "--cache-ram", "--load-mode"}
+    for path in sorted(Path("profiles").glob("*/*.yaml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for tier, modes in (data.get("tiers") or {}).items():
+            for mode_name, mode_cfg in (modes or {}).items():
+                flags = mode_cfg.get("extra_flags") or []
+                found = [
+                    f for f in flags if any(f == x or f.startswith(f"{x}=") for x in forbidden)
+                ]
+                assert not found, f"{path} {tier}.{mode_name} hardcodes {found}"

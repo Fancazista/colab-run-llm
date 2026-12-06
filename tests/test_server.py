@@ -66,7 +66,7 @@ def test_build_llama_server_cmd_uses_dio_for_local_ssd_when_tensor_override_pres
     )
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
     assert cmd.count("--load-mode") == 1
-    assert cmd[cmd.index("--load-mode") + 1] == "dio"
+    assert cmd[cmd.index("--load-mode") + 1] == "none"
     assert cmd.count("--no-warmup") == 1
     assert "-ot" in cmd
 
@@ -502,7 +502,7 @@ def test_build_cmd_emits_ple_and_skips_dio_when_ple_present() -> None:
 
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
     assert "--ple" in cmd and cmd[cmd.index("--ple") + 1] == str(ple)
-    assert "--load-mode" not in cmd
+    assert "--load-mode" in cmd and cmd[cmd.index("--load-mode") + 1] == "none"
 
 
 def test_build_llama_server_cmd_injects_cache_ram_zero_on_low_ram(tmp_path) -> None:
@@ -539,4 +539,68 @@ def test_build_llama_server_cmd_injects_cache_ram_zero_on_low_ram(tmp_path) -> N
     cmd_high = build_llama_server_cmd(
         tmp_path / "llama-server", profile, model_res, system_ram_gb=53.0
     )
-    assert "--cache-ram" not in cmd_high
+    assert "--cache-ram" in cmd_high
+    assert int(cmd_high[cmd_high.index("--cache-ram") + 1]) >= 4096
+
+
+def test_build_llama_server_cmd_autotunes_high_ram_with_ple(tmp_path: Path) -> None:
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**prof.__dict__, "extra_flags": ("--n-cpu-moe", "4")})
+    ple = tmp_path / "ngram.gguf"
+    ple.write_bytes(b"\x00" * 1024)
+    mres = ModelPathResult(
+        model_path=tmp_path / "m.gguf",
+        shard_paths=(tmp_path / "m.gguf",),
+        use_no_mmap=False,
+        source="local_ssd",
+        ple_path=ple,
+    )
+    cmd = build_llama_server_cmd(
+        Path("/bin/llama-server"),
+        prof,
+        mres,
+        system_ram_gb=51.0,
+        available_ram_gb=46.0,
+        vram_mb=15360,
+        physical_cores=4,
+    )
+    assert cmd[cmd.index("--lazy-mode") + 1] == "off"
+    assert cmd[cmd.index("--load-mode") + 1] == "none"
+    assert int(cmd[cmd.index("--cache-ram") + 1]) >= 4096
+    assert cmd[cmd.index("-t") + 1] == "4"
+    assert cmd[cmd.index("-tb") + 1] == "4"
+
+
+def test_build_llama_server_cmd_respects_explicit_extra_flags_over_autotune(
+    tmp_path: Path,
+) -> None:
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(
+        **{
+            **prof.__dict__,
+            "extra_flags": ("--lazy-mode", "on", "--cache-ram", "1234", "-t", "2"),
+        }
+    )
+    ple = tmp_path / "ngram.gguf"
+    ple.write_bytes(b"\x00" * 1024)
+    mres = ModelPathResult(
+        model_path=tmp_path / "m.gguf",
+        shard_paths=(tmp_path / "m.gguf",),
+        use_no_mmap=False,
+        source="local_ssd",
+        ple_path=ple,
+    )
+    cmd = build_llama_server_cmd(
+        Path("/bin/llama-server"),
+        prof,
+        mres,
+        system_ram_gb=51.0,
+        available_ram_gb=46.0,
+        physical_cores=4,
+    )
+    assert cmd.count("--lazy-mode") == 1
+    assert cmd[cmd.index("--lazy-mode") + 1] == "on"
+    assert cmd.count("--cache-ram") == 1
+    assert cmd[cmd.index("--cache-ram") + 1] == "1234"
+    assert cmd.count("-t") == 1
+    assert cmd[cmd.index("-t") + 1] == "2"

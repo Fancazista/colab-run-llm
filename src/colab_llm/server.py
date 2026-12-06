@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from colab_llm.autotune import compute_autotune_decision
 from colab_llm.logging_mgr import redact_text
 from colab_llm.profiles import ResolvedProfile
 from colab_llm.storage import ModelPathResult
@@ -54,6 +55,9 @@ def build_llama_server_cmd(
     mtp_path: Path | None = None,
     ple_path: Path | None = None,
     system_ram_gb: float | None = None,
+    available_ram_gb: float | None = None,
+    vram_mb: int | None = None,
+    physical_cores: int | None = None,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -94,15 +98,40 @@ def build_llama_server_cmd(
     if "--no-warmup" not in profile.extra_flags:
         cmd.append("--no-warmup")
     effective_ple = ple_path if ple_path is not None else model_res.ple_path
-    has_tensor_override = "-ot" in profile.extra_flags or "--override-tensor" in profile.extra_flags
+    ple_size_gb = 0.0
+    if effective_ple is not None:
+        try:
+            ple_size_gb = effective_ple.stat().st_size / (1024.0**3)
+        except OSError:
+            ple_size_gb = 0.0
+    has_cpu_offload = any(
+        flag in ("-ot", "--override-tensor", "--n-cpu-moe", "-ncmoe")
+        or flag.startswith("--override-tensor=")
+        or flag.startswith("--n-cpu-moe=")
+        for flag in profile.extra_flags
+    )
+    decision = compute_autotune_decision(
+        system_ram_gb=system_ram_gb,
+        available_ram_gb=available_ram_gb,
+        vram_mb=vram_mb,
+        physical_cores=physical_cores,
+        ple_size_gb=ple_size_gb,
+        use_no_mmap=model_res.use_no_mmap,
+        has_cpu_offload=has_cpu_offload,
+    )
     has_load_mode = any(
         flag == "--load-mode" or flag.startswith("--load-mode=") for flag in profile.extra_flags
     )
     if not has_load_mode:
-        if model_res.use_no_mmap:
-            cmd.extend(["--load-mode", "none"])
-        elif has_tensor_override and effective_ple is None:
+        if decision.load_mode is not None:
+            cmd.extend(["--load-mode", decision.load_mode])
+        elif has_cpu_offload and effective_ple is None:
             cmd.extend(["--load-mode", "dio"])
+    has_lazy_mode = any(
+        flag == "--lazy-mode" or flag.startswith("--lazy-mode=") for flag in profile.extra_flags
+    )
+    if not has_lazy_mode and decision.lazy_mode is not None:
+        cmd.extend(["--lazy-mode", decision.lazy_mode])
     has_ple = any(
         flag in ("--ple", "--shard") or flag.startswith("--ple=") or flag.startswith("--shard=")
         for flag in profile.extra_flags
@@ -145,8 +174,23 @@ def build_llama_server_cmd(
     has_cache_ram = any(
         flag == "--cache-ram" or flag.startswith("--cache-ram=") for flag in profile.extra_flags
     )
-    if system_ram_gb is not None and system_ram_gb < 24.0 and not has_cache_ram:
-        cmd.extend(["--cache-ram", "0"])
+    if (
+        not has_cache_ram
+        and (system_ram_gb is not None or available_ram_gb is not None)
+        and decision.cache_ram_mb is not None
+    ):
+        cmd.extend(["--cache-ram", str(decision.cache_ram_mb)])
+    has_threads = any(
+        flag in ("-t", "--threads") or flag.startswith("--threads=") for flag in profile.extra_flags
+    )
+    if not has_threads and decision.threads is not None:
+        cmd.extend(["-t", str(decision.threads)])
+    has_threads_batch = any(
+        flag in ("-tb", "--threads-batch") or flag.startswith("--threads-batch=")
+        for flag in profile.extra_flags
+    )
+    if not has_threads_batch and decision.threads_batch is not None:
+        cmd.extend(["-tb", str(decision.threads_batch)])
     return cmd
 
 

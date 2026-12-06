@@ -73,7 +73,8 @@
   - `load_session_secrets()` checks Colab Secrets (`LLM_API_KEY`, `HF_TOKEN`), falls back to the `LLM_API_KEY` environment variable, and otherwise generates a 256-bit ephemeral key via `secrets.token_urlsafe(32)`.
   - `LLAMA_API_KEY` is injected exclusively through the subprocess environment (never on the command line).
   - `redact_text()` strips explicit session secrets plus defensive patterns (`Authorization: Bearer|Basic ...`, `LLAMA_API_KEY=...`, `github_pat_...`, `ghp_...`, `hf_...`) before writing logs, `run_summary.json`, `runs_index.jsonl`, or `.zip` exports.
-- **Hardware Auto-Tuning & `--kv-unified` (`src/colab_llm/hardware.py`, `src/colab_llm/profiles.py`, `src/colab_llm/server.py`):**
+- **Runtime Auto-Tuning (`src/colab_llm/autotune.py`, `src/colab_llm/server.py`):**
+  - Dynamically computes `--lazy-mode` (`off` when `available_ram_gb >= ple_size_gb + 6.0`, else `on`), `--load-mode` (`none` for Drive FUSE or CPU offload without lazy-mode, `mmap` when `lazy-mode=on`), proportional `--cache-ram` (`0` on `<20 GB` RAM, `4096`/`8192`/`16384` MiB on High-RAM), `-t`/`-tb` from `physical_cores`, and `should_prewarm_ple` from real Colab resources. Explicit `profile.extra_flags` always take precedence.
   - `detect_gpu()` queries `nvidia-smi` and maps the GPU to one of 6 tiers: `t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb` (plus its CUDA compute capability `sm_XX` for binary caching/CMake fallback).
   - `resolve_profile()` validates `profiles/<owner>/<model>.yaml` against `profiles/schema.json` (enforcing `<owner>/<model>` namespacing and `model_id == model_slug`) and rejects unsupported GPU/mode combinations with an explicit reason.
   - `build_llama_server_cmd()` automatically appends `--kv-unified` whenever `parallel > 1` and forwards the profile's `sampling` defaults (`--temp`, `--top-p`, `--top-k`, `--min-p`) unless overridden in `extra_flags`; per-request sampling parameters sent by clients always take precedence over server CLI defaults.
@@ -236,6 +237,7 @@ colab-run-llm/
 │   ├── profiles.py                 # YAML profile loader, JSON Schema validator, resolver
 │   ├── proxy.py                    # Stdlib HTTP/SSE KeepaliveProxyServer & telemetry collector
 │   ├── secrets_mgr.py              # Colab Secrets / env / CSPRNG secret loader & redactor
+│   ├── autotune.py                 # Pure runtime auto-tuning for lazy-mode, load-mode, cache-ram & threads
 │   ├── server.py                   # llama-server CLI builder, env setup, launcher & healthcheck
 │   ├── storage.py                  # HF GGUF single/split resolver, hf_xet download & SSD staging
 │   └── tunnel.py                   # cloudflared Quick Tunnel launcher, auth verifier & SessionWatchdog

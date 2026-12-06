@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from colab_llm.autotune import AutoTuneDecision, compute_autotune_decision
+
+
+def test_t4_free_12gb_with_ple_uses_lazy_on_and_zero_cache_ram():
+    d = compute_autotune_decision(
+        system_ram_gb=12.7,
+        available_ram_gb=10.5,
+        vram_mb=15360,
+        physical_cores=1,
+        ple_size_gb=20.27,
+        use_no_mmap=False,
+        has_cpu_offload=True,
+    )
+    assert isinstance(d, AutoTuneDecision)
+    assert d.lazy_mode == "on"
+    assert d.cache_ram_mb == 0
+    assert d.load_mode == "mmap"
+    assert d.should_prewarm_ple is False
+    assert d.threads == 1
+    assert d.threads_batch == 1
+
+
+def test_t4_high_ram_51gb_with_ple_and_offload_uses_lazy_off_load_none_and_cache_ram():
+    d = compute_autotune_decision(
+        system_ram_gb=51.0,
+        available_ram_gb=46.0,
+        vram_mb=15360,
+        physical_cores=4,
+        ple_size_gb=20.27,
+        use_no_mmap=False,
+        has_cpu_offload=True,
+    )
+    assert d.lazy_mode == "off"
+    assert d.load_mode == "none"
+    assert d.cache_ram_mb == 4096
+    assert d.should_prewarm_ple is False
+    assert d.threads == 4
+    assert d.threads_batch == 4
+
+
+def test_a100_80gb_167gb_ram_full_gpu_with_ple_prewarms_and_uses_max_cache_ram():
+    d = compute_autotune_decision(
+        system_ram_gb=167.0,
+        available_ram_gb=155.0,
+        vram_mb=81920,
+        physical_cores=6,
+        ple_size_gb=20.27,
+        use_no_mmap=False,
+        has_cpu_offload=False,
+    )
+    assert d.lazy_mode == "off"
+    assert d.load_mode is None
+    assert d.cache_ram_mb == 16384
+    assert d.should_prewarm_ple is True
+    assert d.threads == 6
+    assert d.threads_batch == 6
+
+
+def test_missing_ram_and_cores_falls_back_safely():
+    d = compute_autotune_decision(
+        system_ram_gb=None,
+        available_ram_gb=None,
+        vram_mb=15360,
+        physical_cores=None,
+        ple_size_gb=20.27,
+        use_no_mmap=False,
+        has_cpu_offload=False,
+    )
+    assert d.lazy_mode == "on"
+    assert d.cache_ram_mb == 0
+    assert d.load_mode == "mmap"
+    assert d.should_prewarm_ple is False
+    assert d.threads is None
+    assert d.threads_batch is None
+
+
+def test_drive_use_no_mmap_forces_load_none_and_lazy_off():
+    d = compute_autotune_decision(
+        system_ram_gb=12.7,
+        available_ram_gb=10.5,
+        vram_mb=15360,
+        physical_cores=None,
+        ple_size_gb=20.27,
+        use_no_mmap=True,
+        has_cpu_offload=False,
+    )
+    assert d.load_mode == "none"
+    assert d.lazy_mode == "off"
+    assert d.should_prewarm_ple is False
