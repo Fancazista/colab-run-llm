@@ -10,8 +10,10 @@ import pytest
 
 from colab_llm.logging_mgr import (
     LlamaLogMetrics,
+    RequestMetric,
     RunMetadata,
     SessionLogManager,
+    aggregate_request_metrics,
     build_run_id,
     parse_llama_server_metrics,
     redact_text,
@@ -82,8 +84,11 @@ def test_parse_llama_server_metrics() -> None:
     )
     metrics = parse_llama_server_metrics(sample_log)
     assert metrics.model_load_time_s == pytest.approx(59.044, rel=1e-4)
-    assert metrics.prompt_eval_tok_s_avg == pytest.approx(814.94, rel=1e-4)
-    assert metrics.eval_tok_s_avg == pytest.approx(45.0, rel=1e-4)
+    # Weighted averages: 260 / 0.3205s = 811.232 tok/s; 70 / 1.5s = 46.667 tok/s
+    assert metrics.prompt_eval_tok_s_avg == pytest.approx(811.232, rel=1e-4)
+    assert metrics.eval_tok_s_avg == pytest.approx(46.667, rel=1e-4)
+    assert metrics.prompt_eval_tokens_total == 260
+    assert metrics.eval_tokens_total == 70
     assert metrics.tasks_completed == 2
     assert metrics.tasks_cancelled == 1
 
@@ -197,3 +202,204 @@ def test_sync_handles_mirror_io_error_gracefully(tmp_path: Path, monkeypatch: py
     events = mgr.events_log_path.read_text(encoding="utf-8")
     assert "sync_error" in events
     assert "Simulated Drive FUSE I/O error" in events
+
+
+def test_aggregate_request_metrics_weighted_averages() -> None:
+    metrics = [
+        RequestMetric(
+            ts_utc="2026-12-06T01:30:00Z",
+            endpoint="/v1/chat/completions",
+            model="qwen4-35b-a3b",
+            stream=True,
+            status_code=200,
+            ttft_ms=100.0,
+            total_duration_ms=1100.0,
+            cached_input_tokens=900,
+            prompt_eval_tokens=100,
+            input_tokens_total=1000,
+            output_tokens=100,
+            cache_hit_rate_pct=90.0,
+            prompt_eval_ms=200.0,
+            eval_ms=1000.0,
+            prompt_eval_tok_s=500.0,
+            eval_tok_s=100.0,
+            finish_reason="stop",
+            client_disconnected=False,
+        ),
+        RequestMetric(
+            ts_utc="2026-12-06T01:31:00Z",
+            endpoint="/v1/chat/completions",
+            model="qwen4-35b-a3b",
+            stream=True,
+            status_code=200,
+            ttft_ms=500.0,
+            total_duration_ms=4500.0,
+            cached_input_tokens=0,
+            prompt_eval_tokens=1000,
+            input_tokens_total=1000,
+            output_tokens=200,
+            cache_hit_rate_pct=0.0,
+            prompt_eval_ms=1000.0,
+            eval_ms=4000.0,
+            prompt_eval_tok_s=1000.0,
+            eval_tok_s=50.0,
+            finish_reason="stop",
+            client_disconnected=False,
+        ),
+    ]
+    agg = aggregate_request_metrics(metrics)
+
+    assert agg["requests_total"] == 2
+    assert agg["requests_completed"] == 2
+    assert agg["requests_aborted"] == 0
+    assert agg["input_tokens_total"] == 2000
+    assert agg["cached_input_tokens_total"] == 900
+    assert agg["prompt_eval_tokens_total"] == 1100
+    assert agg["output_tokens_total"] == 300
+    # Token-weighted cache hit rate: 900 / 2000 = 45.0%
+    assert agg["cache_hit_rate_pct"] == pytest.approx(45.0, rel=1e-4)
+    # Weighted prompt eval: 1100 / 1.2s = 916.667 tok/s (not simple avg 750.0)
+    assert agg["prompt_eval_tok_s"]["weighted_avg"] == pytest.approx(916.667, rel=1e-3)
+    assert agg["prompt_eval_tok_s"]["min"] == pytest.approx(500.0, rel=1e-4)
+    assert agg["prompt_eval_tok_s"]["max"] == pytest.approx(1000.0, rel=1e-4)
+    # Weighted eval: 300 / 5.0s = 60.0 tok/s (not simple avg 75.0)
+    assert agg["eval_tok_s"]["weighted_avg"] == pytest.approx(60.0, rel=1e-4)
+    assert agg["eval_tok_s"]["min"] == pytest.approx(50.0, rel=1e-4)
+    assert agg["eval_tok_s"]["max"] == pytest.approx(100.0, rel=1e-4)
+    assert agg["ttft_ms"]["avg"] == pytest.approx(300.0, rel=1e-4)
+    assert agg["ttft_ms"]["min"] == pytest.approx(100.0, rel=1e-4)
+    assert agg["ttft_ms"]["max"] == pytest.approx(500.0, rel=1e-4)
+
+
+def test_aggregate_request_metrics_empty_and_aborted() -> None:
+    empty = aggregate_request_metrics([])
+    assert empty["requests_total"] == 0
+    assert empty["requests_completed"] == 0
+    assert empty["requests_aborted"] == 0
+    assert empty["input_tokens_total"] == 0
+    assert empty["cache_hit_rate_pct"] is None
+    assert empty["prompt_eval_tok_s"] == {"weighted_avg": None, "min": None, "max": None}
+    assert empty["eval_tok_s"] == {"weighted_avg": None, "min": None, "max": None}
+    assert empty["ttft_ms"] == {"avg": None, "min": None, "max": None}
+
+    aborted = aggregate_request_metrics(
+        [
+            RequestMetric(
+                ts_utc="2026-12-06T01:32:00Z",
+                endpoint="/v1/chat/completions",
+                model="qwen4-35b-a3b",
+                stream=True,
+                status_code=200,
+                ttft_ms=250.0,
+                total_duration_ms=1200.0,
+                finish_reason="client_disconnect",
+                client_disconnected=True,
+            ),
+            RequestMetric(
+                ts_utc="2026-12-06T01:33:00Z",
+                endpoint="/v1/chat/completions",
+                model="qwen4-35b-a3b",
+                stream=False,
+                status_code=502,
+                total_duration_ms=50.0,
+                finish_reason="upstream_error",
+                client_disconnected=False,
+            ),
+        ]
+    )
+    assert aborted["requests_total"] == 2
+    assert aborted["requests_completed"] == 0
+    assert aborted["requests_aborted"] == 2
+    assert aborted["cache_hit_rate_pct"] is None
+    assert aborted["ttft_ms"] == {"avg": 250.0, "min": 250.0, "max": 250.0}
+
+
+def test_parse_llama_server_metrics_weighted_and_lcp() -> None:
+    sample_log = "\n".join(
+        [
+            "0.10.000.000 I srv  server_run_i: model loaded",
+            "slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 0.980 (> 0.100 thold), f_keep = 0.950",
+            "prompt eval time =    100.00 ms /    50 tokens (    2.00 ms per token,   500.00 tokens per second)",
+            "       eval time =   2000.00 ms /   100 tokens (   20.00 ms per token,    50.00 tokens per second)",
+            "slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 0.990 (> 0.100 thold), f_keep = 0.990",
+            "prompt eval time =    900.00 ms /   950 tokens (    0.95 ms per token,  1055.56 tokens per second)",
+            "       eval time =   1000.00 ms /    20 tokens (   50.00 ms per token,    20.00 tokens per second)",
+        ]
+    )
+    metrics = parse_llama_server_metrics(sample_log)
+    # Weighted prompt eval: 1000 tokens / 1.0s = 1000.0 tok/s
+    assert metrics.prompt_eval_tok_s_avg == pytest.approx(1000.0, rel=1e-4)
+    # Weighted eval: 120 tokens / 3.0s = 40.0 tok/s
+    assert metrics.eval_tok_s_avg == pytest.approx(40.0, rel=1e-4)
+    assert metrics.prompt_eval_tokens_total == 1000
+    assert metrics.eval_tokens_total == 120
+    assert metrics.lcp_cache_hits == 2
+
+
+def test_session_log_manager_records_and_syncs_request_metrics(tmp_path: Path) -> None:
+    secret_key = "sk-telemetry-secret-42"
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path / "live",
+        storage_logs_dir=tmp_path / "drive" / "logs",
+        secrets_to_redact=[secret_key],
+        register_atexit=False,
+    )
+    mgr.record_request_metrics(
+        RequestMetric(
+            ts_utc="2026-12-06T01:35:00Z",
+            endpoint="/v1/chat/completions",
+            model="qwen4-35b-a3b",
+            stream=True,
+            status_code=200,
+            ttft_ms=320.0,
+            total_duration_ms=2320.0,
+            cached_input_tokens=800,
+            prompt_eval_tokens=200,
+            input_tokens_total=1000,
+            output_tokens=100,
+            cache_hit_rate_pct=80.0,
+            prompt_eval_ms=250.0,
+            eval_ms=2000.0,
+            prompt_eval_tok_s=800.0,
+            eval_tok_s=50.0,
+            finish_reason="stop",
+            client_disconnected=False,
+        )
+    )
+
+    assert mgr.requests_metrics_path.exists()
+    assert mgr.sync(phase="final", status="stopped") is True
+
+    mirrored_metrics = mgr.mirror_dir / "requests_metrics.jsonl"
+    assert mirrored_metrics.exists()
+    rows = [json.loads(line) for line in mirrored_metrics.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1
+    assert rows[0]["cached_input_tokens"] == 800
+    assert rows[0]["output_tokens"] == 100
+
+    summary = json.loads((mgr.mirror_dir / "run_summary.json").read_text(encoding="utf-8"))
+    rm = summary["request_metrics"]
+    assert rm["requests_total"] == 1
+    assert rm["requests_completed"] == 1
+    assert rm["input_tokens_total"] == 1000
+    assert rm["cached_input_tokens_total"] == 800
+    assert rm["prompt_eval_tokens_total"] == 200
+    assert rm["output_tokens_total"] == 100
+    assert rm["cache_hit_rate_pct"] == pytest.approx(80.0, rel=1e-4)
+    assert rm["prompt_eval_tok_s"]["weighted_avg"] == pytest.approx(800.0, rel=1e-4)
+    assert rm["eval_tok_s"]["weighted_avg"] == pytest.approx(50.0, rel=1e-4)
+    assert rm["ttft_ms"]["avg"] == pytest.approx(320.0, rel=1e-4)
+
+    index_row = json.loads(mgr.index_path.read_text(encoding="utf-8").splitlines()[-1])
+    assert index_row["requests_total"] == 1
+    assert index_row["requests_completed"] == 1
+    assert index_row["requests_aborted"] == 0
+    assert index_row["input_tokens_total"] == 1000
+    assert index_row["cached_input_tokens_total"] == 800
+    assert index_row["prompt_eval_tokens_total"] == 200
+    assert index_row["output_tokens_total"] == 100
+    assert index_row["cache_hit_rate_pct"] == pytest.approx(80.0, rel=1e-4)
+    assert index_row["prompt_eval_tok_s_weighted"] == pytest.approx(800.0, rel=1e-4)
+    assert index_row["eval_tok_s_weighted"] == pytest.approx(50.0, rel=1e-4)
+    assert index_row["ttft_ms_avg"] == pytest.approx(320.0, rel=1e-4)

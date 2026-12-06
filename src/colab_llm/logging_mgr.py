@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import atexit
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import re
+import threading
 from typing import Any, Literal
 
 from colab_llm.secrets_mgr import redact
@@ -24,8 +25,15 @@ _SLUG_SAFE_RE = re.compile(r"[^a-z0-9._-]+")
 _MODEL_LOADED_DOT_TS_RE = re.compile(r"^\s*(\d+)\.(\d{2})\.(\d{3})\.(\d{3})\b.*\bmodel loaded\b", re.MULTILINE)
 _MODEL_LOADED_HMS_RE = re.compile(r"^\s*(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?\b.*\bmodel loaded\b", re.MULTILINE)
 _LOAD_TIME_MS_RE = re.compile(r"load time\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*ms", re.IGNORECASE)
-_PROMPT_EVAL_RE = re.compile(r"prompt eval time\s*=.*?\(\s*[^,]+,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second\)", re.IGNORECASE)
-_EVAL_RE = re.compile(r"(?<!prompt )eval time\s*=.*?\(\s*[^,]+,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second\)", re.IGNORECASE)
+_PROMPT_EVAL_RE = re.compile(
+    r"prompt eval time\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*ms\s*/\s*(\d+)\s*tokens\s*\(\s*[^,]+,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second\)",
+    re.IGNORECASE,
+)
+_EVAL_RE = re.compile(
+    r"(?<!prompt )eval time\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*ms\s*/\s*(\d+)\s*tokens\s*\(\s*[^,]+,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second\)",
+    re.IGNORECASE,
+)
+_LCP_CACHE_HIT_RE = re.compile(r"selected slot by LCP similarity", re.IGNORECASE)
 _TASK_COMPLETED_RE = re.compile(r"stop processing:\s*n_tokens\s*=")
 _TASK_CANCELLED_RE = re.compile(r"stop:\s*cancel task,\s*id_task\s*=")
 
@@ -46,8 +54,36 @@ class LlamaLogMetrics:
     model_load_time_s: float | None = None
     prompt_eval_tok_s_avg: float | None = None
     eval_tok_s_avg: float | None = None
+    prompt_eval_tokens_total: int = 0
+    eval_tokens_total: int = 0
+    lcp_cache_hits: int = 0
     tasks_completed: int = 0
     tasks_cancelled: int = 0
+
+
+@dataclass(frozen=True)
+class RequestMetric:
+    """Per-request token, cache, throughput, and latency telemetry record."""
+
+    ts_utc: str
+    endpoint: str
+    model: str | None
+    stream: bool
+    status_code: int
+    ttft_ms: float | None = None
+    total_duration_ms: float | None = None
+    cached_input_tokens: int | None = None
+    prompt_eval_tokens: int | None = None
+    input_tokens_total: int | None = None
+    output_tokens: int | None = None
+    cache_hit_rate_pct: float | None = None
+    prompt_eval_ms: float | None = None
+    eval_ms: float | None = None
+    prompt_eval_tok_s: float | None = None
+    eval_tok_s: float | None = None
+    finish_reason: str | None = None
+    client_disconnected: bool = False
+    schema_version: int = 1
 
 
 @dataclass(frozen=True)
@@ -113,19 +149,160 @@ def parse_llama_server_metrics(log_text: str) -> LlamaLogMetrics:
             if ms_match:
                 model_load_time_s = round(float(ms_match.group(1)) / 1_000.0, 3)
 
-    prompt_vals = [float(m.group(1)) for m in _PROMPT_EVAL_RE.finditer(log_text)]
-    eval_vals = [float(m.group(1)) for m in _EVAL_RE.finditer(log_text)]
+    prompt_tokens_total = 0
+    prompt_ms_total = 0.0
+    for match in _PROMPT_EVAL_RE.finditer(log_text):
+        ms = float(match.group(1))
+        tokens = int(match.group(2))
+        if ms > 0 and tokens > 0:
+            prompt_ms_total += ms
+            prompt_tokens_total += tokens
 
-    prompt_avg = round(sum(prompt_vals) / len(prompt_vals), 3) if prompt_vals else None
-    eval_avg = round(sum(eval_vals) / len(eval_vals), 3) if eval_vals else None
+    eval_tokens_total = 0
+    eval_ms_total = 0.0
+    for match in _EVAL_RE.finditer(log_text):
+        ms = float(match.group(1))
+        tokens = int(match.group(2))
+        if ms > 0 and tokens > 0:
+            eval_ms_total += ms
+            eval_tokens_total += tokens
+
+    prompt_avg = round(prompt_tokens_total / (prompt_ms_total / 1_000.0), 3) if prompt_ms_total > 0 else None
+    eval_avg = round(eval_tokens_total / (eval_ms_total / 1_000.0), 3) if eval_ms_total > 0 else None
 
     return LlamaLogMetrics(
         model_load_time_s=model_load_time_s,
         prompt_eval_tok_s_avg=prompt_avg,
         eval_tok_s_avg=eval_avg,
+        prompt_eval_tokens_total=prompt_tokens_total,
+        eval_tokens_total=eval_tokens_total,
+        lcp_cache_hits=len(_LCP_CACHE_HIT_RE.findall(log_text)),
         tasks_completed=len(_TASK_COMPLETED_RE.findall(log_text)),
         tasks_cancelled=len(_TASK_CANCELLED_RE.findall(log_text)),
     )
+
+
+def _metric_to_dict(metric: RequestMetric | Mapping[str, Any]) -> dict[str, Any]:
+    if isinstance(metric, RequestMetric):
+        return asdict(metric)
+    return dict(metric)
+
+
+def aggregate_request_metrics(metrics: Sequence[RequestMetric | Mapping[str, Any]]) -> dict[str, Any]:
+    """Aggregate per-request telemetry into token-weighted session statistics."""
+    requests_total = len(metrics)
+    requests_completed = 0
+    requests_aborted = 0
+
+    input_tokens_total = 0
+    cached_input_tokens_total = 0
+    prompt_eval_tokens_total = 0
+    output_tokens_total = 0
+
+    weighted_prompt_tokens = 0
+    weighted_prompt_ms = 0.0
+    weighted_eval_tokens = 0
+    weighted_eval_ms = 0.0
+
+    prompt_tok_s_vals: list[float] = []
+    eval_tok_s_vals: list[float] = []
+    ttft_vals: list[float] = []
+
+    for item in metrics:
+        rec = _metric_to_dict(item)
+        status_code = int(rec.get("status_code") or 0)
+        client_disconnected = bool(rec.get("client_disconnected", False))
+        finish_reason = rec.get("finish_reason")
+        is_aborted = (
+            client_disconnected
+            or status_code >= 400
+            or status_code == 0
+            or finish_reason in ("client_disconnect", "upstream_error", "error")
+        )
+        if is_aborted:
+            requests_aborted += 1
+        else:
+            requests_completed += 1
+
+        in_tok = rec.get("input_tokens_total")
+        if isinstance(in_tok, int) and in_tok > 0:
+            input_tokens_total += in_tok
+
+        cached_tok = rec.get("cached_input_tokens")
+        if isinstance(cached_tok, int) and cached_tok > 0:
+            cached_input_tokens_total += cached_tok
+
+        p_tok = rec.get("prompt_eval_tokens")
+        if isinstance(p_tok, int) and p_tok > 0:
+            prompt_eval_tokens_total += p_tok
+
+        out_tok = rec.get("output_tokens")
+        if isinstance(out_tok, int) and out_tok > 0:
+            output_tokens_total += out_tok
+
+        p_ms = rec.get("prompt_eval_ms")
+        if isinstance(p_tok, int) and p_tok > 0 and isinstance(p_ms, (int, float)) and p_ms > 0:
+            weighted_prompt_tokens += p_tok
+            weighted_prompt_ms += float(p_ms)
+
+        e_ms = rec.get("eval_ms")
+        if isinstance(out_tok, int) and out_tok > 0 and isinstance(e_ms, (int, float)) and e_ms > 0:
+            weighted_eval_tokens += out_tok
+            weighted_eval_ms += float(e_ms)
+
+        p_tok_s = rec.get("prompt_eval_tok_s")
+        if isinstance(p_tok_s, (int, float)) and p_tok_s > 0:
+            prompt_tok_s_vals.append(float(p_tok_s))
+
+        e_tok_s = rec.get("eval_tok_s")
+        if isinstance(e_tok_s, (int, float)) and e_tok_s > 0:
+            eval_tok_s_vals.append(float(e_tok_s))
+
+        ttft = rec.get("ttft_ms")
+        if isinstance(ttft, (int, float)) and ttft >= 0:
+            ttft_vals.append(float(ttft))
+
+    cache_hit_rate_pct = (
+        round((cached_input_tokens_total / input_tokens_total) * 100.0, 2)
+        if input_tokens_total > 0
+        else None
+    )
+    prompt_weighted = (
+        round(weighted_prompt_tokens / (weighted_prompt_ms / 1_000.0), 3)
+        if weighted_prompt_ms > 0
+        else None
+    )
+    eval_weighted = (
+        round(weighted_eval_tokens / (weighted_eval_ms / 1_000.0), 3)
+        if weighted_eval_ms > 0
+        else None
+    )
+
+    return {
+        "requests_total": requests_total,
+        "requests_completed": requests_completed,
+        "requests_aborted": requests_aborted,
+        "input_tokens_total": input_tokens_total,
+        "cached_input_tokens_total": cached_input_tokens_total,
+        "prompt_eval_tokens_total": prompt_eval_tokens_total,
+        "output_tokens_total": output_tokens_total,
+        "cache_hit_rate_pct": cache_hit_rate_pct,
+        "prompt_eval_tok_s": {
+            "weighted_avg": prompt_weighted,
+            "min": round(min(prompt_tok_s_vals), 3) if prompt_tok_s_vals else None,
+            "max": round(max(prompt_tok_s_vals), 3) if prompt_tok_s_vals else None,
+        },
+        "eval_tok_s": {
+            "weighted_avg": eval_weighted,
+            "min": round(min(eval_tok_s_vals), 3) if eval_tok_s_vals else None,
+            "max": round(max(eval_tok_s_vals), 3) if eval_tok_s_vals else None,
+        },
+        "ttft_ms": {
+            "avg": round(sum(ttft_vals) / len(ttft_vals), 3) if ttft_vals else None,
+            "min": round(min(ttft_vals), 3) if ttft_vals else None,
+            "max": round(max(ttft_vals), 3) if ttft_vals else None,
+        },
+    }
 
 
 def _atomic_write_text(dest: Path, content: str) -> None:
@@ -155,6 +332,8 @@ class SessionLogManager:
         self._llama_cmd: list[str] = []
         self._timings_s: dict[str, float] = {}
         self._counters: dict[str, int] = dict(_DEFAULT_COUNTERS)
+        self._request_metrics: list[dict[str, Any]] = []
+        self._metrics_lock = threading.Lock()
         self._finalized = False
 
         self._live_dir.mkdir(parents=True, exist_ok=True)
@@ -188,6 +367,10 @@ class SessionLogManager:
     @property
     def events_log_path(self) -> Path:
         return self._live_dir / "session_events.jsonl"
+
+    @property
+    def requests_metrics_path(self) -> Path:
+        return self._live_dir / "requests_metrics.jsonl"
 
     @property
     def summary_path(self) -> Path:
@@ -250,11 +433,23 @@ class SessionLogManager:
         """Increment a named runtime counter."""
         self._counters[name] = self._counters.get(name, 0) + delta
 
+    def record_request_metrics(self, metric: RequestMetric | Mapping[str, Any]) -> None:
+        """Thread-safely append a redacted per-request telemetry record to requests_metrics.jsonl."""
+        rec = _metric_to_dict(metric)
+        line = redact_text(json.dumps(rec, separators=(",", ":")) + "\n", self._secrets)
+        with self._metrics_lock:
+            self._request_metrics.append(rec)
+            with self.requests_metrics_path.open("a", encoding="utf-8") as fh:
+                fh.write(line)
+
     def build_summary(self, status: RunStatus | None = None) -> dict[str, Any]:
         """Build the structured run_summary.json dictionary."""
         if status is not None:
             self._status = status
         metrics = self._collect_llama_metrics()
+        with self._metrics_lock:
+            req_snapshot = list(self._request_metrics)
+        request_summary = aggregate_request_metrics(req_snapshot)
         return {
             "schema_version": 1,
             "run_id": self._metadata.run_id,
@@ -280,9 +475,13 @@ class SessionLogManager:
                 "model_load_time_s": metrics.model_load_time_s,
                 "prompt_eval_tok_s_avg": metrics.prompt_eval_tok_s_avg,
                 "eval_tok_s_avg": metrics.eval_tok_s_avg,
+                "prompt_eval_tokens_total": metrics.prompt_eval_tokens_total,
+                "eval_tokens_total": metrics.eval_tokens_total,
+                "lcp_cache_hits": metrics.lcp_cache_hits,
                 "tasks_completed": metrics.tasks_completed,
                 "tasks_cancelled": metrics.tasks_cancelled,
             },
+            "request_metrics": request_summary,
         }
 
     def sync(
@@ -342,6 +541,7 @@ class SessionLogManager:
         timings = summary["timings_s"]
         counters = summary["counters"]
         metrics = summary["llama_metrics"]
+        req = summary["request_metrics"]
         return {
             "schema_version": summary["schema_version"],
             "phase": phase,
@@ -359,4 +559,15 @@ class SessionLogManager:
             "upstream_errors": counters.get("upstream_errors", 0),
             "eval_tok_s_avg": metrics.get("eval_tok_s_avg"),
             "tasks_completed": metrics.get("tasks_completed", 0),
+            "requests_total": req.get("requests_total", 0),
+            "requests_completed": req.get("requests_completed", 0),
+            "requests_aborted": req.get("requests_aborted", 0),
+            "input_tokens_total": req.get("input_tokens_total", 0),
+            "cached_input_tokens_total": req.get("cached_input_tokens_total", 0),
+            "prompt_eval_tokens_total": req.get("prompt_eval_tokens_total", 0),
+            "output_tokens_total": req.get("output_tokens_total", 0),
+            "cache_hit_rate_pct": req.get("cache_hit_rate_pct"),
+            "prompt_eval_tok_s_weighted": req.get("prompt_eval_tok_s", {}).get("weighted_avg"),
+            "eval_tok_s_weighted": req.get("eval_tok_s", {}).get("weighted_avg"),
+            "ttft_ms_avg": req.get("ttft_ms", {}).get("avg"),
         }

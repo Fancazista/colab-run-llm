@@ -6,10 +6,13 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import socket
 import threading
 import time
 import urllib.error
 import urllib.request
+
+import pytest
 
 from colab_llm.proxy import KeepaliveProxyServer
 
@@ -17,9 +20,13 @@ from colab_llm.proxy import KeepaliveProxyServer
 class _FakeUpstreamState:
     def __init__(self) -> None:
         self.received_connections: list[str | None] = []
+        self.received_post_bodies: list[dict[str, object]] = []
         self.stream_requests: int = 0
         self.delay_s: float = 0.0
+        self.chunk_delay_s: float = 0.0
         self.api_key: str = "test-secret-key"
+        self.sse_chunks: list[bytes] | None = None
+        self.non_stream_response: dict[str, object] | None = None
 
 
 def _start_fake_upstream(state: _FakeUpstreamState) -> tuple[ThreadingHTTPServer, threading.Thread]:
@@ -56,6 +63,7 @@ def _start_fake_upstream(state: _FakeUpstreamState) -> tuple[ThreadingHTTPServer
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length) if length > 0 else b""
             body = json.loads(raw.decode("utf-8")) if raw else {}
+            state.received_post_bodies.append(body)
 
             if self.path == "/v1/chat/completions" and body.get("stream") is True:
                 state.stream_requests += 1
@@ -65,13 +73,26 @@ def _start_fake_upstream(state: _FakeUpstreamState) -> tuple[ThreadingHTTPServer
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n')
-                self.wfile.flush()
-                self.wfile.write(b"data: [DONE]\n\n")
-                self.wfile.flush()
+                chunks = (
+                    state.sse_chunks
+                    if state.sse_chunks is not None
+                    else [
+                        b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n',
+                        b"data: [DONE]\n\n",
+                    ]
+                )
+                try:
+                    for chunk in chunks:
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                        if state.chunk_delay_s > 0:
+                            time.sleep(state.chunk_delay_s)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
                 return
 
-            payload = json.dumps({"id": "non-stream", "echo": body}).encode("utf-8")
+            payload_obj = state.non_stream_response if state.non_stream_response is not None else {"id": "non-stream", "echo": body}
+            payload = json.dumps(payload_obj).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
@@ -276,3 +297,303 @@ def test_proxy_logs_events_and_never_leaks_authorization(tmp_path: Path) -> None
         assert any(row["event"] == "upstream_error" for row in parsed)
     finally:
         proxy.stop()
+
+
+def test_proxy_sse_streaming_collects_timings_and_ttft() -> None:
+    state = _FakeUpstreamState()
+    state.delay_s = 0.03
+    state.sse_chunks = [
+        b'data: {"choices":[{"delta":{"reasoning_content":"secret-thought"}}]}\n\n',
+        b'data: {"choices":[{"delta":{"content":"secret-answer"},"finish_reason":"stop"}]}\n\n',
+        (
+            b'data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,'
+            b'"prompt_tokens_details":{"cached_tokens":800}},'
+            b'"timings":{"cache_n":800,"prompt_n":200,"prompt_ms":250.0,'
+            b'"prompt_per_second":800.0,"predicted_n":50,"predicted_ms":1000.0,'
+            b'"predicted_per_second":50.0}}\n\n'
+        ),
+        b"data: [DONE]\n\n",
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.5,
+        on_request_metrics=collected.append,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {
+                "model": "qwen4-35b-a3b",
+                "stream": True,
+                "stream_options": {"include_usage": True},
+                "messages": [{"role": "user", "content": "private-user-prompt"}],
+            }
+        )
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body.encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+        )
+        resp = conn.getresponse()
+        _ = resp.read()
+        conn.close()
+
+        assert len(collected) == 1
+        rec = collected[0]
+        assert rec["endpoint"] == "/v1/chat/completions"
+        assert rec["model"] == "qwen4-35b-a3b"
+        assert rec["stream"] is True
+        assert rec["status_code"] == 200
+        assert isinstance(rec["ttft_ms"], float) and rec["ttft_ms"] > 0
+        assert isinstance(rec["total_duration_ms"], float) and rec["total_duration_ms"] >= rec["ttft_ms"]
+        assert rec["cached_input_tokens"] == 800
+        assert rec["prompt_eval_tokens"] == 200
+        assert rec["input_tokens_total"] == 1000
+        assert rec["output_tokens"] == 50
+        assert rec["cache_hit_rate_pct"] == pytest.approx(80.0, rel=1e-4)
+        assert rec["prompt_eval_tok_s"] == pytest.approx(800.0, rel=1e-4)
+        assert rec["eval_tok_s"] == pytest.approx(50.0, rel=1e-4)
+        assert rec["finish_reason"] == "stop"
+        assert rec["client_disconnected"] is False
+
+        serialized = json.dumps(rec)
+        assert "private-user-prompt" not in serialized
+        assert "secret-thought" not in serialized
+        assert "secret-answer" not in serialized
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_injects_and_strips_synthetic_usage_chunk() -> None:
+    state = _FakeUpstreamState()
+    state.sse_chunks = [
+        b'data: {"choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}\n\n',
+        b'data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":90}}}\n\n',
+        b"data: [DONE]\n\n",
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.5,
+        on_request_metrics=collected.append,
+        inject_include_usage=True,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps({"model": "test-model", "stream": True, "messages": [{"role": "user", "content": "hi"}]})
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body.encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+        )
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+
+        assert state.received_post_bodies[0]["stream_options"] == {"include_usage": True}
+        assert '"choices":[]' not in raw
+        assert '"content":"hi"' in raw
+        assert "data: [DONE]\n\n" in raw
+        assert len(collected) == 1
+        assert collected[0]["cached_input_tokens"] == 90
+        assert collected[0]["prompt_eval_tokens"] == 30
+        assert collected[0]["input_tokens_total"] == 120
+        assert collected[0]["output_tokens"] == 20
+        assert collected[0]["cache_hit_rate_pct"] == pytest.approx(75.0, rel=1e-4)
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_preserves_client_include_usage_chunk() -> None:
+    state = _FakeUpstreamState()
+    usage_chunk = b'data: {"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":10}}\n\n'
+    state.sse_chunks = [
+        b'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n',
+        usage_chunk,
+        b"data: [DONE]\n\n",
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.5,
+        on_request_metrics=collected.append,
+        inject_include_usage=True,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {
+                "model": "test-model",
+                "stream": True,
+                "stream_options": {"include_usage": True},
+                "messages": [{"role": "user", "content": "ok"}],
+            }
+        )
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body.encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+        )
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+
+        assert usage_chunk.decode("utf-8") in raw
+        assert "data: [DONE]\n\n" in raw
+        assert len(collected) == 1
+        assert collected[0]["input_tokens_total"] == 50
+        assert collected[0]["output_tokens"] == 10
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_non_streaming_collects_metrics() -> None:
+    state = _FakeUpstreamState()
+    state.non_stream_response = {
+        "id": "chatcmpl-1",
+        "model": "qwen4-35b-a3b",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": "answer"}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": 500,
+            "completion_tokens": 40,
+            "prompt_tokens_details": {"cached_tokens": 400},
+        },
+        "timings": {
+            "cache_n": 400,
+            "prompt_n": 100,
+            "prompt_ms": 200.0,
+            "prompt_per_second": 500.0,
+            "predicted_n": 40,
+            "predicted_ms": 800.0,
+            "predicted_per_second": 50.0,
+        },
+    }
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        on_request_metrics=collected.append,
+    )
+    proxy.start()
+    try:
+        body = json.dumps({"model": "qwen4-35b-a3b", "stream": False, "messages": [{"role": "user", "content": "q"}]})
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{proxy.port}/v1/chat/completions",
+            data=body.encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.status == 200
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["choices"][0]["message"]["content"] == "answer"
+
+        assert len(collected) == 1
+        rec = collected[0]
+        assert rec["stream"] is False
+        assert rec["status_code"] == 200
+        assert rec["cached_input_tokens"] == 400
+        assert rec["prompt_eval_tokens"] == 100
+        assert rec["input_tokens_total"] == 500
+        assert rec["output_tokens"] == 40
+        assert rec["cache_hit_rate_pct"] == pytest.approx(80.0, rel=1e-4)
+        assert rec["prompt_eval_tok_s"] == pytest.approx(500.0, rel=1e-4)
+        assert rec["eval_tok_s"] == pytest.approx(50.0, rel=1e-4)
+        assert rec["finish_reason"] == "stop"
+        assert rec["client_disconnected"] is False
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_client_disconnect_marks_aborted() -> None:
+    state = _FakeUpstreamState()
+    state.chunk_delay_s = 0.05
+    state.sse_chunks = [
+        b'data: {"choices":[{"delta":{"content":"part1"}}]}\n\n',
+        b'data: {"choices":[{"delta":{"content":"part2"}}]}\n\n',
+        b'data: {"choices":[{"delta":{"content":"part3"}}]}\n\n',
+        b'data: {"choices":[{"delta":{"content":"part4"}}]}\n\n',
+        b"data: [DONE]\n\n",
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    done_event = threading.Event()
+
+    def _on_metrics(rec: dict[str, object]) -> None:
+        collected.append(rec)
+        done_event.set()
+
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.5,
+        on_request_metrics=_on_metrics,
+    )
+    proxy.start()
+    try:
+        body = json.dumps({"model": "test-model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        sock = socket.create_connection(("127.0.0.1", proxy.port), timeout=5)
+        raw_req = (
+            f"POST /v1/chat/completions HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{proxy.port}\r\n"
+            f"Authorization: Bearer {state.api_key}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Content-Length: {len(body)}\r\n"
+            f"Connection: close\r\n\r\n"
+        ).encode("utf-8") + body
+        sock.sendall(raw_req)
+        # Read headers + first chunk, then abruptly close socket
+        _ = sock.recv(4096)
+        sock.close()
+
+        assert done_event.wait(timeout=3.0)
+        assert len(collected) == 1
+        rec = collected[0]
+        assert rec["client_disconnected"] is True
+        assert rec["finish_reason"] == "client_disconnect"
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)

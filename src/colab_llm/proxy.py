@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import queue
 import threading
+import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -42,18 +43,204 @@ def _is_valid_bearer(auth_header: str | None, api_key: str) -> bool:
     return hmac.compare_digest(token, api_key)
 
 
+def _parse_json_object(raw: bytes) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def _is_sse_stream_request(method: str, path: str, body: bytes) -> bool:
     if method.upper() != "POST":
         return False
     if urlsplit(path).path not in _SSE_STREAM_PATHS:
         return False
-    if not body:
+    payload = _parse_json_object(body)
+    return payload is not None and payload.get("stream") is True
+
+
+def _build_request_metric(
+    *,
+    endpoint: str,
+    model: str | None,
+    stream: bool,
+    status_code: int,
+    ttft_ms: float | None,
+    total_duration_ms: float,
+    timings: dict[str, Any] | None,
+    usage: dict[str, Any] | None,
+    finish_reason: str | None,
+    client_disconnected: bool,
+) -> dict[str, Any]:
+    t = timings or {}
+    u = usage or {}
+    prompt_details = u.get("prompt_tokens_details")
+    if not isinstance(prompt_details, dict):
+        prompt_details = {}
+
+    cached_tokens: int | None = None
+    if isinstance(t.get("cache_n"), int):
+        cached_tokens = int(t["cache_n"])
+    elif isinstance(prompt_details.get("cached_tokens"), int):
+        cached_tokens = int(prompt_details["cached_tokens"])
+
+    prompt_eval_tokens: int | None = None
+    if isinstance(t.get("prompt_n"), int):
+        prompt_eval_tokens = int(t["prompt_n"])
+    elif isinstance(u.get("prompt_tokens"), int):
+        p_total = int(u["prompt_tokens"])
+        prompt_eval_tokens = max(0, p_total - cached_tokens) if cached_tokens is not None else p_total
+
+    input_tokens_total: int | None = None
+    if isinstance(t.get("prompt_n"), int):
+        input_tokens_total = (cached_tokens or 0) + int(t["prompt_n"])
+    elif isinstance(u.get("prompt_tokens"), int):
+        input_tokens_total = int(u["prompt_tokens"])
+
+    output_tokens: int | None = None
+    if isinstance(t.get("predicted_n"), int):
+        output_tokens = int(t["predicted_n"])
+    elif isinstance(u.get("completion_tokens"), int):
+        output_tokens = int(u["completion_tokens"])
+
+    cache_hit_rate_pct: float | None = None
+    if input_tokens_total is not None and input_tokens_total > 0 and cached_tokens is not None:
+        cache_hit_rate_pct = round((cached_tokens / input_tokens_total) * 100.0, 2)
+
+    prompt_eval_ms: float | None = float(t["prompt_ms"]) if isinstance(t.get("prompt_ms"), (int, float)) else None
+    eval_ms: float | None = float(t["predicted_ms"]) if isinstance(t.get("predicted_ms"), (int, float)) else None
+    if eval_ms is None and ttft_ms is not None and output_tokens is not None and output_tokens > 0:
+        est = total_duration_ms - ttft_ms
+        if est > 0:
+            eval_ms = round(est, 3)
+
+    prompt_eval_tok_s: float | None = None
+    if isinstance(t.get("prompt_per_second"), (int, float)):
+        prompt_eval_tok_s = round(float(t["prompt_per_second"]), 3)
+    elif prompt_eval_tokens is not None and prompt_eval_tokens > 0 and prompt_eval_ms is not None and prompt_eval_ms > 0:
+        prompt_eval_tok_s = round(prompt_eval_tokens / (prompt_eval_ms / 1_000.0), 3)
+
+    eval_tok_s: float | None = None
+    if isinstance(t.get("predicted_per_second"), (int, float)):
+        eval_tok_s = round(float(t["predicted_per_second"]), 3)
+    elif output_tokens is not None and output_tokens > 0 and eval_ms is not None and eval_ms > 0:
+        eval_tok_s = round(output_tokens / (eval_ms / 1_000.0), 3)
+
+    return {
+        "schema_version": 1,
+        "ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "endpoint": endpoint,
+        "model": model,
+        "stream": stream,
+        "status_code": status_code,
+        "ttft_ms": round(ttft_ms, 3) if ttft_ms is not None else None,
+        "total_duration_ms": round(total_duration_ms, 3),
+        "cached_input_tokens": cached_tokens,
+        "prompt_eval_tokens": prompt_eval_tokens,
+        "input_tokens_total": input_tokens_total,
+        "output_tokens": output_tokens,
+        "cache_hit_rate_pct": cache_hit_rate_pct,
+        "prompt_eval_ms": round(prompt_eval_ms, 3) if prompt_eval_ms is not None else None,
+        "eval_ms": round(eval_ms, 3) if eval_ms is not None else None,
+        "prompt_eval_tok_s": prompt_eval_tok_s,
+        "eval_tok_s": eval_tok_s,
+        "finish_reason": finish_reason,
+        "client_disconnected": client_disconnected,
+    }
+
+
+class _SseMetricsCollector:
+    """Incremental line-by-line SSE telemetry extractor with optional synthetic usage stripping."""
+
+    def __init__(self, start_monotonic: float, strip_synthetic_usage: bool = False) -> None:
+        self._start_monotonic = start_monotonic
+        self._strip_synthetic_usage = strip_synthetic_usage
+        self._pending = b""
+        self._skip_next_blank = False
+        self.ttft_ms: float | None = None
+        self.finish_reason: str | None = None
+        self.timings: dict[str, Any] | None = None
+        self.usage: dict[str, Any] | None = None
+
+    def _inspect_line(self, line: bytes) -> bool:
+        """Inspect a single SSE line. Return True if it is a synthetic usage-only chunk."""
+        stripped = line.strip()
+        if not stripped.startswith(b"data:"):
+            return False
+        payload_bytes = stripped[5:].strip()
+        if not payload_bytes or payload_bytes == b"[DONE]":
+            return False
+        try:
+            obj = json.loads(payload_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return False
+        if not isinstance(obj, dict):
+            return False
+
+        if isinstance(obj.get("timings"), dict):
+            self.timings = obj["timings"]
+        if isinstance(obj.get("usage"), dict):
+            self.usage = obj["usage"]
+
+        choices = obj.get("choices")
+        if isinstance(choices, list):
+            if len(choices) == 0 and isinstance(obj.get("usage"), dict):
+                return True
+            if choices and isinstance(choices[0], dict):
+                first = choices[0]
+                if self.ttft_ms is None:
+                    delta = first.get("delta")
+                    has_delta = isinstance(delta, dict) and bool(
+                        delta.get("content") or delta.get("reasoning_content")
+                    )
+                    has_text = bool(first.get("text"))
+                    if has_delta or has_text:
+                        self.ttft_ms = (time.monotonic() - self._start_monotonic) * 1_000.0
+                fr = first.get("finish_reason")
+                if isinstance(fr, str) and fr:
+                    self.finish_reason = fr
         return False
-    try:
-        payload = json.loads(body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return False
-    return isinstance(payload, dict) and payload.get("stream") is True
+
+    def feed(self, chunk: bytes) -> bytes:
+        """Process an incoming SSE chunk and return bytes to forward to the client."""
+        data = self._pending + chunk
+        lines = data.splitlines(keepends=True)
+        if lines and not lines[-1].endswith((b"\n", b"\r")):
+            self._pending = lines.pop()
+        else:
+            self._pending = b""
+
+        if not self._strip_synthetic_usage:
+            for line in lines:
+                self._inspect_line(line)
+            return chunk
+
+        out_parts: list[bytes] = []
+        for line in lines:
+            if self._skip_next_blank and line in (b"\n", b"\r\n"):
+                self._skip_next_blank = False
+                continue
+            self._skip_next_blank = False
+            is_synthetic = self._inspect_line(line)
+            if is_synthetic:
+                self._skip_next_blank = True
+                continue
+            out_parts.append(line)
+        return b"".join(out_parts)
+
+    def flush(self) -> bytes:
+        """Flush any trailing incomplete line at stream end."""
+        if not self._pending:
+            return b""
+        rem = self._pending
+        self._pending = b""
+        is_synthetic = self._inspect_line(rem)
+        if self._strip_synthetic_usage and is_synthetic:
+            return b""
+        return rem if self._strip_synthetic_usage else b""
 
 
 def _build_upstream_headers(
@@ -93,6 +280,8 @@ class KeepaliveProxyServer:
         upstream_timeout_s: float = 600.0,
         log_path: Path | None = None,
         on_event: Callable[[str, dict[str, Any]], None] | None = None,
+        on_request_metrics: Callable[[dict[str, Any]], None] | None = None,
+        inject_include_usage: bool = True,
     ) -> None:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
@@ -103,9 +292,15 @@ class KeepaliveProxyServer:
         self._upstream_timeout_s = upstream_timeout_s
         self._log_path = Path(log_path) if log_path is not None else None
         self._on_event = on_event
+        self._on_request_metrics = on_request_metrics
+        self._inject_include_usage = inject_include_usage
         self._log_lock = threading.Lock()
         self._server: _ReusableThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+
+    def _emit_request_metrics(self, record: dict[str, Any]) -> None:
+        if self._on_request_metrics is not None:
+            self._on_request_metrics(record)
 
     def _emit_event(self, event: str, details: dict[str, Any] | None = None) -> None:
         payload_details = dict(details) if details else {}
@@ -189,17 +384,35 @@ class KeepaliveProxyServer:
                     self._handle_transparent(body)
 
             def _handle_sse_stream(self, body: bytes) -> None:
+                endpoint = urlsplit(self.path).path
                 if not _is_valid_bearer(self.headers.get("Authorization"), proxy._api_key):
-                    proxy._emit_event("auth_failed", {"method": self.command, "path": urlsplit(self.path).path})
+                    proxy._emit_event("auth_failed", {"method": self.command, "path": endpoint})
                     self._send_json_error(401, "Invalid API key", "authentication_error")
                     return
 
+                req_payload = _parse_json_object(body)
+                model = req_payload.get("model") if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str) else None
+                upstream_body = body
+                strip_synthetic_usage = False
+                if proxy._inject_include_usage and isinstance(req_payload, dict):
+                    stream_opts = req_payload.get("stream_options")
+                    client_requested_usage = isinstance(stream_opts, dict) and stream_opts.get("include_usage") is True
+                    if not client_requested_usage:
+                        patched = dict(req_payload)
+                        merged_opts = dict(stream_opts) if isinstance(stream_opts, dict) else {}
+                        merged_opts["include_usage"] = True
+                        patched["stream_options"] = merged_opts
+                        upstream_body = json.dumps(patched, separators=(",", ":")).encode("utf-8")
+                        strip_synthetic_usage = True
+
+                t_start = time.monotonic()
+                collector = _SseMetricsCollector(t_start, strip_synthetic_usage=strip_synthetic_usage)
                 chunk_queue: queue.Queue[bytes | None | Exception] = queue.Queue()
                 upstream_headers = _build_upstream_headers(
                     self.headers,
                     proxy._upstream_host,
                     proxy._upstream_port,
-                    len(body),
+                    len(upstream_body),
                 )
 
                 def _fetch_upstream() -> None:
@@ -209,7 +422,7 @@ class KeepaliveProxyServer:
                         timeout=proxy._upstream_timeout_s,
                     )
                     try:
-                        conn.request(self.command, self.path, body=body, headers=upstream_headers)
+                        conn.request(self.command, self.path, body=upstream_body, headers=upstream_headers)
                         resp = conn.getresponse()
                         while True:
                             chunk = resp.read1(4096)
@@ -233,33 +446,70 @@ class KeepaliveProxyServer:
                 self.end_headers()
                 self.close_connection = True
 
+                client_disconnected = False
+                upstream_failed = False
                 try:
                     while True:
                         try:
                             item = chunk_queue.get(timeout=proxy._keepalive_interval_s)
                         except queue.Empty:
-                            proxy._emit_event("sse_keepalive", {"path": urlsplit(self.path).path})
+                            proxy._emit_event("sse_keepalive", {"path": endpoint})
                             self.wfile.write(b": keepalive\n\n")
                             self.wfile.flush()
                             continue
 
                         if item is None:
+                            tail = collector.flush()
+                            if tail:
+                                self.wfile.write(tail)
+                                self.wfile.flush()
                             break
                         if isinstance(item, Exception):
+                            upstream_failed = True
                             proxy._emit_event(
                                 "upstream_error",
-                                {"path": urlsplit(self.path).path, "error": str(item)},
+                                {"path": endpoint, "error": str(item)},
                             )
                             break
-                        self.wfile.write(item)
-                        self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError) as exc:
+                        forwarded = collector.feed(item)
+                        if forwarded:
+                            self.wfile.write(forwarded)
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as exc:
+                    client_disconnected = True
                     proxy._emit_event(
                         "client_disconnect",
-                        {"path": urlsplit(self.path).path, "error": type(exc).__name__},
+                        {"path": endpoint, "error": type(exc).__name__},
+                    )
+                finally:
+                    finish_reason = collector.finish_reason
+                    if client_disconnected:
+                        finish_reason = "client_disconnect"
+                    elif upstream_failed:
+                        finish_reason = "upstream_error"
+                    total_ms = (time.monotonic() - t_start) * 1_000.0
+                    proxy._emit_request_metrics(
+                        _build_request_metric(
+                            endpoint=endpoint,
+                            model=model,
+                            stream=True,
+                            status_code=502 if upstream_failed else 200,
+                            ttft_ms=collector.ttft_ms,
+                            total_duration_ms=total_ms,
+                            timings=collector.timings,
+                            usage=collector.usage,
+                            finish_reason=finish_reason,
+                            client_disconnected=client_disconnected,
+                        )
                     )
 
             def _handle_transparent(self, body: bytes) -> None:
+                endpoint = urlsplit(self.path).path
+                is_inference_post = self.command.upper() == "POST" and endpoint in _SSE_STREAM_PATHS
+                req_payload = _parse_json_object(body) if is_inference_post else None
+                model = req_payload.get("model") if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str) else None
+                t_start = time.monotonic()
+
                 upstream_headers = _build_upstream_headers(
                     self.headers,
                     proxy._upstream_host,
@@ -293,11 +543,52 @@ class KeepaliveProxyServer:
                     if self.command != "HEAD" and resp_body:
                         self.wfile.write(resp_body)
                         self.wfile.flush()
+
+                    if is_inference_post:
+                        resp_json = _parse_json_object(resp_body) or {}
+                        timings = resp_json.get("timings") if isinstance(resp_json.get("timings"), dict) else None
+                        usage = resp_json.get("usage") if isinstance(resp_json.get("usage"), dict) else None
+                        finish_reason: str | None = None
+                        choices = resp_json.get("choices")
+                        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                            fr = choices[0].get("finish_reason")
+                            if isinstance(fr, str) and fr:
+                                finish_reason = fr
+                        resp_model = resp_json.get("model") if isinstance(resp_json.get("model"), str) else model
+                        proxy._emit_request_metrics(
+                            _build_request_metric(
+                                endpoint=endpoint,
+                                model=resp_model,
+                                stream=False,
+                                status_code=resp.status,
+                                ttft_ms=None,
+                                total_duration_ms=(time.monotonic() - t_start) * 1_000.0,
+                                timings=timings,
+                                usage=usage,
+                                finish_reason=finish_reason,
+                                client_disconnected=False,
+                            )
+                        )
                 except (OSError, http.client.HTTPException) as exc:
                     proxy._emit_event(
                         "upstream_error",
-                        {"method": self.command, "path": urlsplit(self.path).path, "error": str(exc)},
+                        {"method": self.command, "path": endpoint, "error": str(exc)},
                     )
+                    if is_inference_post:
+                        proxy._emit_request_metrics(
+                            _build_request_metric(
+                                endpoint=endpoint,
+                                model=model,
+                                stream=False,
+                                status_code=502,
+                                ttft_ms=None,
+                                total_duration_ms=(time.monotonic() - t_start) * 1_000.0,
+                                timings=None,
+                                usage=None,
+                                finish_reason="upstream_error",
+                                client_disconnected=False,
+                            )
+                        )
                     self._send_json_error(502, f"Upstream error: {exc}", "upstream_error")
                 finally:
                     conn.close()
