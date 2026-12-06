@@ -32,8 +32,15 @@ def test_qwen4_l4_uses_partial_moe_offload_and_expected_vram():
     assert single.ctx_size == 196608
     assert single.cache_type_k == "q8_0"
     assert single.cache_type_v == "q8_0"
-    assert single.extra_flags == ("-ot", r"blk\.3[8-9]\.ffn_.*_exps.=CPU")
-    assert single.estimated_vram_gb == 20.0
+    assert single.extra_flags == (
+        "-ot",
+        r"blk\.3[8-9]\.ffn_.*_exps.=CPU",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "3",
+    )
+    assert single.estimated_vram_gb == 20.5
 
     parallel = resolve_profile("qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
     assert isinstance(parallel, ResolvedProfile)
@@ -60,7 +67,14 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
     p_t4 = resolve_profile("qwen4-35b-a3b", t4, "single", PROFILES_DIR)
     assert p_t4.quant == "Mix-31G"
     assert p_t4.fallback_quant == "Mix-33G"
-    assert p_t4.extra_flags == ("-ot", r"blk\.(2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert p_t4.extra_flags == (
+        "-ot",
+        r"blk\.(2[0-9]|3[0-9])\.ffn_.*_exps.=CPU",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "3",
+    )
     assert p_t4.estimated_vram_gb == 12.2
 
     p_t4_par = resolve_profile("qwen4-35b-a3b", t4, "parallel", PROFILES_DIR)
@@ -74,7 +88,7 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
     assert p_a40.fallback_quant == "Mix-31G"
     assert p_a40.ctx_size == 262144
     assert p_a40.ngl == 99
-    assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024")
+    assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3")
     assert p_a40.estimated_vram_gb == 34.5
 
     p_a80 = resolve_profile("qwen4-35b-a3b", a100_80, "single", PROFILES_DIR)
@@ -82,7 +96,7 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
     assert p_a80.fallback_quant == "Mix-31G"
     assert p_a80.ctx_size == 524288
     assert p_a80.ngl == 99
-    assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024")
+    assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3")
 
 
 def test_inkling_profiles_across_t4_l4_and_a100():
@@ -134,7 +148,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     mtp_flags = ("--spec-type", "draft-mtp", "--spec-draft-n-max", "4")
 
     prof_t4 = resolve_profile("qwen3.8-27b-coder-mtp", t4, "single", PROFILES_DIR)
-    assert prof_t4.filename_contains == "27B-TurboFCFusion"
+    assert prof_t4.filename_contains == "27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP"
     assert prof_t4.quant == "IQ3_M"
     assert prof_t4.ngl == 52
     assert prof_t4.ctx_size == 32768

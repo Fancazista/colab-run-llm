@@ -61,17 +61,18 @@ def test_resolve_gguf_files_filters_by_filename_contains():
 
 def test_resolve_gguf_files_disambiguates_turbofcfusion_from_tbrill():
     repo_files = [
-        "Qwen3.8-27B-TBrill-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf",
-        "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf",
+        "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-IQ3_M.gguf",
+        "Qwen3.8-27B-TBrill-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ3_M.gguf",
+        "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ3_M.gguf",
     ]
     resolved = resolve_gguf_files(
         repo_files,
-        quant="Q4_K_M",
-        fallback_quant="IQ4_XS",
-        filename_contains="27B-TurboFCFusion",
+        quant="IQ3_M",
+        fallback_quant="IQ2_M",
+        filename_contains="27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP",
     )
     assert resolved == (
-        "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf",
+        "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ3_M.gguf",
     )
 
 
