@@ -1,3 +1,4 @@
+import socket
 from pathlib import Path
 
 import pytest
@@ -6,6 +7,7 @@ from colab_llm.profiles import ResolvedProfile
 from colab_llm.server import (
     build_llama_server_cmd,
     build_llama_server_env,
+    ensure_port_available,
     wait_for_server_ready,
 )
 from colab_llm.storage import ModelPathResult
@@ -40,10 +42,10 @@ def test_build_llama_server_cmd_never_includes_api_key_and_sets_required_flags()
         use_no_mmap=True,
         source="drive_direct",
     )
-    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, port=8080)
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
     assert "--api-key" not in cmd
     assert "--host" in cmd and cmd[cmd.index("--host") + 1] == "127.0.0.1"
-    assert "--port" in cmd and cmd[cmd.index("--port") + 1] == "8080"
+    assert "--port" in cmd and cmd[cmd.index("--port") + 1] == "18080"
     assert "--alias" in cmd and cmd[cmd.index("--alias") + 1] == "qwen4-35b-a3b"
     assert "--jinja" in cmd
     assert "-cb" in cmd
@@ -87,9 +89,55 @@ def test_wait_for_server_ready_polls_health_then_authenticated_models():
 def test_wait_for_server_ready_raises_on_timeout():
     with pytest.raises(TimeoutError, match="llama-server did not become ready"):
         wait_for_server_ready(
-            "http://127.0.0.1:8080",
+            "http://127.0.0.1:18080",
             api_key="tok123",
             timeout_s=0.01,
             poll_interval_s=0.005,
             http_get=lambda url, headers, timeout_s: (503, {}),
         )
+
+
+def test_wait_for_server_ready_fails_fast_when_process_exits(tmp_path: Path):
+    class _ExitedProc:
+        def poll(self) -> int:
+            return 1
+
+    log_file = tmp_path / "llama-server.log"
+    log_file.write_text(
+        "\n".join([f"line {i}" for i in range(25)] + ["fatal: token tok123 failed to bind"]),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        wait_for_server_ready(
+            "http://127.0.0.1:18080",
+            api_key="tok123",
+            timeout_s=60.0,
+            poll_interval_s=5.0,
+            http_get=lambda url, headers, timeout_s: (503, {}),
+            process=_ExitedProc(),  # type: ignore[arg-type]
+            log_path=log_file,
+        )
+
+    err = str(exc_info.value)
+    assert "code 1" in err
+    assert "tok123" not in err
+    assert "***REDACTED***" in err
+    assert "line 0" not in err
+    assert "line 24" in err
+
+
+def test_ensure_port_available_raises_when_port_in_use():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        busy_port = sock.getsockname()[1]
+        with pytest.raises(RuntimeError, match=str(busy_port)):
+            ensure_port_available("127.0.0.1", busy_port)
+
+
+def test_ensure_port_available_succeeds_for_free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        free_port = sock.getsockname()[1]
+    ensure_port_available("127.0.0.1", free_port)

@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import time
 from typing import Any
@@ -13,6 +14,7 @@ import urllib.error
 import urllib.request
 
 from colab_llm.profiles import ResolvedProfile
+from colab_llm.secrets_mgr import redact
 from colab_llm.storage import ModelPathResult
 
 HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
@@ -31,12 +33,21 @@ def _default_http_get(url: str, headers: dict[str, str], timeout_s: float) -> tu
         return (0, {})
 
 
+def ensure_port_available(host: str, port: int) -> None:
+    """Raise RuntimeError if TCP host:port is already in use."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, port))
+        except OSError as exc:
+            raise RuntimeError(f"Port {port} on {host} is already in use: {exc}") from exc
+
+
 def build_llama_server_cmd(
     binary: Path,
     profile: ResolvedProfile,
     model_res: ModelPathResult,
     host: str = "127.0.0.1",
-    port: int = 8080,
+    port: int = 18080,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -98,9 +109,10 @@ def start_llama_server(
     api_key: str,
     log_path: Path | None = None,
     host: str = "127.0.0.1",
-    port: int = 8080,
+    port: int = 18080,
 ) -> subprocess.Popen:
     """Launch llama-server as a background subprocess bound to loopback."""
+    ensure_port_available(host, port)
     cmd = build_llama_server_cmd(binary, profile, model_res, host=host, port=port)
     env = build_llama_server_env(api_key, lib_dir=binary.parent)
     if log_path is not None:
@@ -116,6 +128,8 @@ def wait_for_server_ready(
     timeout_s: float = 300.0,
     poll_interval_s: float = 2.0,
     http_get: HttpGetFn = _default_http_get,
+    process: subprocess.Popen | None = None,
+    log_path: Path | None = None,
 ) -> dict[str, Any]:
     """Poll /health until HTTP 200, then verify authenticated GET /v1/models."""
     root = base_url.rstrip("/")
@@ -123,6 +137,17 @@ def wait_for_server_ready(
     auth_headers = {"Authorization": f"Bearer {api_key}"}
 
     while time.monotonic() < deadline:
+        if process is not None:
+            exit_code = process.poll()
+            if exit_code is not None:
+                tail = ""
+                if log_path is not None and log_path.exists():
+                    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                    tail = redact("\n".join(lines[-20:]), [api_key])
+                msg = f"llama-server exited prematurely with code {exit_code}"
+                if tail:
+                    msg = f"{msg}\nLast log lines:\n{tail}"
+                raise RuntimeError(msg)
         status, _ = http_get(f"{root}/health", {}, 5.0)
         if status == 200:
             m_status, models_payload = http_get(f"{root}/v1/models", auth_headers, 10.0)
