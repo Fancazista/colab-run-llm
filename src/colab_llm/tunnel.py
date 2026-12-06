@@ -62,25 +62,55 @@ def start_quick_tunnel(
     raise TimeoutError(f"Timed out waiting for trycloudflare.com URL after {timeout_s}s")
 
 
+_TRANSIENT_TUNNEL_STATUSES = frozenset({0, 502, 503, 530})
+
+
 def verify_tunnel_auth(
     tunnel_url: str,
     api_key: str,
     http_get: HttpGetFn = _default_http_get,
+    timeout_s: float = 45.0,
+    poll_interval_s: float = 2.0,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
     """Verify public tunnel rejects unauthenticated requests (401) and accepts Bearer auth (200)."""
     models_url = f"{tunnel_url.rstrip('/')}/v1/models"
-    unauth_status, _ = http_get(models_url, {}, 10.0)
-    if unauth_status != 401:
-        raise RuntimeError(
-            f"Security check failed: {models_url} returned HTTP {unauth_status} without authentication"
-        )
+    deadline = time.monotonic() + timeout_s
+    last_status = 0
 
-    auth_status, payload = http_get(models_url, {"Authorization": f"Bearer {api_key}"}, 10.0)
-    if auth_status != 200:
-        raise RuntimeError(
-            f"Authenticated check failed: {models_url} returned HTTP {auth_status}"
-        )
-    return payload
+    while True:
+        unauth_status, _ = http_get(models_url, {}, 10.0)
+        last_status = unauth_status
+        if unauth_status in _TRANSIENT_TUNNEL_STATUSES:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"Tunnel verification timed out after {timeout_s}s: "
+                    f"{models_url} last returned HTTP {last_status}"
+                )
+            sleep_fn(poll_interval_s)
+            continue
+
+        if unauth_status != 401:
+            raise RuntimeError(
+                f"Security check failed: {models_url} returned HTTP {unauth_status} without authentication"
+            )
+
+        auth_status, payload = http_get(models_url, {"Authorization": f"Bearer {api_key}"}, 10.0)
+        last_status = auth_status
+        if auth_status in _TRANSIENT_TUNNEL_STATUSES:
+            if time.monotonic() >= deadline:
+                raise RuntimeError(
+                    f"Tunnel verification timed out after {timeout_s}s: "
+                    f"{models_url} last returned HTTP {last_status}"
+                )
+            sleep_fn(poll_interval_s)
+            continue
+
+        if auth_status != 200:
+            raise RuntimeError(
+                f"Authenticated check failed: {models_url} returned HTTP {auth_status}"
+            )
+        return payload
 
 
 class SessionWatchdog:

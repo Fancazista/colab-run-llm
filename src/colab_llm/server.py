@@ -79,7 +79,8 @@ def build_llama_server_cmd(
         cmd.append("-cb")
     if profile.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
-    if model_res.use_no_mmap:
+    has_tensor_override = "-ot" in profile.extra_flags or "--override-tensor" in profile.extra_flags
+    if (model_res.use_no_mmap or has_tensor_override) and "--no-mmap" not in profile.extra_flags:
         cmd.append("--no-mmap")
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)

@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "pyyaml",
+# ]
+# ///
 """Cross-platform CLI to update local pi and Hermes Agent configs with a new tunnel URL."""
 
 from __future__ import annotations

@@ -42,13 +42,59 @@ def test_verify_tunnel_auth_requires_401_unauth_and_200_auth():
     assert result["data"][0]["id"] == "qwen4-35b-a3b"
 
 
-def test_verify_tunnel_auth_raises_if_unauthenticated_endpoint_is_open():
+@pytest.mark.parametrize("bad_status", [200, 403, 404])
+def test_verify_tunnel_auth_fails_fast_on_non_transient_unauth_status(bad_status: int):
+    sleeps: list[float] = []
     with pytest.raises(RuntimeError, match="without authentication"):
         verify_tunnel_auth(
             "https://alpha-beta-gamma.trycloudflare.com",
             api_key="valid-key",
-            http_get=lambda url, headers, timeout_s: (200, {}),
+            http_get=lambda url, headers, timeout_s: (bad_status, {}),
+            timeout_s=30.0,
+            poll_interval_s=2.0,
+            sleep_fn=sleeps.append,
         )
+    assert sleeps == []
+
+
+def test_verify_tunnel_auth_retries_transient_dns_and_edge_errors():
+    responses = [
+        (0, {}),
+        (530, {}),
+        (502, {}),
+        (503, {}),
+        (401, {"error": "unauthorized"}),
+        (200, {"data": [{"id": "qwen4-35b-a3b"}]}),
+    ]
+    sleeps: list[float] = []
+
+    def fake_get(url: str, headers: dict[str, str], timeout_s: float):
+        return responses.pop(0)
+
+    result = verify_tunnel_auth(
+        "https://alpha-beta-gamma.trycloudflare.com",
+        api_key="valid-key",
+        http_get=fake_get,
+        timeout_s=45.0,
+        poll_interval_s=1.5,
+        sleep_fn=sleeps.append,
+    )
+    assert result["data"][0]["id"] == "qwen4-35b-a3b"
+    assert sleeps == [1.5, 1.5, 1.5, 1.5]
+
+
+def test_verify_tunnel_auth_times_out_on_persistent_transient_status():
+    sleeps: list[float] = []
+    with pytest.raises(RuntimeError, match="timed out.*HTTP 530"):
+        verify_tunnel_auth(
+            "https://alpha-beta-gamma.trycloudflare.com",
+            api_key="valid-key",
+            http_get=lambda url, headers, timeout_s: (530, {}),
+            timeout_s=0.0,
+            poll_interval_s=0.5,
+            sleep_fn=sleeps.append,
+        )
+    assert sleeps == []
 
 
 def test_watchdog_restarts_only_dead_tunnel_without_restarting_server():

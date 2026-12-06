@@ -54,6 +54,32 @@ def test_build_llama_server_cmd_never_includes_api_key_and_sets_required_flags()
     assert "-ot" in cmd and ".ffn_.*_exps.=CPU" in cmd
 
 
+def test_build_llama_server_cmd_forces_no_mmap_when_tensor_override_present():
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert cmd.count("--no-mmap") == 1
+    assert "-ot" in cmd
+
+
+def test_build_llama_server_cmd_omits_no_mmap_for_ssd_without_tensor_override():
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": ()})
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "--no-mmap" not in cmd
+
+
 def test_build_llama_server_env_sets_llama_api_key():
     env = build_llama_server_env("super_secret_key", base_env={"PATH": "/usr/bin"})
     assert env["LLAMA_API_KEY"] == "super_secret_key"
