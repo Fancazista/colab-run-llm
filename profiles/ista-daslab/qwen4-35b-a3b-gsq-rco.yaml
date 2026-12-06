@@ -91,7 +91,7 @@ tiers:
       cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-ub", "256"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-b", "2048", "-ub", "1024"]
       estimated_vram_gb: 20.2
     parallel:
       supported: true
@@ -107,7 +107,7 @@ tiers:
       cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-ub", "256"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-b", "2048", "-ub", "512"]
       estimated_vram_gb: 20.5
   a100_40gb:
     single:
@@ -124,7 +124,7 @@ tiers:
       cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-ub", "256"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-b", "4096", "-ub", "1024"]
       estimated_vram_gb: 24.5
     parallel:
       supported: true
@@ -140,7 +140,7 @@ tiers:
       cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-ub", "256"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-b", "4096", "-ub", "1024"]
       estimated_vram_gb: 25.2
   a100_80gb:
     single:
@@ -157,7 +157,7 @@ tiers:
       cache_type_v: f16
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-ub", "512"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-b", "4096", "-ub", "1024"]
       estimated_vram_gb: 29.0
     parallel:
       supported: true
@@ -173,7 +173,7 @@ tiers:
       cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-ub", "512"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-b", "4096", "-ub", "1024"]
       estimated_vram_gb: 26.5
   h100_80gb:
     single:
@@ -190,7 +190,7 @@ tiers:
       cache_type_v: f16
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-ub", "512"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-b", "4096", "-ub", "1024"]
       estimated_vram_gb: 29.0
     parallel:
       supported: true
@@ -206,5 +206,5 @@ tiers:
       cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-ub", "512"]
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-b", "4096", "-ub", "1024"]
       estimated_vram_gb: 26.5

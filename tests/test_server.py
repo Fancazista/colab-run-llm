@@ -503,3 +503,40 @@ def test_build_cmd_emits_ple_and_skips_dio_when_ple_present() -> None:
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
     assert "--ple" in cmd and cmd[cmd.index("--ple") + 1] == str(ple)
     assert "--load-mode" not in cmd
+
+
+def test_build_llama_server_cmd_injects_cache_ram_zero_on_low_ram(tmp_path) -> None:
+    profile = ResolvedProfile(
+        model_id="test/model",
+        hf_repo="test/model",
+        quant="Q4_K_M",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=32768,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=(),
+        sampling={},
+        estimated_vram_gb=12.0,
+    )
+    model_res = ModelPathResult(
+        model_path=tmp_path / "model.gguf",
+        shard_paths=(tmp_path / "model.gguf",),
+        source="local_ssd",
+        use_no_mmap=False,
+    )
+    cmd_low = build_llama_server_cmd(
+        tmp_path / "llama-server", profile, model_res, system_ram_gb=12.7
+    )
+    assert "--cache-ram" in cmd_low
+    assert cmd_low[cmd_low.index("--cache-ram") + 1] == "0"
+
+    cmd_high = build_llama_server_cmd(
+        tmp_path / "llama-server", profile, model_res, system_ram_gb=53.0
+    )
+    assert "--cache-ram" not in cmd_high

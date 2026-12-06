@@ -523,3 +523,14 @@ def test_resolve_and_stage_ple_sidecar(tmp_path: Path) -> None:
     assert res.source == "local_ssd"
     assert res.ple_path == ssd_dir / "ngram-Q8_0.gguf"
     assert res.ple_path.exists()
+
+
+def test_prewarm_ple_page_cache_respects_ram_budget(tmp_path) -> None:
+    from colab_llm.storage import prewarm_ple_page_cache
+
+    ple_file = tmp_path / "ngram.gguf"
+    ple_file.write_bytes(b"0" * 4096)
+
+    assert prewarm_ple_page_cache(ple_file, system_ram_gb=53.0) is True
+    assert prewarm_ple_page_cache(ple_file, system_ram_gb=12.7) is False
+    assert prewarm_ple_page_cache(None, system_ram_gb=53.0) is False

@@ -461,13 +461,25 @@ def test_openuncensored_qwen4_profile_across_tiers():
         "draft-mtp",
         "--spec-draft-n-max",
         "2",
+        "-b",
+        "2048",
+        "-ub",
+        "512",
     )
     assert p_l4.estimated_vram_gb == 20.5
 
     p_l4_par = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
     assert p_l4_par.parallel == 2
     assert p_l4_par.mtp_filename is None
-    assert p_l4_par.extra_flags == ("-ot", r"blk\.3[2-9]\.ffn_.*_exps.=CPU")
+    assert p_l4_par.extra_flags == (
+        "-ot",
+        r"blk\.3[2-9]\.ffn_.*_exps.=CPU",
+        "--no-mmproj-offload",
+        "-b",
+        "2048",
+        "-ub",
+        "512",
+    )
     assert p_l4_par.estimated_vram_gb == 20.2
 
     p_a40 = resolve_profile("openuncensored/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)

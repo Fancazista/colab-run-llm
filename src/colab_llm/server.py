@@ -53,6 +53,7 @@ def build_llama_server_cmd(
     mmproj_path: Path | None = None,
     mtp_path: Path | None = None,
     ple_path: Path | None = None,
+    system_ram_gb: float | None = None,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -141,6 +142,11 @@ def build_llama_server_cmd(
             cmd.extend([cli_flag, formatted])
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
+    has_cache_ram = any(
+        flag == "--cache-ram" or flag.startswith("--cache-ram=") for flag in profile.extra_flags
+    )
+    if system_ram_gb is not None and system_ram_gb < 24.0 and not has_cache_ram:
+        cmd.extend(["--cache-ram", "0"])
     return cmd
 
 

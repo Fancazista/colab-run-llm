@@ -595,3 +595,55 @@ def test_aggregate_request_metrics_guards_near_zero_duration_and_single_token() 
     assert agg["eval_tok_s"] == {"weighted_avg": None, "min": None, "max": None}
     assert agg["output_tokens_total"] == 6
     assert agg["prompt_eval_tokens_total"] == 11
+
+
+def test_parse_llama_server_metrics_mtp_draft_acceptance() -> None:
+    log_text = (
+        "slot update_slots: id 0 | task 1 | draft acceptance = 0.61926 "
+        "( 2077 accepted /  3354 generated), mean len =  2.86\n"
+        "slot update_slots: id 0 | task 2 | draft acceptance = 0.50000 "
+        "(  100 accepted /   200 generated), mean len =  2.50\n"
+    )
+    metrics = parse_llama_server_metrics(log_text)
+    assert metrics.mtp_accepted_tokens_total == 2177
+    assert metrics.mtp_generated_tokens_total == 3554
+    assert metrics.mtp_acceptance_rate_avg == round(2177 / 3554, 5)
+    assert metrics.mtp_mean_len_avg == round((2.86 + 2.50) / 2.0, 3)
+
+    empty_metrics = parse_llama_server_metrics("slot release: id 0 | task 1")
+    assert empty_metrics.mtp_accepted_tokens_total == 0
+    assert empty_metrics.mtp_generated_tokens_total == 0
+    assert empty_metrics.mtp_acceptance_rate_avg is None
+    assert empty_metrics.mtp_mean_len_avg is None
+
+
+def test_session_log_manager_stores_hardware_and_resource_snapshots(tmp_path: Path) -> None:
+    meta = RunMetadata(
+        run_id="20261206_220000_test_l4_24gb",
+        started_at_utc="2026-12-06T22:00:00Z",
+        gpu_name="NVIDIA L4",
+        gpu_vram_mb=23034,
+        gpu_tier="l4_24gb",
+        model_id="test/model",
+        model_slug="test/model",
+        quant="IQ3_S",
+        mode="single",
+        use_drive=False,
+        prefer_local_ssd=True,
+        llama_release_tag="latest",
+    )
+    mgr = SessionLogManager(
+        metadata=meta,
+        live_root=tmp_path / "live",
+        storage_logs_dir=None,
+        register_atexit=False,
+    )
+    mgr.set_hardware_profile({"cpu": {"model": "Xeon"}, "ram": {"total_gb": 53.0}})
+    mgr.record_resource_snapshot("startup", {"ram": {"used_gb": 2.1}, "gpu": {"vram_used_mb": 0}})
+    mgr.record_resource_snapshot(
+        "before_stop", {"ram": {"used_gb": 10.0}, "gpu": {"vram_used_mb": 21913}}
+    )
+    summary = mgr.build_summary(status="stopped")
+    assert summary["hardware"]["ram"]["total_gb"] == 53.0
+    assert summary["resource_snapshots"]["startup"]["ram"]["used_gb"] == 2.1
+    assert summary["resource_snapshots"]["before_stop"]["gpu"]["vram_used_mb"] == 21913

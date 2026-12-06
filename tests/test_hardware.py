@@ -40,3 +40,100 @@ def test_detect_gpu_raises_when_nvidia_smi_fails(monkeypatch):
     monkeypatch.setattr("subprocess.run", fake_run)
     with pytest.raises(RuntimeError, match="nvidia-smi"):
         detect_gpu()
+
+
+def test_detect_system_ram_gb_from_proc_meminfo(tmp_path) -> None:
+    from colab_llm.hardware import detect_system_ram_gb
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(
+        "MemTotal:       55574528 kB\nMemFree:        1000000 kB\n", encoding="utf-8"
+    )
+    ram_gb = detect_system_ram_gb(meminfo_path=meminfo)
+    assert round(ram_gb, 1) == 53.0
+
+
+def test_detect_system_ram_gb_free_tier(tmp_path) -> None:
+    from colab_llm.hardware import detect_system_ram_gb
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       13316915 kB\n", encoding="utf-8")
+    ram_gb = detect_system_ram_gb(meminfo_path=meminfo)
+    assert round(ram_gb, 1) == 12.7
+
+
+def test_collect_hardware_profile_with_mocks(tmp_path, monkeypatch) -> None:
+    from colab_llm.hardware import collect_hardware_profile
+
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text(
+        "processor\t: 0\n"
+        "model name\t: Intel(R) Xeon(R) CPU @ 2.20GHz\n"
+        "cpu MHz\t\t: 2200.000\n"
+        "core id\t\t: 0\n"
+        "processor\t: 1\n"
+        "model name\t: Intel(R) Xeon(R) CPU @ 2.20GHz\n"
+        "cpu MHz\t\t: 2200.000\n"
+        "core id\t\t: 0\n",
+        encoding="utf-8",
+    )
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       55574528 kB\n", encoding="utf-8")
+
+    class _FakeProc:
+        stdout = "NVIDIA L4, 550.90.07, 23034, 2040, 6251, 72.00\n"
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", lambda *a, **kw: _FakeProc())
+    monkeypatch.setattr(
+        "colab_llm.hardware.shutil.disk_usage",
+        lambda p: (253055008768, 43808669696, 209246339072),
+    )
+
+    prof = collect_hardware_profile(cpuinfo_path=cpuinfo, meminfo_path=meminfo, disk_path=tmp_path)
+    assert prof["cpu"]["model"] == "Intel(R) Xeon(R) CPU @ 2.20GHz"
+    assert prof["cpu"]["physical_cores"] == 1
+    assert prof["cpu"]["mhz"] == 2200.0
+    assert round(prof["ram"]["total_gb"], 1) == 53.0
+    assert prof["gpu"]["name"] == "NVIDIA L4"
+    assert prof["gpu"]["driver_version"] == "550.90.07"
+    assert prof["gpu"]["vram_total_mb"] == 23034
+    assert prof["gpu"]["power_limit_w"] == 72.0
+    assert prof["disk"]["total_gb"] > 200.0
+
+
+def test_collect_resource_snapshot_with_mocks_and_fallback(tmp_path, monkeypatch) -> None:
+    from colab_llm.hardware import collect_resource_snapshot
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(
+        "MemTotal:       55574528 kB\nMemAvailable:   45088768 kB\n",
+        encoding="utf-8",
+    )
+
+    class _FakeProc:
+        stdout = "21913, 1121, 0, 0, 210, 6251, 44, 24.50\n"
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", lambda *a, **kw: _FakeProc())
+    monkeypatch.setattr(
+        "colab_llm.hardware.shutil.disk_usage",
+        lambda p: (253055008768, 43808669696, 209246339072),
+    )
+
+    snap = collect_resource_snapshot(disk_path=tmp_path, meminfo_path=meminfo)
+    assert "ts_utc" in snap
+    assert round(snap["ram"]["total_gb"], 1) == 53.0
+    assert round(snap["ram"]["available_gb"], 1) == 43.0
+    assert snap["ram"]["used_pct"] > 0.0
+    assert snap["gpu"]["vram_used_mb"] == 21913
+    assert snap["gpu"]["vram_free_mb"] == 1121
+    assert snap["gpu"]["temperature_c"] == 44
+    assert snap["gpu"]["power_draw_w"] == 24.5
+    assert snap["disk"]["used_pct"] > 0.0
+
+    def _boom(*a, **kw):
+        raise OSError("no nvidia-smi")
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", _boom)
+    snap_fallback = collect_resource_snapshot(disk_path=tmp_path, meminfo_path=tmp_path / "missing")
+    assert snap_fallback["gpu"] is None
+    assert snap_fallback["ram"]["total_gb"] >= 0.0

@@ -59,10 +59,10 @@ Fetch raw files from `https://raw.githubusercontent.com/ggml-org/llama.cpp/maste
 | `a100_40gb` | `39.5–40.0 GiB` | `>= 2.5 GiB` | 83 GB |
 | `a100_80gb` / `h100_80gb` | `79.5–80.0 GiB` | `>= 3.0 GiB` | 167 GB |
 
-- **System RAM Rule:** if `Offloaded_Weights + Overhead > 9.5 GiB`, mark tier as `Requires Colab High-RAM`.
+- **System RAM Rule:** if `Offloaded_Weights + Overhead > 9.5 GiB`, mark tier as `Requires Colab High-RAM`. On Free T4 (`12.7 GB`), always set `--cache-ram 0` (auto-enforced by `server.py` when `system_ram_gb < 24.0`). On High-RAM tiers (`>= 51 GB`) with `--ple`, use `prewarm_ple_page_cache()` to eliminate cold-start SSD page faults.
 - **Vision Rule (16GB/24GB):** prefer `--no-mmproj-offload` when VRAM margin is tight (~1.1 GiB saved, zero penalty on text turns).
-- **MTP Rule:** disable MTP when `> 30%` of MoE expert layers are on CPU; enable `mtp-Q8_0` (`n-max 3` single, `2` parallel) on Full-GPU tiers.
-- **Ultra-Long Context Rule (≥256K):** lower `-ub` (`256`/`128`/`64`) and evaluate `-ctk q4_0 -ctv q4_0` with `-fa on`.
+- **MTP & Bandwidth Rule:** L4 (`300 GB/s`) decode is memory-bandwidth-bound; Full-GPU + `mtp-Q8_0` (`n-max 3` single, `2` parallel) always beats CPU MoE offload. Disable MTP when `> 30%` of MoE expert layers are on CPU.
+- **Prefill & Ultra-Long Context Rule:** use `-b 2048 -ub 1024` on L4 (`262K`) and `-b 4096 -ub 1024` on A100/H100 to saturate Tensor Cores; lower `-ub` (`256`/`128`/`64`) and evaluate `-ctk q4_0 -ctv q4_0` with `-fa on` only at `>= 524K–1M` context.
 
 ### Phase 4 & 5: Codebase Audit & Deliverable
 Inspect `profiles/schema.json`, `src/colab_llm/{profiles,storage,server}.py`, and `notebooks/colab_serve.ipynb` with exact `file:line` citations, then output: (1) Cross-Repo Inventory Table, (2) Verified `llama-server` Flag Matrix, (3) Tier × Mode Optimization Matrix (VRAM + System RAM + SSD), (4) Atomic TDD Plan, (5) Accountability & Risks.

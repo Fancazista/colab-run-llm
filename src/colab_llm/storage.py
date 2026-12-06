@@ -447,3 +447,21 @@ def prepare_model_for_serving(
         mtp_path=mtp,
         ple_path=ple,
     )
+
+
+def prewarm_ple_page_cache(
+    ple_path: Path | None,
+    system_ram_gb: float,
+    headroom_gb: float = 16.0,
+    chunk_bytes: int = 4 * 1024 * 1024,
+) -> bool:
+    """Sequentially read PLE table into OS page cache when system RAM has enough headroom."""
+    if ple_path is None or not ple_path.exists():
+        return False
+    size_gb = ple_path.stat().st_size / (1024.0**3)
+    if system_ram_gb < size_gb + headroom_gb:
+        return False
+    with ple_path.open("rb") as fh:
+        while fh.read(chunk_bytes):
+            pass
+    return True

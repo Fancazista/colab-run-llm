@@ -38,6 +38,10 @@ _EVAL_RE = re.compile(
     r"(?<!prompt )eval time\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*ms\s*/\s*(\d+)\s*tokens\s*\(\s*[^,]+,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second\)",
     re.IGNORECASE,
 )
+_DRAFT_ACCEPTANCE_RE = re.compile(
+    r"draft acceptance\s*=\s*[\d.]+\s*\(\s*(\d+)\s+accepted\s*/\s*(\d+)\s+generated\)(?:,\s*mean len\s*=\s*([\d.]+))?",
+    re.IGNORECASE,
+)
 _LCP_CACHE_HIT_RE = re.compile(r"selected slot by LCP similarity", re.IGNORECASE)
 _TASK_COMPLETED_RE = re.compile(r"stop processing:\s*n_tokens\s*=")
 _TASK_CANCELLED_RE = re.compile(r"stop:\s*cancel task,\s*id_task\s*=")
@@ -64,6 +68,10 @@ class LlamaLogMetrics:
     lcp_cache_hits: int = 0
     tasks_completed: int = 0
     tasks_cancelled: int = 0
+    mtp_accepted_tokens_total: int = 0
+    mtp_generated_tokens_total: int = 0
+    mtp_acceptance_rate_avg: float | None = None
+    mtp_mean_len_avg: float | None = None
 
 
 @dataclass(frozen=True)
@@ -193,6 +201,20 @@ def parse_llama_server_metrics(log_text: str) -> LlamaLogMetrics:
         round(weighted_eval_tokens / (eval_ms_total / 1_000.0), 3) if eval_ms_total > 0 else None
     )
 
+    mtp_accepted_total = 0
+    mtp_generated_total = 0
+    mtp_mean_lens: list[float] = []
+    for match in _DRAFT_ACCEPTANCE_RE.finditer(log_text):
+        mtp_accepted_total += int(match.group(1))
+        mtp_generated_total += int(match.group(2))
+        if match.group(3) is not None:
+            mtp_mean_lens.append(float(match.group(3)))
+
+    mtp_acceptance_rate_avg = (
+        round(mtp_accepted_total / mtp_generated_total, 5) if mtp_generated_total > 0 else None
+    )
+    mtp_mean_len_avg = round(sum(mtp_mean_lens) / len(mtp_mean_lens), 3) if mtp_mean_lens else None
+
     return LlamaLogMetrics(
         model_load_time_s=model_load_time_s,
         prompt_eval_tok_s_avg=prompt_avg,
@@ -202,6 +224,10 @@ def parse_llama_server_metrics(log_text: str) -> LlamaLogMetrics:
         lcp_cache_hits=len(_LCP_CACHE_HIT_RE.findall(log_text)),
         tasks_completed=len(_TASK_COMPLETED_RE.findall(log_text)),
         tasks_cancelled=len(_TASK_CANCELLED_RE.findall(log_text)),
+        mtp_accepted_tokens_total=mtp_accepted_total,
+        mtp_generated_tokens_total=mtp_generated_total,
+        mtp_acceptance_rate_avg=mtp_acceptance_rate_avg,
+        mtp_mean_len_avg=mtp_mean_len_avg,
     )
 
 
@@ -384,6 +410,8 @@ class SessionLogManager:
         self._timings_s: dict[str, float] = {}
         self._counters: dict[str, int] = dict(_DEFAULT_COUNTERS)
         self._request_metrics: list[dict[str, Any]] = []
+        self._hardware_profile: dict[str, Any] | None = None
+        self._resource_snapshots: dict[str, dict[str, Any]] = {}
         self._metrics_lock = threading.Lock()
         self._finalized = False
 
@@ -497,6 +525,14 @@ class SessionLogManager:
             with self.requests_metrics_path.open("a", encoding="utf-8") as fh:
                 fh.write(line)
 
+    def set_hardware_profile(self, profile: Mapping[str, Any]) -> None:
+        """Store static hardware profile for run_summary.json."""
+        self._hardware_profile = dict(profile)
+
+    def record_resource_snapshot(self, phase: str, snapshot: Mapping[str, Any]) -> None:
+        """Record a named resource utilization snapshot for run_summary.json."""
+        self._resource_snapshots[phase] = dict(snapshot)
+
     def build_summary(self, status: RunStatus | None = None) -> dict[str, Any]:
         """Build the structured run_summary.json dictionary."""
         if status is not None:
@@ -535,7 +571,13 @@ class SessionLogManager:
                 "lcp_cache_hits": metrics.lcp_cache_hits,
                 "tasks_completed": metrics.tasks_completed,
                 "tasks_cancelled": metrics.tasks_cancelled,
+                "mtp_accepted_tokens_total": metrics.mtp_accepted_tokens_total,
+                "mtp_generated_tokens_total": metrics.mtp_generated_tokens_total,
+                "mtp_acceptance_rate_avg": metrics.mtp_acceptance_rate_avg,
+                "mtp_mean_len_avg": metrics.mtp_mean_len_avg,
             },
+            "hardware": self._hardware_profile,
+            "resource_snapshots": dict(self._resource_snapshots),
             "request_metrics": request_summary,
         }
 
