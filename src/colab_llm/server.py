@@ -49,6 +49,7 @@ def build_llama_server_cmd(
     host: str = "127.0.0.1",
     port: int = 18080,
     mmproj_path: Path | None = None,
+    mtp_path: Path | None = None,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -101,6 +102,15 @@ def build_llama_server_cmd(
     )
     if effective_mmproj is not None and not has_mmproj:
         cmd.extend(["--mmproj", str(effective_mmproj)])
+    effective_mtp = mtp_path if mtp_path is not None else model_res.mtp_path
+    has_mtp = any(
+        flag in ("--spec-draft-model", "-md", "--model-draft")
+        or flag.startswith("--spec-draft-model=")
+        or flag.startswith("--model-draft=")
+        for flag in profile.extra_flags
+    )
+    if effective_mtp is not None and not has_mtp:
+        cmd.extend(["--spec-draft-model", str(effective_mtp)])
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
     return cmd

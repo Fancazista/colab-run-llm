@@ -9,10 +9,12 @@ from colab_llm.storage import (
     ModelPathResult,
     download_gguf_to_drive,
     download_mmproj_to_drive,
+    download_mtp_to_drive,
     ensure_drive_layout,
     prepare_model_for_serving,
     resolve_gguf_files,
     resolve_mmproj_file,
+    resolve_mtp_file,
 )
 
 
@@ -388,3 +390,94 @@ def test_resolve_gguf_files_matches_four_new_hf_repo_layouts():
     assert resolve_gguf_files(ds_v4_vision_files, quant="Q3_K") == (
         "Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-Q3_K.gguf",
     )
+
+
+def test_resolve_mtp_file_exact_suffix_and_missing():
+    repo_files = [
+        "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "subdir/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf",
+    ]
+    assert (
+        resolve_mtp_file(repo_files, "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf")
+        == "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
+    )
+    assert (
+        resolve_mtp_file(repo_files, "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf")
+        == "subdir/mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
+    )
+    with pytest.raises(FileNotFoundError, match="mtp-missing.gguf"):
+        resolve_mtp_file(repo_files, "mtp-missing.gguf")
+
+
+def test_download_mtp_to_drive_cache_hit_and_download(tmp_path, monkeypatch):
+    fake_hub = types.ModuleType("huggingface_hub")
+    download_calls: list[str] = []
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def list_repo_files(self, repo_id: str):
+            return ["Model-Q4_K_M.gguf", "mtp-Model-Q8_0.gguf"]
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        download_calls.append(filename)
+        dst = Path(local_dir) / filename
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"MTP_WEIGHTS" * 64)
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    drive_models = tmp_path / "drive_models"
+    mtp_path = download_mtp_to_drive(
+        "org/repo", "mtp-Model-Q8_0.gguf", drive_models, verify_sha256=True
+    )
+    assert mtp_path.name == "mtp-Model-Q8_0.gguf"
+    assert mtp_path.exists()
+    assert mtp_path.with_suffix(mtp_path.suffix + ".sha256").exists()
+    assert download_calls == ["mtp-Model-Q8_0.gguf"]
+
+    # Local cache hit must skip Hub calls
+    class _FailHfApi:
+        def __init__(self, token=None):
+            raise AssertionError("HfApi should not be called on local MTP cache hit")
+
+    fake_hub.HfApi = _FailHfApi
+    cached_mtp = download_mtp_to_drive("org/repo", "mtp-Model-Q8_0.gguf", drive_models)
+    assert cached_mtp == mtp_path
+
+
+def test_prepare_model_for_serving_stages_mtp_and_counts_space(tmp_path, monkeypatch):
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard = drive_dir / "model.gguf"
+    mtp = drive_dir / "mtp-model-Q8_0.gguf"
+    shard.write_bytes(b"A" * 1000)
+    mtp.write_bytes(b"B" * 1000)
+
+    ssd_dir = tmp_path / "ssd"
+    # Total = 2000 B; with safety_factor=1.2 need 2400 B -> 2000 B free must fall back to drive_direct
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 8_000, 2_000))
+    res_low = prepare_model_for_serving([shard], ssd_dir, prefer_local_ssd=True, mtp_path=mtp)
+    assert res_low.source == "drive_direct"
+    assert res_low.use_no_mmap is True
+    assert res_low.mtp_path == mtp
+
+    # Enough free space -> stages both model and MTP sidecar to local SSD
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 1_000, 9_000))
+    res_ssd = prepare_model_for_serving([shard], ssd_dir, prefer_local_ssd=True, mtp_path=mtp)
+    assert res_ssd.source == "local_ssd"
+    assert res_ssd.use_no_mmap is False
+    assert res_ssd.mtp_path == ssd_dir / mtp.name
+    assert res_ssd.mtp_path.exists()
+
+    # already_on_local_ssd preserves mtp_path directly
+    res_local = prepare_model_for_serving(
+        [shard], tmp_path / "unused_ssd", already_on_local_ssd=True, mtp_path=mtp
+    )
+    assert res_local.source == "local_ssd"
+    assert res_local.mtp_path == mtp

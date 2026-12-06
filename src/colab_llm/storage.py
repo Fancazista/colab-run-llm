@@ -23,6 +23,7 @@ class ModelPathResult:
     use_no_mmap: bool
     source: Literal["local_ssd", "drive_direct"]
     mmproj_path: Path | None = None
+    mtp_path: Path | None = None
 
 
 def ensure_drive_layout(drive_root: Path) -> dict[str, Path]:
@@ -89,9 +90,9 @@ def resolve_gguf_files(
     )
 
 
-def resolve_mmproj_file(repo_files: Sequence[str], mmproj_filename: str) -> str:
-    """Resolve a Vision mmproj GGUF file (exact match first, then filename suffix fallback)."""
-    target = mmproj_filename.strip()
+def _resolve_aux_gguf_file(repo_files: Sequence[str], filename: str, label: str) -> str:
+    """Resolve an auxiliary GGUF file (exact match first, then filename suffix fallback)."""
+    target = filename.strip()
     ordered = sorted(repo_files)
     for path in ordered:
         if path == target or Path(path).name == target:
@@ -99,7 +100,17 @@ def resolve_mmproj_file(repo_files: Sequence[str], mmproj_filename: str) -> str:
     for path in ordered:
         if Path(path).name.endswith(target):
             return path
-    raise FileNotFoundError(f"Vision mmproj file not found in repository: {mmproj_filename!r}")
+    raise FileNotFoundError(f"{label} file not found in repository: {filename!r}")
+
+
+def resolve_mmproj_file(repo_files: Sequence[str], mmproj_filename: str) -> str:
+    """Resolve a Vision mmproj GGUF file (exact match first, then filename suffix fallback)."""
+    return _resolve_aux_gguf_file(repo_files, mmproj_filename, label="Vision mmproj")
+
+
+def resolve_mtp_file(repo_files: Sequence[str], mtp_filename: str) -> str:
+    """Resolve an MTP draft sidecar GGUF file (exact match first, then filename suffix fallback)."""
+    return _resolve_aux_gguf_file(repo_files, mtp_filename, label="MTP sidecar")
 
 
 def _sha256_file(path: Path) -> str:
@@ -207,16 +218,17 @@ def download_gguf_to_drive(
     return tuple(downloaded)
 
 
-def download_mmproj_to_drive(
+def _download_aux_gguf_to_drive(
     hf_repo: str,
-    mmproj_filename: str,
+    filename: str,
+    label: str,
     drive_models_dir: Path,
     hf_token: str | None = None,
     repo_files: Sequence[str] | None = None,
     verify_sha256: bool = False,
     skip_hub_check_if_cached: bool = True,
 ) -> Path:
-    """Download a Vision mmproj GGUF file from Hugging Face into the model directory."""
+    """Download an auxiliary GGUF file (e.g., mmproj or MTP sidecar) into the model directory."""
     os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
 
     repo_dir = drive_models_dir / hf_repo.replace("/", "--")
@@ -229,7 +241,7 @@ def download_mmproj_to_drive(
             if p.is_file() and p.stat().st_size > 0
         ]
         try:
-            cached_rel = resolve_mmproj_file(local_rel_files, mmproj_filename)
+            cached_rel = _resolve_aux_gguf_file(local_rel_files, filename, label=label)
         except FileNotFoundError:
             cached_rel = None
         if cached_rel is not None:
@@ -247,7 +259,7 @@ def download_mmproj_to_drive(
         if repo_files is not None
         else HfApi(token=hf_token).list_repo_files(repo_id=hf_repo)
     )
-    rel_path = resolve_mmproj_file(files_list, mmproj_filename)
+    rel_path = _resolve_aux_gguf_file(files_list, filename, label=label)
     local_path = Path(
         hf_hub_download(
             repo_id=hf_repo,
@@ -263,6 +275,50 @@ def download_mmproj_to_drive(
     return local_path
 
 
+def download_mmproj_to_drive(
+    hf_repo: str,
+    mmproj_filename: str,
+    drive_models_dir: Path,
+    hf_token: str | None = None,
+    repo_files: Sequence[str] | None = None,
+    verify_sha256: bool = False,
+    skip_hub_check_if_cached: bool = True,
+) -> Path:
+    """Download a Vision mmproj GGUF file from Hugging Face into the model directory."""
+    return _download_aux_gguf_to_drive(
+        hf_repo=hf_repo,
+        filename=mmproj_filename,
+        label="Vision mmproj",
+        drive_models_dir=drive_models_dir,
+        hf_token=hf_token,
+        repo_files=repo_files,
+        verify_sha256=verify_sha256,
+        skip_hub_check_if_cached=skip_hub_check_if_cached,
+    )
+
+
+def download_mtp_to_drive(
+    hf_repo: str,
+    mtp_filename: str,
+    drive_models_dir: Path,
+    hf_token: str | None = None,
+    repo_files: Sequence[str] | None = None,
+    verify_sha256: bool = False,
+    skip_hub_check_if_cached: bool = True,
+) -> Path:
+    """Download an MTP draft sidecar GGUF file from Hugging Face into the model directory."""
+    return _download_aux_gguf_to_drive(
+        hf_repo=hf_repo,
+        filename=mtp_filename,
+        label="MTP sidecar",
+        drive_models_dir=drive_models_dir,
+        hf_token=hf_token,
+        repo_files=repo_files,
+        verify_sha256=verify_sha256,
+        skip_hub_check_if_cached=skip_hub_check_if_cached,
+    )
+
+
 def prepare_model_for_serving(
     drive_gguf_paths: Sequence[Path],
     local_ssd_dir: Path,
@@ -270,13 +326,15 @@ def prepare_model_for_serving(
     safety_factor: float = 1.2,
     already_on_local_ssd: bool = False,
     mmproj_path: Path | None = None,
+    mtp_path: Path | None = None,
 ) -> ModelPathResult:
-    """Stage GGUF shards (and optional mmproj) to local SSD when space suffices, else serve from Drive."""
+    """Stage GGUF shards (and optional mmproj/MTP sidecars) to local SSD when space suffices, else serve from Drive."""
     if not drive_gguf_paths:
         raise ValueError("drive_gguf_paths must contain at least one GGUF file")
 
     paths = tuple(Path(p) for p in drive_gguf_paths)
     mmproj = Path(mmproj_path) if mmproj_path is not None else None
+    mtp = Path(mtp_path) if mtp_path is not None else None
     if already_on_local_ssd:
         return ModelPathResult(
             model_path=paths[0],
@@ -284,6 +342,7 @@ def prepare_model_for_serving(
             use_no_mmap=False,
             source="local_ssd",
             mmproj_path=mmproj,
+            mtp_path=mtp,
         )
 
     if not prefer_local_ssd:
@@ -293,11 +352,14 @@ def prepare_model_for_serving(
             use_no_mmap=True,
             source="drive_direct",
             mmproj_path=mmproj,
+            mtp_path=mtp,
         )
 
     total_bytes = sum(p.stat().st_size for p in paths)
     if mmproj is not None:
         total_bytes += mmproj.stat().st_size
+    if mtp is not None:
+        total_bytes += mtp.stat().st_size
     local_ssd_dir.mkdir(parents=True, exist_ok=True)
     _, _, free_bytes = shutil.disk_usage(local_ssd_dir)
 
@@ -314,12 +376,19 @@ def prepare_model_for_serving(
             if not dst_mmproj.exists() or dst_mmproj.stat().st_size != mmproj.stat().st_size:
                 shutil.copy2(mmproj, dst_mmproj)
             staged_mmproj = dst_mmproj
+        staged_mtp: Path | None = None
+        if mtp is not None:
+            dst_mtp = local_ssd_dir / mtp.name
+            if not dst_mtp.exists() or dst_mtp.stat().st_size != mtp.stat().st_size:
+                shutil.copy2(mtp, dst_mtp)
+            staged_mtp = dst_mtp
         return ModelPathResult(
             model_path=staged[0],
             shard_paths=tuple(staged),
             use_no_mmap=False,
             source="local_ssd",
             mmproj_path=staged_mmproj,
+            mtp_path=staged_mtp,
         )
 
     return ModelPathResult(
@@ -328,4 +397,5 @@ def prepare_model_for_serving(
         use_no_mmap=True,
         source="drive_direct",
         mmproj_path=mmproj,
+        mtp_path=mtp,
     )

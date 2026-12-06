@@ -40,6 +40,7 @@ class ResolvedProfile:
     estimated_vram_gb: float
     filename_contains: str | None = None
     mmproj_filename: str | None = None
+    mtp_filename: str | None = None
 
     @property
     def ctx_per_slot(self) -> int:
@@ -133,4 +134,5 @@ def resolve_profile(
         estimated_vram_gb=float(mode_cfg["estimated_vram_gb"]),
         filename_contains=data.get("filename_contains"),
         mmproj_filename=data.get("mmproj_filename"),
+        mtp_filename=mode_cfg.get("mtp_filename"),
     )

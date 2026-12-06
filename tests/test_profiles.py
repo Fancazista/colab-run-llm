@@ -383,6 +383,7 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_t4.hf_repo == "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
     assert p_t4.filename_contains is None
     assert p_t4.mmproj_filename == "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf"
+    assert p_t4.mtp_filename is None
     assert p_t4.quant == "Q4_K_M"
     assert p_t4.fallback_quant is None
     assert p_t4.ctx_size == 65536
@@ -393,17 +394,27 @@ def test_openuncensored_qwen4_profile_across_tiers():
     p_v100_par = resolve_profile("openuncensored/qwen4-35b-a3b", v100, "parallel", PROFILES_DIR)
     assert p_v100_par.flash_attn == "auto"
     assert p_v100_par.parallel == 2
+    assert p_v100_par.mtp_filename is None
     assert p_v100_par.extra_flags == ("-ot", r"blk\.(1[6-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
     assert p_v100_par.estimated_vram_gb == 12.5
 
     p_l4 = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "single", PROFILES_DIR)
     assert p_l4.quant == "Q4_K_M"
     assert p_l4.ctx_size == 131072
-    assert p_l4.extra_flags == ("-ot", r"blk\.3[4-9]\.ffn_.*_exps.=CPU")
-    assert p_l4.estimated_vram_gb == 20.3
+    assert p_l4.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
+    assert p_l4.extra_flags == (
+        "-ot",
+        r"blk\.3[1-9]\.ffn_.*_exps.=CPU",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2",
+    )
+    assert p_l4.estimated_vram_gb == 20.5
 
     p_l4_par = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
     assert p_l4_par.parallel == 2
+    assert p_l4_par.mtp_filename is None
     assert p_l4_par.extra_flags == ("-ot", r"blk\.3[2-9]\.ffn_.*_exps.=CPU")
     assert p_l4_par.estimated_vram_gb == 20.2
 
@@ -411,9 +422,32 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_a40.quant == "Q6_K"
     assert p_a40.fallback_quant == "Q4_K_M"
     assert p_a40.ctx_size == 262144
-    assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024")
-    assert "--spec-type" not in p_a40.extra_flags
-    assert p_a40.estimated_vram_gb == 32.5
+    assert p_a40.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
+    assert p_a40.extra_flags == (
+        "-b",
+        "4096",
+        "-ub",
+        "1024",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "3",
+    )
+    assert p_a40.estimated_vram_gb == 34.5
+
+    p_a40_par = resolve_profile("openuncensored/qwen4-35b-a3b", a100_40, "parallel", PROFILES_DIR)
+    assert p_a40_par.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
+    assert p_a40_par.extra_flags == (
+        "-b",
+        "4096",
+        "-ub",
+        "1024",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2",
+    )
+    assert p_a40_par.estimated_vram_gb == 34.8
 
     p_a80 = resolve_profile("openuncensored/qwen4-35b-a3b", a100_80, "single", PROFILES_DIR)
     assert p_a80.quant == "Q8_0"
@@ -421,12 +455,62 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_a80.ctx_size == 524288
     assert p_a80.cache_type_k == "f16"
     assert p_a80.cache_type_v == "f16"
-    assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024")
-    assert "--spec-type" not in p_a80.extra_flags
-    assert p_a80.estimated_vram_gb == 49.5
+    assert p_a80.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
+    assert p_a80.extra_flags == (
+        "-b",
+        "4096",
+        "-ub",
+        "1024",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "3",
+    )
+    assert p_a80.estimated_vram_gb == 50.5
 
     p_h100_par = resolve_profile("openuncensored/qwen4-35b-a3b", h100, "parallel", PROFILES_DIR)
     assert p_h100_par.quant == "Q8_0"
     assert p_h100_par.parallel == 4
     assert p_h100_par.cache_type_k == "q8_0"
-    assert p_h100_par.estimated_vram_gb == 45.5
+    assert p_h100_par.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
+    assert p_h100_par.extra_flags == (
+        "-b",
+        "4096",
+        "-ub",
+        "1024",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2",
+    )
+    assert p_h100_par.estimated_vram_gb == 45.8
+
+
+def test_profile_mtp_filename_schema_and_resolution(tmp_path: Path):
+    import shutil
+    import yaml
+
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    base_data = yaml.safe_load(
+        (PROFILES_DIR / "davidau" / "inkling-2-mini-26b.yaml").read_text(encoding="utf-8")
+    )
+    owner_dir = tmp_path / "demo"
+    owner_dir.mkdir(parents=True, exist_ok=True)
+    base_data["model_id"] = "demo/mtp-model"
+    base_data["tiers"]["a100_80gb"]["single"]["mtp_filename"] = "mtp-model-Q8_0.gguf"
+    base_data["tiers"]["a100_80gb"]["parallel"]["mtp_filename"] = None
+    # a100_40gb single omits mtp_filename completely
+    base_data["tiers"]["a100_40gb"]["single"].pop("mtp_filename", None)
+    (owner_dir / "mtp-model.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
+
+    a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
+    a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
+
+    prof_str = resolve_profile("demo/mtp-model", a100_80, "single", tmp_path)
+    assert prof_str.mtp_filename == "mtp-model-Q8_0.gguf"
+
+    prof_null = resolve_profile("demo/mtp-model", a100_80, "parallel", tmp_path)
+    assert prof_null.mtp_filename is None
+
+    prof_omitted = resolve_profile("demo/mtp-model", a100_40, "single", tmp_path)
+    assert prof_omitted.mtp_filename is None

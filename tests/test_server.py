@@ -340,3 +340,56 @@ def test_build_llama_server_cmd_mmproj_flag_handling():
     cmd_dup = build_llama_server_cmd(Path("/bin/llama-server"), prof_dup, mres, mmproj_path=mmproj)
     assert cmd_dup.count("--mmproj") == 1
     assert cmd_dup[cmd_dup.index("--mmproj") + 1] == "/custom/mmproj.gguf"
+
+
+def test_build_llama_server_cmd_mtp_flag_handling():
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd_none = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "--spec-draft-model" not in cmd_none
+
+    mtp = Path("/content/models/mtp-model-Q8_0.gguf")
+    cmd_explicit = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, mtp_path=mtp)
+    assert cmd_explicit.count("--spec-draft-model") == 1
+    assert cmd_explicit[cmd_explicit.index("--spec-draft-model") + 1] == str(mtp)
+
+    mres_with_mtp = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+        mtp_path=mtp,
+    )
+    cmd_from_res = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres_with_mtp)
+    assert cmd_from_res.count("--spec-draft-model") == 1
+    assert cmd_from_res[cmd_from_res.index("--spec-draft-model") + 1] == str(mtp)
+
+
+@pytest.mark.parametrize(
+    "existing_flags",
+    [
+        ("--spec-draft-model", "/custom/mtp.gguf"),
+        ("--spec-draft-model=/custom/mtp.gguf",),
+        ("-md", "/custom/mtp.gguf"),
+        ("--model-draft", "/custom/mtp.gguf"),
+        ("--model-draft=/custom/mtp.gguf",),
+    ],
+)
+def test_build_llama_server_cmd_does_not_duplicate_mtp_flag(existing_flags: tuple[str, ...]):
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, *existing_flags)})
+    mtp = Path("/content/models/mtp-model-Q8_0.gguf")
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+        mtp_path=mtp,
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, mtp_path=mtp)
+    assert str(mtp) not in cmd

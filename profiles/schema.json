@@ -82,6 +82,7 @@
             "flash_attn": { "type": "string", "enum": ["on", "off", "auto"] },
             "cache_type_k": { "type": "string", "enum": ["f16", "q8_0", "q4_0"] },
             "cache_type_v": { "type": "string", "enum": ["f16", "q8_0", "q4_0"] },
+            "mtp_filename": { "type": ["string", "null"] },
             "extra_flags": {
               "type": "array",
               "items": { "type": "string" }
