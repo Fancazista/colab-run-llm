@@ -97,6 +97,34 @@ def test_build_llama_server_cmd_omits_no_mmap_for_ssd_without_tensor_override():
     assert "--load-mode" not in cmd
 
 
+def test_build_llama_server_cmd_sets_kv_unified_only_for_parallel_gt_1():
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    single_cmd = build_llama_server_cmd(Path("/bin/llama-server"), _sample_profile(parallel=1), mres)
+    assert "--kv-unified" not in single_cmd
+
+    parallel_cmd = build_llama_server_cmd(Path("/bin/llama-server"), _sample_profile(parallel=2), mres)
+    assert parallel_cmd.count("--kv-unified") == 1
+
+
+@pytest.mark.parametrize("kv_flag", ["--kv-unified", "-kvu"])
+def test_build_llama_server_cmd_does_not_duplicate_kv_unified(kv_flag: str):
+    base = _sample_profile(parallel=2, cache_reuse=256)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, kv_flag)})
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert cmd.count("--kv-unified") + cmd.count("-kvu") == 1
+
+
 @pytest.mark.parametrize(
     "load_mode_flags",
     [

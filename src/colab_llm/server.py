@@ -77,6 +77,8 @@ def build_llama_server_cmd(
         cmd.append("--jinja")
     if profile.continuous_batching:
         cmd.append("-cb")
+    if profile.parallel > 1 and "--kv-unified" not in profile.extra_flags and "-kvu" not in profile.extra_flags:
+        cmd.append("--kv-unified")
     if profile.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
     if "--no-warmup" not in profile.extra_flags:

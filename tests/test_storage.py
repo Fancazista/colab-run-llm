@@ -59,6 +59,22 @@ def test_resolve_gguf_files_filters_by_filename_contains():
     assert resolved == ("Qwen3.8-27B-CODER-MAX-MTP-IQ3_M.gguf",)
 
 
+def test_resolve_gguf_files_disambiguates_turbofcfusion_from_tbrill():
+    repo_files = [
+        "Qwen3.8-27B-TBrill-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf",
+        "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf",
+    ]
+    resolved = resolve_gguf_files(
+        repo_files,
+        quant="Q4_K_M",
+        fallback_quant="IQ4_XS",
+        filename_contains="27B-TurboFCFusion",
+    )
+    assert resolved == (
+        "Qwen3.8-27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-Q4_K_M.gguf",
+    )
+
+
 def test_resolve_gguf_files_raises_when_neither_quant_found():
     with pytest.raises(FileNotFoundError, match="No GGUF files found"):
         resolve_gguf_files(["README.md"], quant="Q4_K_M", fallback_quant="IQ4_XS")
