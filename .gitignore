@@ -17,6 +17,7 @@ __pycache__/
 # Secrets & environment files
 .env
 .env.*
+!.env.example
 
 # Jupyter
 .ipynb_checkpoints/

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.parse
@@ -114,10 +115,58 @@ def rank_candidates(
     return scored
 
 
-def _fetch_json(url: str, timeout_s: float = 10.0) -> Any:
-    req = urllib.request.Request(url, headers={"User-Agent": "colab-run-llm-audit/2.0"})
-    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+def resolve_hf_token(cache_token_path: Path | None = None) -> str | None:
+    """Resolve HF_TOKEN from env, .env (walking up from cwd), or ~/.cache/huggingface/token."""
+    for env_key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+
+    cur = Path.cwd().resolve()
+    for directory in (cur, *cur.parents):
+        env_file = directory / ".env"
+        if env_file.is_file():
+            for raw_line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() not in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+                    continue
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+                    v = v[1:-1]
+                if v:
+                    return v
+        if (directory / ".git").exists():
+            break
+
+    token_path = cache_token_path or (Path.home() / ".cache" / "huggingface" / "token")
+    if token_path.is_file():
+        val = token_path.read_text(encoding="utf-8", errors="replace").strip()
+        if val:
+            return val
+    return None
+
+
+def _fetch_json(url: str, timeout_s: float = 10.0, token: str | None = None) -> Any:
+    headers = {"User-Agent": "colab-run-llm-audit/2.0"}
+    tok = token if token is not None else resolve_hf_token()
+    if tok:
+        headers["Authorization"] = f"Bearer {tok}"
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as err:
+        if err.code in (401, 403):
+            hint = (
+                "HF_TOKEN is set (repo may be gated, private, or removed)"
+                if tok
+                else "HF_TOKEN is not set; add HF_TOKEN=hf_... to .env or environment"
+            )
+            print(f"ERROR: HTTP {err.code} ({err.reason}) for {url} — {hint}.", file=sys.stderr)
+        raise
 
 
 def _query_owner_repos(owner: str, query: str) -> list[str]:

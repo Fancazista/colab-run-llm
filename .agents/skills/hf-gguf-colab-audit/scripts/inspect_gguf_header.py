@@ -4,9 +4,13 @@
 from __future__ import annotations
 
 import json
+import os
 import struct
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
+from pathlib import Path
 
 TYPE_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 FMT_MAP = {
@@ -89,18 +93,96 @@ def check_cross_repo_compat(
     return (len(errors) == 0, errors)
 
 
-def fetch_json(url: str) -> object:
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+def resolve_hf_token(cache_token_path: Path | None = None) -> str | None:
+    """Resolve HF_TOKEN from env, .env (walking up from cwd), or ~/.cache/huggingface/token."""
+    for env_key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            return val
+
+    cur = Path.cwd().resolve()
+    for directory in (cur, *cur.parents):
+        env_file = directory / ".env"
+        if env_file.is_file():
+            for raw_line in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                if k not in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+                    continue
+                v = v.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in ('"', "'"):
+                    v = v[1:-1]
+                if v:
+                    return v
+        if (directory / ".git").exists():
+            break
+
+    token_path = cache_token_path or (Path.home() / ".cache" / "huggingface" / "token")
+    if token_path.is_file():
+        val = token_path.read_text(encoding="utf-8", errors="replace").strip()
+        if val:
+            return val
+    return None
+
+
+def _auth_headers(token: str | None) -> dict[str, str]:
+    headers = {"User-Agent": "Mozilla/5.0"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _format_http_auth_error(err: urllib.error.HTTPError, token: str | None) -> str:
+    token_state = (
+        "HF_TOKEN is set (repo may be gated, private, or removed)"
+        if token
+        else "HF_TOKEN is not set; add HF_TOKEN=hf_... to .env or environment"
+    )
+    return f"ERROR: HTTP {err.code} ({err.reason}) for {err.url} — {token_state}."
+
+
+def fetch_json(url: str, token: str | None = None) -> object:
+    req = urllib.request.Request(url, headers=_auth_headers(token))
     with urllib.request.urlopen(req, timeout=20) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
-def fetch_range(url: str, max_bytes: int) -> bytes:
-    req = urllib.request.Request(
-        url, headers={"User-Agent": "Mozilla/5.0", "Range": f"bytes=0-{max_bytes - 1}"}
-    )
+def fetch_range(url: str, max_bytes: int, token: str | None = None) -> bytes:
+    headers = _auth_headers(token)
+    headers["Range"] = f"bytes=0-{max_bytes - 1}"
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.read()
+
+
+PROGRESSIVE_HEADER_SIZES = (
+    4 * 1024 * 1024,
+    16 * 1024 * 1024,
+    32 * 1024 * 1024,
+    64 * 1024 * 1024,
+)
+
+
+def fetch_and_parse_gguf_header(
+    url: str,
+    token: str | None = None,
+) -> tuple[int, int, dict[str, object], list[tuple[str, tuple[int, ...], int, int]], int]:
+    """Fetch GGUF header with progressive Range expansion for large-vocab models."""
+    last_err: Exception | None = None
+    for size in PROGRESSIVE_HEADER_SIZES:
+        raw = fetch_range(url, size, token=token)
+        try:
+            return parse_gguf_header(raw)
+        except (struct.error, EOFError) as exc:
+            last_err = exc
+            if len(raw) < size:
+                break
+    raise RuntimeError(
+        f"Failed to parse GGUF header from {url} within {PROGRESSIVE_HEADER_SIZES[-1]} bytes"
+    ) from last_err
 
 
 def parse_gguf_header(
@@ -170,6 +252,8 @@ def main(argv: list[str]) -> int:
         )
         return 0 if (len(argv) >= 2 and argv[1] in ("-h", "--help")) else 2
 
+    token = resolve_hf_token()
+
     if argv[1] == "--check-compat":
         if len(argv) != 7:
             print(
@@ -178,21 +262,36 @@ def main(argv: list[str]) -> int:
             )
             return 2
         _, _, kind, t_repo, t_file, a_repo, a_file = argv
-        t_raw = fetch_range(
-            f"https://huggingface.co/{t_repo}/resolve/main/{t_file}", 4 * 1024 * 1024
+        t_url = (
+            f"https://huggingface.co/{t_repo}/resolve/main/{urllib.parse.quote(t_file, safe='/')}"
         )
-        a_raw = fetch_range(
-            f"https://huggingface.co/{a_repo}/resolve/main/{a_file}", 4 * 1024 * 1024
+        a_url = (
+            f"https://huggingface.co/{a_repo}/resolve/main/{urllib.parse.quote(a_file, safe='/')}"
         )
-        _, _, t_meta, _, _ = parse_gguf_header(t_raw)
-        _, _, a_meta, _, _ = parse_gguf_header(a_raw)
+        try:
+            _, _, t_meta, _, _ = fetch_and_parse_gguf_header(t_url, token=token)
+            _, _, a_meta, _, _ = fetch_and_parse_gguf_header(a_url, token=token)
+        except urllib.error.HTTPError as err:
+            if err.code in (401, 403):
+                print(_format_http_auth_error(err, token), file=sys.stderr)
+                return 1
+            raise
         ok, errs = check_cross_repo_compat(t_meta, a_meta, kind)
         print(json.dumps({"compatible": ok, "kind": kind, "errors": errs}, indent=2))
         return 0 if ok else 1
 
     repo = argv[1]
     targets = argv[2:]
-    tree = fetch_json(f"https://huggingface.co/api/models/{repo}/tree/main?recursive=true")
+    try:
+        tree = fetch_json(
+            f"https://huggingface.co/api/models/{repo}/tree/main?recursive=true",
+            token=token,
+        )
+    except urllib.error.HTTPError as err:
+        if err.code in (401, 403):
+            print(_format_http_auth_error(err, token), file=sys.stderr)
+            return 1
+        raise
     sizes: dict[str, int] = {}
     print(f"=== HF Tree: {repo} ===")
     for item in sorted(tree, key=lambda x: x.get("path", "")):
@@ -209,9 +308,14 @@ def main(argv: list[str]) -> int:
             print(f"\n[WARN] File not found in repo: {fname}")
             continue
         total_sz = sizes[fname]
-        url = f"https://huggingface.co/{repo}/resolve/main/{fname}"
-        data = fetch_range(url, 12 * 1024 * 1024)
-        ver, tc, meta, tensors, hdr_end = parse_gguf_header(data)
+        url = f"https://huggingface.co/{repo}/resolve/main/{urllib.parse.quote(fname, safe='/')}"
+        try:
+            ver, tc, meta, tensors, hdr_end = fetch_and_parse_gguf_header(url, token=token)
+        except urllib.error.HTTPError as err:
+            if err.code in (401, 403):
+                print(_format_http_auth_error(err, token), file=sys.stderr)
+                return 1
+            raise
         data_start = (hdr_end + 31) // 32 * 32
         data_len = total_sz - data_start
         tensors.sort(key=lambda x: x[3])

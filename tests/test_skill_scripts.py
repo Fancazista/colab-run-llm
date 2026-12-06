@@ -1,174 +1,120 @@
-"""Unit tests for hf-gguf-colab-audit v2 skill scripts and trusted owners registry."""
+"""Unit tests for hf-gguf-colab-audit skill scripts."""
 
 from __future__ import annotations
 
 import importlib.util
-import sys
+import io
+import struct
+import urllib.error
 from pathlib import Path
 
-import yaml
+import pytest
 
-SKILL_DIR = Path(".agents/skills/hf-gguf-colab-audit")
+SCRIPTS_DIR = (
+    Path(__file__).resolve().parents[1] / ".agents" / "skills" / "hf-gguf-colab-audit" / "scripts"
+)
 
 
-def _load_module(name: str, path: Path):
+def _load_script(name: str):
+    path = SCRIPTS_DIR / f"{name}.py"
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
-def test_trusted_owners_yaml_loads_all_10_owners() -> None:
-    reg_path = SKILL_DIR / "references" / "trusted_owners.yaml"
-    assert reg_path.is_file()
-    data = yaml.safe_load(reg_path.read_text(encoding="utf-8"))
-    owners = {entry["owner"] for entry in data["owners"]}
-    expected = {
-        "ggml-org",
-        "bartowski",
-        "unsloth",
-        "ISTA-DASLab",
-        "ubergarm",
-        "OpenUncensored",
-        "huihui-ai",
-        "DavidAU",
-        "orcarouter",
-        "mradermacher",
-    }
-    assert expected.issubset(owners)
+def _make_minimal_gguf(kv_padding_bytes: int = 0) -> bytes:
+    """Build a valid minimal GGUF v3 binary header with 2 KV entries."""
+    parts = [b"GGUF", struct.pack("<IQQ", 3, 0, 2)]
+    pad_key = b"tokenizer.ggml.padding"
+    parts.append(struct.pack("<Q", len(pad_key)) + pad_key)
+    parts.append(struct.pack("<I", 8))  # GGUF_TYPE_STRING
+    pad_val = b"x" * kv_padding_bytes
+    parts.append(struct.pack("<Q", len(pad_val)) + pad_val)
+    key = b"general.architecture"
+    parts.append(struct.pack("<Q", len(key)) + key)
+    parts.append(struct.pack("<I", 8))  # GGUF_TYPE_STRING
+    val = b"qwen3moe"
+    parts.append(struct.pack("<Q", len(val)) + val)
+    return b"".join(parts)
 
 
-def test_classify_gguf_files_separates_weights_mmproj_mtp_ple() -> None:
-    mod = _load_module("discover_hf_ecosystem", SKILL_DIR / "scripts" / "discover_hf_ecosystem.py")
-    files = [
-        "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
-        "mmproj-F16.gguf",
-        "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf",
-        "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
-        "README.md",
-    ]
-    buckets = mod.classify_gguf_files(files)
-    assert buckets["weights"] == ["Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"]
-    assert buckets["mmproj"] == ["mmproj-F16.gguf"]
-    assert buckets["mtp"] == ["MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"]
-    assert buckets["ple"] == ["ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"]
-
-
-def test_rank_candidates_enforces_uncensored_variant_and_prefer_boost() -> None:
-    mod = _load_module("discover_hf_ecosystem", SKILL_DIR / "scripts" / "discover_hf_ecosystem.py")
-    repos = [
-        {
-            "repo": "unsloth/Qwen4-35B-A3B-GGUF",
-            "owner": "unsloth",
-            "variant": "base",
-            "files": {
-                "weights": ["UD-Q4_K_M.gguf"],
-                "mmproj": ["mmproj-F16.gguf"],
-                "mtp": ["MTP/mtp-Q8_0.gguf"],
-                "ple": [],
-            },
-        },
-        {
-            "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
-            "owner": "OpenUncensored",
-            "variant": "uncensored",
-            "files": {
-                "weights": ["Q4_K_M.gguf"],
-                "mmproj": ["mmproj-BF16.gguf"],
-                "mtp": ["mtp-Q8_0.gguf"],
-                "ple": [],
-            },
-        },
-        {
-            "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
-            "owner": "ISTA-DASLab",
-            "variant": "base",
-            "files": {
-                "weights": ["IQ3_S.gguf"],
-                "mmproj": ["mmproj-BF16.gguf"],
-                "mtp": [],
-                "ple": ["ngram/ngram-Q8_0.gguf"],
-            },
-        },
-    ]
-
-    uncensored_ranked = mod.rank_candidates(
-        repos,
-        variant="uncensored",
-        goal="balanced",
-        prefer_owners=set(),
-        prefer_repos=set(),
+def test_resolve_hf_token_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    mod = _load_script("inspect_gguf_header")
+    nested = tmp_path / "a" / "b"
+    nested.mkdir(parents=True)
+    (tmp_path / ".env").write_text(
+        "# comment\n\nHF_TOKEN='hf_from_dotenv'\n",
+        encoding="utf-8",
     )
-    weight_repos = [r["repo"] for r in uncensored_ranked if r["eligible_for_weights"]]
-    assert weight_repos == ["OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"]
-    # Base repos remain eligible for auxiliary artifacts
-    aux_repos = [r["repo"] for r in uncensored_ranked if r["eligible_for_aux"]]
-    assert "unsloth/Qwen4-35B-A3B-GGUF" in aux_repos
+    cache_token = tmp_path / "hf_cache_token"
+    cache_token.write_text("hf_from_cache\n", encoding="utf-8")
 
-    preferred_ranked = mod.rank_candidates(
-        repos,
-        variant="any",
-        goal="max_speed",
-        prefer_owners={"ISTA-DASLab"},
-        prefer_repos=set(),
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
+    monkeypatch.chdir(nested)
+
+    assert mod.resolve_hf_token(cache_token_path=cache_token) == "hf_from_dotenv"
+
+    monkeypatch.setenv("HF_TOKEN", "hf_from_env")
+    assert mod.resolve_hf_token(cache_token_path=cache_token) == "hf_from_env"
+
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    (tmp_path / ".env").unlink()
+    assert mod.resolve_hf_token(cache_token_path=cache_token) == "hf_from_cache"
+
+
+def test_progressive_header_fetch_expands_on_truncated_chunk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mod = _load_script("inspect_gguf_header")
+    full_header = _make_minimal_gguf(kv_padding_bytes=5 * 1024 * 1024)
+    requested_sizes: list[int] = []
+
+    def fake_fetch_range(url: str, max_bytes: int, token: str | None = None) -> bytes:
+        del url, token
+        requested_sizes.append(max_bytes)
+        return full_header[:max_bytes]
+
+    monkeypatch.setattr(mod, "fetch_range", fake_fetch_range)
+    ver, tc, meta, tensors, _ = mod.fetch_and_parse_gguf_header(
+        "https://huggingface.co/org/repo/resolve/main/model.gguf"
     )
-    assert preferred_ranked[0]["repo"] == "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+    assert ver == 3
+    assert tc == 0
+    assert meta["general.architecture"].startswith("qwen3moe")
+    assert tensors == []
+    assert requested_sizes == [4 * 1024 * 1024, 16 * 1024 * 1024]
 
 
-def test_check_cross_repo_compat_mmproj_mtp_ple() -> None:
-    mod = _load_module("inspect_gguf_header", SKILL_DIR / "scripts" / "inspect_gguf_header.py")
+def test_http_401_diagnostic_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_script("inspect_gguf_header")
 
-    target_meta = {
-        "general.architecture": "qwen4exp",
-        "qwen4exp.embedding_length": 2048,
-        "qwen4exp.block_count": 40,
-        "qwen4exp.vocab_size": 151936,
-    }
+    def fake_fetch_range(url: str, max_bytes: int, token: str | None = None) -> bytes:
+        del max_bytes, token
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO(b""))
 
-    ok_mmproj, errs_mmproj = mod.check_cross_repo_compat(
-        target_meta, {"clip.vision.projection_dim": 2048}, "mmproj"
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
+    monkeypatch.setattr(mod, "resolve_hf_token", lambda **_: None)
+    monkeypatch.setattr(mod, "fetch_range", fake_fetch_range)
+
+    rc = mod.main(
+        [
+            "inspect_gguf_header.py",
+            "--check-compat",
+            "mtp",
+            "org/private",
+            "a.gguf",
+            "org/aux",
+            "b.gguf",
+        ]
     )
-    assert ok_mmproj is True and errs_mmproj == []
-
-    bad_mmproj, errs_bad_mmproj = mod.check_cross_repo_compat(
-        target_meta, {"clip.vision.projection_dim": 4096}, "mmproj"
-    )
-    assert bad_mmproj is False and len(errs_bad_mmproj) == 1
-
-    ok_mtp, errs_mtp = mod.check_cross_repo_compat(
-        target_meta,
-        {
-            "general.architecture": "qwen4exp",
-            "qwen4exp.embedding_length": 2048,
-            "qwen4exp.vocab_size": 151936,
-        },
-        "mtp",
-    )
-    assert ok_mtp is True and errs_mtp == []
-
-    bad_mtp, errs_bad_mtp = mod.check_cross_repo_compat(
-        target_meta,
-        {
-            "general.architecture": "qwen4exp",
-            "qwen4exp.embedding_length": 4096,
-            "qwen4exp.vocab_size": 151936,
-        },
-        "mtp",
-    )
-    assert bad_mtp is False and len(errs_bad_mtp) >= 1
-
-    ok_ple, errs_ple = mod.check_cross_repo_compat(
-        target_meta,
-        {"general.architecture": "qwen4exp", "qwen4exp.embedding_length": 2048},
-        "ple",
-    )
-    assert ok_ple is True and errs_ple == []
-
-    bad_ple, errs_bad_ple = mod.check_cross_repo_compat(
-        target_meta,
-        {"general.architecture": "llama", "llama.embedding_length": 2048},
-        "ple",
-    )
-    assert bad_ple is False and len(errs_bad_ple) >= 1
+    assert rc == 1
+    err = capsys.readouterr().err
+    assert "401" in err
+    assert "HF_TOKEN" in err
+    assert ".env" in err

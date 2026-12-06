@@ -2,7 +2,7 @@
 name: hf-gguf-colab-audit
 description: Use when auditing a Hugging Face GGUF model or base model ecosystem to design optimal llama-server configurations, cross-repo compositions (weights + mmproj + mtp + ple), exact VRAM/RAM/SSD budgets, or MoE CPU-offload rules across Google Colab GPU tiers.
 license: MIT
-compatibility: Requires Python 3.10+ (with PyYAML for discovery) and network access to Hugging Face Hub and GitHub.
+compatibility: Requires Python 3.10+ (with PyYAML for discovery) and network access to Hugging Face Hub and GitHub. Scripts automatically resolve `HF_TOKEN` from the environment, a gitignored `.env` file, or `~/.cache/huggingface/token`.
 metadata:
   author: "Samuele Lucariello (@Fancazista)"
   repository: "https://github.com/Fancazista/colab-run-llm"
