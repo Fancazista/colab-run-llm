@@ -50,6 +50,7 @@ def build_llama_server_cmd(
     port: int = 18080,
     mmproj_path: Path | None = None,
     mtp_path: Path | None = None,
+    ple_path: Path | None = None,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -85,6 +86,7 @@ def build_llama_server_cmd(
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
     if "--no-warmup" not in profile.extra_flags:
         cmd.append("--no-warmup")
+    effective_ple = ple_path if ple_path is not None else model_res.ple_path
     has_tensor_override = "-ot" in profile.extra_flags or "--override-tensor" in profile.extra_flags
     has_load_mode = any(
         flag == "--load-mode" or flag.startswith("--load-mode=")
@@ -93,8 +95,16 @@ def build_llama_server_cmd(
     if not has_load_mode:
         if model_res.use_no_mmap:
             cmd.extend(["--load-mode", "none"])
-        elif has_tensor_override:
+        elif has_tensor_override and effective_ple is None:
             cmd.extend(["--load-mode", "dio"])
+    has_ple = any(
+        flag in ("--ple", "--shard")
+        or flag.startswith("--ple=")
+        or flag.startswith("--shard=")
+        for flag in profile.extra_flags
+    )
+    if effective_ple is not None and not has_ple:
+        cmd.extend(["--ple", str(effective_ple)])
     effective_mmproj = mmproj_path if mmproj_path is not None else model_res.mmproj_path
     has_mmproj = any(
         flag == "--mmproj" or flag.startswith("--mmproj=")

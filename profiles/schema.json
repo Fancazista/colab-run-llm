@@ -14,6 +14,9 @@
     "architecture": { "type": "string", "enum": ["moe", "dense"] },
     "filename_contains": { "type": ["string", "null"] },
     "mmproj_filename": { "type": ["string", "null"] },
+    "mmproj_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
+    "ple_filename": { "type": ["string", "null"] },
+    "ple_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
     "jinja": { "type": "boolean", "default": true },
     "reasoning": {
       "type": "object",
@@ -107,6 +110,9 @@
             "cache_type_k": { "type": "string", "enum": ["f16", "q8_0", "q4_0"] },
             "cache_type_v": { "type": "string", "enum": ["f16", "q8_0", "q4_0"] },
             "mtp_filename": { "type": ["string", "null"] },
+            "mtp_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
+            "ple_filename": { "type": ["string", "null"] },
+            "ple_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
             "extra_flags": {
               "type": "array",
               "items": { "type": "string" }

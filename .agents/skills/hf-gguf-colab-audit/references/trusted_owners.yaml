@@ -1,0 +1,74 @@
+schema_version: 1
+owners:
+  # --- Reference / Official / Core GGUF ---
+  - owner: ggml-org
+    tier: official
+    variant: base
+    strengths: ["reference llama.cpp quants", "exact metadata/chat_template", "mmproj", "mtp"]
+    artifacts: ["weights", "mmproj", "mtp", "ple"]
+    often_gated: false
+
+  - owner: bartowski
+    tier: official
+    variant: base
+    strengths: ["clean imatrix quants (IQ/Q_K_L)", "broad model coverage", "reliable KLD"]
+    artifacts: ["weights", "mmproj"]
+    often_gated: false
+
+  # --- Dynamic / Advanced Low-Bit Quants ---
+  - owner: unsloth
+    tier: advanced_quant
+    variant: base
+    strengths: ["Unsloth Dynamic 2.0 (UD-IQ/UD-Q_K_XL)", "mmproj F16/BF16", "MTP sidecars"]
+    artifacts: ["weights", "mmproj", "mtp"]
+    often_gated: false
+
+  - owner: ISTA-DASLab
+    tier: advanced_quant
+    variant: base
+    strengths: ["GSQ-RCO extreme low-bit (IQ2_S/IQ3_XXS/IQ3_S)", "split --ple ngram tables"]
+    artifacts: ["weights", "mmproj", "ple"]
+    often_gated: false
+
+  - owner: ubergarm
+    tier: advanced_quant
+    variant: base
+    strengths: ["ik_llama / high-KLD custom imatrix quants", "MoE specialist"]
+    artifacts: ["weights", "mmproj"]
+    often_gated: false
+
+  # --- Uncensored / Abliterated / Fine-tuned GGUF ---
+  - owner: OpenUncensored
+    tier: uncensored
+    variant: uncensored
+    strengths: ["non-gated uncensored GGUF", "external mtp-* sidecars", "mmproj BF16"]
+    artifacts: ["weights", "mmproj", "mtp"]
+    often_gated: false
+
+  - owner: huihui-ai
+    tier: uncensored
+    variant: uncensored
+    strengths: ["abliterated large MoE & Vision models", "mmproj BF16"]
+    artifacts: ["weights", "mmproj"]
+    often_gated: false
+
+  - owner: DavidAU
+    tier: uncensored
+    variant: uncensored
+    strengths: ["Heretic/NEO/CODER merges", "embedded MTP builds", "imatrix MAX"]
+    artifacts: ["weights"]
+    often_gated: false
+
+  - owner: orcarouter
+    tier: uncensored
+    variant: uncensored
+    strengths: ["abliterated Mix quants", "embedded MTP"]
+    artifacts: ["weights"]
+    often_gated: true
+
+  - owner: mradermacher
+    tier: uncensored
+    variant: uncensored
+    strengths: ["massive imatrix/static GGUF coverage", "heretic/abliterated mirrors", "mmproj Q8_0"]
+    artifacts: ["weights", "mmproj"]
+    often_gated: false

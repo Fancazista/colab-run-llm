@@ -1,6 +1,12 @@
-# Local agent & planning workspace
-.agents/
+# Local agent & planning workspace (expose only the public hf-gguf-colab-audit skill)
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/hf-gguf-colab-audit/
 docs/
+docs/plans/
+docs/audits/
+docs/logs/
 
 # Python & virtual environments
 __pycache__/

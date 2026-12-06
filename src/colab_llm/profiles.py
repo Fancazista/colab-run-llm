@@ -41,7 +41,11 @@ class ResolvedProfile:
     estimated_vram_gb: float
     filename_contains: str | None = None
     mmproj_filename: str | None = None
+    mmproj_repo: str | None = None
     mtp_filename: str | None = None
+    mtp_repo: str | None = None
+    ple_filename: str | None = None
+    ple_repo: str | None = None
     reasoning_supported: bool = True
     reasoning_thinking_format: str = "openai"
     reasoning_level_map: dict[str, str | None] = field(default_factory=lambda: dict(DEFAULT_REASONING_LEVEL_MAP))
@@ -55,6 +59,18 @@ class ResolvedProfile:
     @property
     def has_vision(self) -> bool:
         return self.mmproj_filename is not None
+
+    @property
+    def effective_mmproj_repo(self) -> str:
+        return self.mmproj_repo or self.hf_repo
+
+    @property
+    def effective_mtp_repo(self) -> str:
+        return self.mtp_repo or self.hf_repo
+
+    @property
+    def effective_ple_repo(self) -> str:
+        return self.ple_repo or self.hf_repo
 
 
 def load_and_validate_profile(profile_path: Path, schema_path: Path) -> dict[str, Any]:
@@ -167,7 +183,11 @@ def resolve_profile(
         estimated_vram_gb=float(mode_cfg["estimated_vram_gb"]),
         filename_contains=data.get("filename_contains"),
         mmproj_filename=data.get("mmproj_filename"),
+        mmproj_repo=data.get("mmproj_repo"),
         mtp_filename=mode_cfg.get("mtp_filename"),
+        mtp_repo=mode_cfg.get("mtp_repo"),
+        ple_filename=mode_cfg.get("ple_filename") or data.get("ple_filename"),
+        ple_repo=mode_cfg.get("ple_repo") or data.get("ple_repo"),
         reasoning_supported=bool(reasoning_cfg.get("supported", True)),
         reasoning_thinking_format=str(reasoning_cfg.get("thinking_format", "openai")),
         reasoning_level_map=reasoning_level_map,

@@ -100,15 +100,17 @@ The notebook is organized into 7 sequential cells (**Cell 0** through **Cell 6**
 
 All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging Face repo owner** to prevent collisions across quantizers/maintainers of the same base model) and are validated against `profiles/schema.json` across 6 GPU tiers (`t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`) and 2 modes (`single`, `parallel`).
 
-> **Choosing between the two Qwen4-35B-A3B variants:**
-> - **`openuncensored/qwen4-35b-a3b`** — **Open (non-gated, zero `HF_TOKEN`)**, includes **Vision (`mmproj` BF16)**, external **MTP sidecar** (`--spec-draft-model`, `mtp-Q4_K_M` on L4 `single`, `mtp-Q8_0` on A100/H100), and **`Q6_K` / `Q8_0` 100% full GPU** on A100/H100.
-> - **`orcarouter/qwen4-35b-a3b`** — **Gated (`HF_TOKEN` required)**, **embedded MTP** (`--spec-type draft-mtp --spec-draft-n-max 2`), and compact `Mix-31G` — faster on **T4 / V100**.
+> **Choosing between the Qwen4-35B-A3B variants:**
+> - **`openuncensored/qwen4-35b-a3b`** — **Open (non-gated, zero `HF_TOKEN`)**, includes **Vision (`mmproj` BF16, `--no-mmproj-offload` on 16GB/24GB)**, external **MTP sidecar** (`--spec-draft-model`, `mtp-Q4_K_M` on L4 `single`, `mtp-Q8_0` on A100/H100), and **`Q6_K` / `Q8_0` 100% full GPU** on A100/H100.
+> - **`ista-daslab/qwen4-35b-a3b-gsq-rco`** — **Open composite cross-repo profile** combining `ISTA-DASLab` GSQ-RCO weights (`IQ2_S` on 16GB, `IQ3_S` 100% Full-GPU on L4 24GB), split `--ple` n-gram table (`ngram-Q8_0.gguf`, lazy `mmap`), `unsloth` `mmproj-F16.gguf` (`--no-mmproj-offload` on 16GB/24GB), and cross-repo `unsloth` `mtp-Q8_0.gguf` (262K ctx on L4, 524K ctx on A100/H100).
+> - **`orcarouter/qwen4-35b-a3b`** — **Gated (`HF_TOKEN` required)**, **embedded MTP** (`--spec-type draft-mtp --spec-draft-n-max 2`), and compact `Mix-31G` — fast on **T4 / V100**.
 
-### Included Models (8)
+### Included Models (9)
 
 | Model Slug (`<owner>/<model>`) | Architecture & Highlights | Tier Support | Vision (`--mmproj`) | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| `openuncensored/qwen4-35b-a3b` | **MoE (35B total / 3B active)** — open (non-gated), hybrid 10 QSA + 30 DeltaNet, `Q4_K_M`/`Q6_K`/`Q8_0` (`ggml-org` recipe) + external MTP sidecar (`--spec-draft-model` on L4 `single` & A100/H100). | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf`) | `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF` | `0.7 / 0.95 / 20 / 0.0` |
+| `openuncensored/qwen4-35b-a3b` | **MoE (35B total / 3B active)** — open (non-gated), hybrid 10 QSA + 30 DeltaNet, `Q4_K_M`/`Q6_K`/`Q8_0` (`ggml-org` recipe) + external MTP sidecar (`--spec-draft-model` on L4 `single` & A100/H100) + `--no-mmproj-offload` on 16GB/24GB. | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf`) | `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF` | `0.7 / 0.95 / 20 / 0.0` |
+| `ista-daslab/qwen4-35b-a3b-gsq-rco` | **MoE (35B total / 3B active)** — cross-repo GSQ-RCO (`IQ2_S`/`IQ3_S`) + split `--ple ngram-Q8_0.gguf` (`--load-mode mmap --lazy-mode on`) + cross-repo `unsloth` `mtp-Q8_0.gguf` (100% Full-GPU on L4 24GB). | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`unsloth` `mmproj-F16.gguf`) | `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` | `0.7 / 0.95 / 20 / 0.0` |
 | `orcarouter/qwen4-35b-a3b` | **MoE (35B total / 3B active)** — gated (`HF_TOKEN`), hybrid 10 QSA + 30 DeltaNet, `Mix-31G`/`Mix-33G`, embedded MTP (`draft-mtp` `n-max=2` in `single` mode). | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `orcarouter/Qwen4-35B-A3B-abliterated-GGUF` | `0.6 / 0.95 / 20 / 0.0` |
 | `davidau/inkling-2-mini-26b` | **MoE (26B, Looped MoE)** — compact VRAM footprint, fits entirely in VRAM on L4 24GB and above without CPU expert offload. | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-GGUF` | `0.6 / 0.95 / 20 / 0.05` |
 | `davidau/qwen3.8-27b-coder-mtp` | **Dense (27B)** — coding-focused with Multi-Token Prediction (`--spec-type draft-mtp --spec-draft-n-max 4`) across all supported tiers. | All 6 tiers (`single`); `l4_24gb`+ (`parallel`) | No | `DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF` | `0.4 / 0.90 / 20 / 0.05` |
@@ -123,7 +125,8 @@ All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging
 
 | Model (`<owner>/<model>`) | `t4_16gb` (16 GB) | `l4_24gb` (24 GB) | `a100_40gb` (40 GB) | `a100_80gb` (80 GB) |
 | :--- | :--- | :--- | :--- | :--- |
-| **`openuncensored/qwen4-35b-a3b`** | **S:** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(18-39)` + Vision, ~12.6 GB<br>**P (2):** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(16-39)` + Vision, ~12.5 GB | **S:** `Q4_K_M`, 128k, `q8_0` KV, `-ot blk.(31-39)` + Vision + `mtp-Q4_K_M` (`n-max=2`), ~20.5 GB<br>**P (2):** `Q4_K_M`, 128k, `q8_0` KV, `-ot blk.(32-39)` + Vision, ~20.2 GB | **S:** `Q6_K`, 256k, `q8_0` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=3`), ~34.5 GB<br>**P (3):** `Q6_K`, 256k, `q8_0` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=2`), ~34.8 GB | **S:** `Q8_0`, 512k, `f16` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=3`), ~50.5 GB<br>**P (4):** `Q8_0`, 512k, `q8_0` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=2`), ~45.8 GB |
+| **`openuncensored/qwen4-35b-a3b`** | **S:** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(18-39)` + Vision (`--no-mmproj-offload`), ~12.6 GB<br>**P (2):** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(16-39)` + Vision (`--no-mmproj-offload`), ~12.5 GB | **S:** `Q4_K_M`, 128k, `q8_0` KV, `-ot blk.(31-39)` + Vision (`--no-mmproj-offload`) + `mtp-Q4_K_M` (`n-max=2`), ~20.5 GB<br>**P (2):** `Q4_K_M`, 128k, `q8_0` KV, `-ot blk.(32-39)` + Vision, ~20.2 GB | **S:** `Q6_K`, 256k, `q8_0` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=3`), ~34.5 GB<br>**P (3):** `Q6_K`, 256k, `q8_0` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=2`), ~34.8 GB | **S:** `Q8_0`, 512k, `f16` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=3`), ~50.5 GB<br>**P (4):** `Q8_0`, 512k, `q8_0` KV, full GPU + Vision + `mtp-Q8_0` (`n-max=2`), ~45.8 GB |
+| **`ista-daslab/qwen4-35b-a3b-gsq-rco`** | **S:** `IQ2_S`, 64k, `q8_0` KV, `--ple ngram-Q8_0` + `--n-cpu-moe 4` + Vision (`--no-mmproj-offload`), ~12.8 GB<br>**P (2):** `IQ2_S`, 64k, `q8_0` KV, `--n-cpu-moe 6` + Vision (`--no-mmproj-offload`), ~12.6 GB | **S:** `IQ3_S`, 262k, `q8_0` KV, **100% full GPU** + `--ple` + Vision (`--no-mmproj-offload`) + `unsloth` `mtp-Q8_0` (`n-max=3`), ~20.2 GB<br>**P (2):** `IQ3_S`, 262k, `q8_0` KV, full GPU + `mtp-Q8_0` (`n-max=2`), ~20.5 GB | **S:** `IQ3_S`, 524k, `q8_0` KV, full GPU + `--ple` + Vision + `mtp-Q8_0` (`n-max=3`), ~24.5 GB<br>**P (3):** `IQ3_S`, 524k, `q8_0` KV, full GPU + `mtp-Q8_0` (`n-max=2`), ~25.2 GB | **S:** `IQ3_S`, 524k, `f16` KV, full GPU + `--ple` + Vision + `mtp-Q8_0` (`n-max=3`), ~29.0 GB<br>**P (4):** `IQ3_S`, 524k, `q8_0` KV, full GPU + `mtp-Q8_0` (`n-max=2`), ~26.5 GB |
 | **`orcarouter/qwen4-35b-a3b`** | **S:** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(20-39)` + MTP, ~12.2 GB<br>**P (2):** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(22-39)`, ~12.8 GB | **S:** `Mix-31G`, 192k, `q8_0` KV, `-ot blk.(38-39)` + MTP, ~20.5 GB<br>**P (2):** `Mix-31G`, 128k, `q8_0` KV, `-ot blk.(36-39)`, ~20.2 GB | **S:** `Mix-33G`, 256k, `q8_0` KV, full GPU (`ngl=99`) + MTP, ~34.5 GB<br>**P (3):** `Mix-33G`, 256k, `q8_0` KV, full GPU, ~35.0 GB | **S:** `Mix-33G`, 512k, `f16` KV, full GPU + MTP, ~42.0 GB<br>**P (4):** `Mix-33G`, 512k, `q8_0` KV, full GPU, ~40.5 GB |
 | **`davidau/inkling-2-mini-26b`** | **S:** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(18-23)`, ~12.8 GB<br>**P (2):** `IQ4_XS`, 64k, `q8_0` KV, `-ot blk.(20-23)`, ~12.6 GB | **S:** `Q5_K_M`, 128k, `q8_0` KV, full GPU (`ngl=99`), ~20.5 GB<br>**P (2):** `Q4_K_M`, 128k, `q8_0` KV, full GPU, ~18.5 GB | **S:** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.5 GB<br>**P (3):** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.8 GB | **S:** `Q8_0`, 512k, `f16` KV, full GPU, ~38.0 GB<br>**P (4):** `Q8_0`, 512k, `q8_0` KV, full GPU, ~35.0 GB |
 | **`davidau/qwen3.8-27b-coder-mtp`** | **S:** `IQ3_M`, 32k, `q4_0` KV, `ngl=52` + MTP, ~12.8 GB<br>**P:** *Unsupported* (27B dense + multi-slot KV exceeds 16 GB) | **S:** `Q4_K_M`, 64k, `q8_0` KV, full GPU + MTP, ~20.6 GB<br>**P (2):** `IQ4_XS`, 128k, `q4_0` KV, full GPU + MTP, ~19.5 GB | **S:** `Q8_0`, 128k, `q8_0` KV, full GPU + MTP, ~34.0 GB<br>**P (2):** `Q6_K`, 256k, `q8_0` KV, full GPU + MTP, ~33.0 GB | **S:** `Q8_0`, 256k, `f16` KV, full GPU + MTP, ~48.0 GB<br>**P (4):** `Q8_0`, 256k, `q8_0` KV, full GPU + MTP, ~46.0 GB |
@@ -136,12 +139,18 @@ All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging
 
 Create a new YAML file in `profiles/<owner>/<model>.yaml` (where `<owner>` is the lowercase Hugging Face repo owner, e.g. `openuncensored/qwen4-35b-a3b`) conforming to `profiles/schema.json` (`model_id` must match `<owner>/<model>`; required top-level keys: `model_id`, `hf_repo`, `architecture`, `sampling`, and all 6 GPU tiers under `tiers` with `single` and `parallel` blocks). Optional declarative keys include:
 - `filename_contains` — substring filter for multi-variant Hugging Face repos.
-- `mmproj_filename` — enables Vision `--mmproj` auto-download/staging and automatically sets `input: ["text", "image"]` in `pi`.
+- `mmproj_filename` / `mmproj_repo` — enables Vision `--mmproj` auto-download/staging (from `hf_repo` or a cross-repo source) and automatically sets `input: ["text", "image"]` in `pi`.
+- `ple_filename` / `ple_repo` — enables split PLE/n-gram sidecars (`--ple`, e.g. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`) from `hf_repo` or a cross-repo source, preserving `mmap` loading for `--lazy-mode`.
 - `reasoning` — optional object (`supported`, `thinking_format`, `level_map`, `budget_field`; defaults to `supported: true`, `thinking_format: "openai"`, `level_map: {"off": "none", "minimal": null}`, `budget_field: "thinking_budget_tokens"`).
 - `sampling_by_thinking_level` — optional per-level sampling overrides mapped to `samplingParamsByThinkingLevel` in `pi`.
-- `mtp_filename` (per-mode in `modeConfig`) — enables external MTP sidecar auto-download/staging and `--spec-draft-model`.
+- `mtp_filename` / `mtp_repo` (per-mode in `modeConfig`) — enables external MTP sidecar auto-download/staging (same-repo or cross-repo) and `--spec-draft-model`.
 
 Add the `<owner>/<model>` slug to `MODEL_SLUG` in Cell 1 of `notebooks/colab_serve.ipynb`, and run `pytest` to validate all profiles against the schema automatically.
+
+#### Automated Model Auditing Skill (`.agents/skills/hf-gguf-colab-audit/`)
+This repository ships a reusable agent skill compatible with Antigravity, Claude Code, and `pi` (`SKILL.md` + editable `references/trusted_owners.yaml` + CLI scripts):
+- `scripts/discover_hf_ecosystem.py`: queries trusted HF GGUF owners in parallel and ranks `weights`, `mmproj`, `mtp`, and `ple` artifacts with user overrides (`--variant base|uncensored|any`, `--goal balanced|max_speed|max_quality|max_context`, `--extra-owners`, `--extra-repos`, `--prefer-owners`, `--prefer-repos`, `--exclude-owners`, `--strict-owners`).
+- `scripts/inspect_gguf_header.py`: parses GGUF v3 headers via HTTP Range requests for exact Resident VRAM vs lazy PLE breakdowns, plus `--check-compat <mmproj|mtp|ple>` to validate cross-repo compositions.
 
 ---
 
@@ -202,12 +211,15 @@ Throughput aggregation uses token-weighted averages (`sum(tokens) / sum(ms / 100
 
 ```text
 colab-run-llm/
+├── .agents/skills/hf-gguf-colab-audit/ # Public agent skill for cross-repo HF GGUF & Colab tier audits
+├── .github/workflows/test.yml      # GitHub Actions CI (pytest, notebook AST/outputs, skill CLI checks)
 ├── LICENSE                         # MIT License
 ├── pyproject.toml                  # Package metadata, dependencies, pytest config
 ├── notebooks/
 │   └── colab_serve.ipynb           # 7-cell Google Colab serving notebook (Cell 0 -> Cell 6)
 ├── profiles/
 │   ├── schema.json                 # JSON Schema (Draft 2020-12) for model profiles
+│   ├── ista-daslab/                # ISTA-DASLab HF owner profiles (qwen4-35b-a3b-gsq-rco)
 │   ├── openuncensored/             # OpenUncensored HF owner profiles (qwen4-35b-a3b)
 │   ├── orcarouter/                 # orcarouter HF owner profiles (qwen4-35b-a3b)
 │   ├── davidau/                    # DavidAU HF owner profiles (inkling-2-mini-26b, qwen3.8-27b-coder-mtp, glm-4.7-flash)

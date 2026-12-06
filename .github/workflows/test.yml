@@ -1,0 +1,36 @@
+name: Tests & Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Run pytest suite
+        run: uv run --no-project --with pytest --with pyyaml --with jsonschema pytest -v
+
+      - name: Validate Colab notebook (JSON, AST, empty outputs)
+        run: |
+          uv run --no-project python -c "
+          import ast, json
+          nb = json.load(open('notebooks/colab_serve.ipynb', encoding='utf-8'))
+          cells = [c for c in nb['cells'] if c['cell_type'] == 'code']
+          for idx, cell in enumerate(cells):
+              ast.parse(''.join(cell['source']), filename=f'cell_{idx}')
+              assert cell.get('outputs') == [], f'Cell {idx} has non-empty outputs'
+          print(f'OK: {len(cells)} code cells parsed, all outputs empty')
+          "
+
+      - name: Smoke-check hf-gguf-colab-audit skill CLI scripts
+        run: |
+          uv run --no-project --with pyyaml python .agents/skills/hf-gguf-colab-audit/scripts/discover_hf_ecosystem.py --help
+          uv run --no-project python .agents/skills/hf-gguf-colab-audit/scripts/inspect_gguf_header.py --help

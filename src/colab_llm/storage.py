@@ -24,6 +24,7 @@ class ModelPathResult:
     source: Literal["local_ssd", "drive_direct"]
     mmproj_path: Path | None = None
     mtp_path: Path | None = None
+    ple_path: Path | None = None
 
 
 def ensure_drive_layout(drive_root: Path) -> dict[str, Path]:
@@ -51,7 +52,13 @@ def _match_quant_files(
         if not lower.endswith(".gguf"):
             continue
         name_lower = Path(path).name.lower()
-        if "mmproj" in name_lower or name_lower.startswith("mtp-"):
+        if (
+            "mmproj" in name_lower
+            or name_lower.startswith("mtp-")
+            or "ngram" in name_lower
+            or "-ple-" in name_lower
+            or name_lower.startswith("ple-")
+        ):
             continue
         if needle and needle not in name_lower:
             continue
@@ -111,6 +118,11 @@ def resolve_mmproj_file(repo_files: Sequence[str], mmproj_filename: str) -> str:
 def resolve_mtp_file(repo_files: Sequence[str], mtp_filename: str) -> str:
     """Resolve an MTP draft sidecar GGUF file (exact match first, then filename suffix fallback)."""
     return _resolve_aux_gguf_file(repo_files, mtp_filename, label="MTP sidecar")
+
+
+def resolve_ple_file(repo_files: Sequence[str], ple_filename: str) -> str:
+    """Resolve a PLE/n-gram sidecar GGUF file (exact match first, then filename suffix fallback)."""
+    return _resolve_aux_gguf_file(repo_files, ple_filename, label="PLE sidecar")
 
 
 def _sha256_file(path: Path) -> str:
@@ -319,6 +331,28 @@ def download_mtp_to_drive(
     )
 
 
+def download_ple_to_drive(
+    hf_repo: str,
+    ple_filename: str,
+    drive_models_dir: Path,
+    hf_token: str | None = None,
+    repo_files: Sequence[str] | None = None,
+    verify_sha256: bool = False,
+    skip_hub_check_if_cached: bool = True,
+) -> Path:
+    """Download a PLE/n-gram sidecar GGUF file from Hugging Face into the model directory."""
+    return _download_aux_gguf_to_drive(
+        hf_repo=hf_repo,
+        filename=ple_filename,
+        label="PLE sidecar",
+        drive_models_dir=drive_models_dir,
+        hf_token=hf_token,
+        repo_files=repo_files,
+        verify_sha256=verify_sha256,
+        skip_hub_check_if_cached=skip_hub_check_if_cached,
+    )
+
+
 def prepare_model_for_serving(
     drive_gguf_paths: Sequence[Path],
     local_ssd_dir: Path,
@@ -327,14 +361,16 @@ def prepare_model_for_serving(
     already_on_local_ssd: bool = False,
     mmproj_path: Path | None = None,
     mtp_path: Path | None = None,
+    ple_path: Path | None = None,
 ) -> ModelPathResult:
-    """Stage GGUF shards (and optional mmproj/MTP sidecars) to local SSD when space suffices, else serve from Drive."""
+    """Stage GGUF shards (and optional mmproj/MTP/PLE sidecars) to local SSD when space suffices, else serve from Drive."""
     if not drive_gguf_paths:
         raise ValueError("drive_gguf_paths must contain at least one GGUF file")
 
     paths = tuple(Path(p) for p in drive_gguf_paths)
     mmproj = Path(mmproj_path) if mmproj_path is not None else None
     mtp = Path(mtp_path) if mtp_path is not None else None
+    ple = Path(ple_path) if ple_path is not None else None
     if already_on_local_ssd:
         return ModelPathResult(
             model_path=paths[0],
@@ -343,6 +379,7 @@ def prepare_model_for_serving(
             source="local_ssd",
             mmproj_path=mmproj,
             mtp_path=mtp,
+            ple_path=ple,
         )
 
     if not prefer_local_ssd:
@@ -353,6 +390,7 @@ def prepare_model_for_serving(
             source="drive_direct",
             mmproj_path=mmproj,
             mtp_path=mtp,
+            ple_path=ple,
         )
 
     total_bytes = sum(p.stat().st_size for p in paths)
@@ -360,6 +398,8 @@ def prepare_model_for_serving(
         total_bytes += mmproj.stat().st_size
     if mtp is not None:
         total_bytes += mtp.stat().st_size
+    if ple is not None:
+        total_bytes += ple.stat().st_size
     local_ssd_dir.mkdir(parents=True, exist_ok=True)
     _, _, free_bytes = shutil.disk_usage(local_ssd_dir)
 
@@ -382,6 +422,12 @@ def prepare_model_for_serving(
             if not dst_mtp.exists() or dst_mtp.stat().st_size != mtp.stat().st_size:
                 shutil.copy2(mtp, dst_mtp)
             staged_mtp = dst_mtp
+        staged_ple: Path | None = None
+        if ple is not None:
+            dst_ple = local_ssd_dir / ple.name
+            if not dst_ple.exists() or dst_ple.stat().st_size != ple.stat().st_size:
+                shutil.copy2(ple, dst_ple)
+            staged_ple = dst_ple
         return ModelPathResult(
             model_path=staged[0],
             shard_paths=tuple(staged),
@@ -389,6 +435,7 @@ def prepare_model_for_serving(
             source="local_ssd",
             mmproj_path=staged_mmproj,
             mtp_path=staged_mtp,
+            ple_path=staged_ple,
         )
 
     return ModelPathResult(
@@ -398,4 +445,5 @@ def prepare_model_for_serving(
         source="drive_direct",
         mmproj_path=mmproj,
         mtp_path=mtp,
+        ple_path=ple,
     )

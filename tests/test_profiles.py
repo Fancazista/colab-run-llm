@@ -16,7 +16,7 @@ PROFILES_DIR = Path("profiles")
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
     yaml_files = sorted(PROFILES_DIR.rglob("*.yaml"))
-    assert len(yaml_files) == 8
+    assert len(yaml_files) == 9
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
         rel_slug = profile_path.relative_to(PROFILES_DIR).with_suffix("").as_posix()
@@ -33,6 +33,7 @@ def test_list_available_profiles_returns_sorted_namespaced_slugs():
         "davidau/qwen3.8-27b-coder-mtp",
         "huihui-ai/deepseek-v4-flash-vision-abliterated",
         "huihui-ai/glm-5.3-flash-abliterated",
+        "ista-daslab/qwen4-35b-a3b-gsq-rco",
         "mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic",
         "openuncensored/qwen4-35b-a3b",
         "orcarouter/qwen4-35b-a3b",
@@ -387,7 +388,7 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_t4.quant == "Q4_K_M"
     assert p_t4.fallback_quant is None
     assert p_t4.ctx_size == 65536
-    assert p_t4.extra_flags == ("-ot", r"blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert p_t4.extra_flags == ("-ot", r"blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU", "--no-mmproj-offload")
     assert "--spec-type" not in p_t4.extra_flags
     assert p_t4.estimated_vram_gb == 12.6
 
@@ -395,7 +396,7 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_v100_par.flash_attn == "auto"
     assert p_v100_par.parallel == 2
     assert p_v100_par.mtp_filename is None
-    assert p_v100_par.extra_flags == ("-ot", r"blk\.(1[6-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert p_v100_par.extra_flags == ("-ot", r"blk\.(1[6-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU", "--no-mmproj-offload")
     assert p_v100_par.estimated_vram_gb == 12.5
 
     p_l4 = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "single", PROFILES_DIR)
@@ -405,6 +406,7 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_l4.extra_flags == (
         "-ot",
         r"blk\.3[1-9]\.ffn_.*_exps.=CPU",
+        "--no-mmproj-offload",
         "--spec-type",
         "draft-mtp",
         "--spec-draft-n-max",
@@ -564,3 +566,33 @@ def test_schema_accepts_explicit_reasoning_and_sampling_by_thinking_level(tmp_pa
     assert resolved.reasoning_level_map == {"off": "none"}
     assert resolved.reasoning_budget_field is None
     assert resolved.sampling_by_thinking_level == {"off": {"temperature": 0.7, "top_p": 0.8}}
+
+
+def test_schema_and_resolve_profile_cross_repo_aux_and_ple(tmp_path: Path) -> None:
+    import shutil
+    import yaml
+    from colab_llm.hardware import GpuInfo
+    from colab_llm.profiles import resolve_profile
+
+    shutil.copy2(Path("profiles/schema.json"), tmp_path / "schema.json")
+    base_data = yaml.safe_load(Path("profiles/davidau/glm-4.7-flash-heretic-neo-code.yaml").read_text(encoding="utf-8"))
+    base_data["model_id"] = "test/cross-repo-model"
+    base_data["mmproj_filename"] = "mmproj-F16.gguf"
+    base_data["mmproj_repo"] = "unsloth/Qwen4-35B-A3B-GGUF"
+    base_data["ple_filename"] = "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    base_data["ple_repo"] = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+    base_data["tiers"]["l4_24gb"]["single"]["mtp_filename"] = "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"
+    base_data["tiers"]["l4_24gb"]["single"]["mtp_repo"] = "unsloth/Qwen4-35B-A3B-GGUF"
+
+    target = tmp_path / "test" / "cross-repo-model.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(base_data, sort_keys=False), encoding="utf-8")
+
+    l4 = GpuInfo(name="NVIDIA L4", vram_mb=23034, tier="l4_24gb", compute_cap="8.9", cuda_arch="89")
+    resolved = resolve_profile("test/cross-repo-model", l4, "single", tmp_path)
+    assert resolved.mmproj_filename == "mmproj-F16.gguf"
+    assert resolved.effective_mmproj_repo == "unsloth/Qwen4-35B-A3B-GGUF"
+    assert resolved.mtp_filename == "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"
+    assert resolved.effective_mtp_repo == "unsloth/Qwen4-35B-A3B-GGUF"
+    assert resolved.ple_filename == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    assert resolved.effective_ple_repo == "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"

@@ -451,3 +451,36 @@ def test_build_cmd_skips_sampling_flag_when_overridden_in_extra_flags() -> None:
     assert "--top-p=0.8" in cmd
     assert "--top-k" in cmd
     assert "--min-p" in cmd
+
+
+def test_build_cmd_emits_ple_and_skips_dio_when_ple_present() -> None:
+    profile = ResolvedProfile(
+        model_id="ista-daslab/qwen4-35b-a3b-gsq-rco",
+        hf_repo="ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+        quant="IQ3_S",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=131072,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=("-ot", "per_layer_token_embd=CPU"),
+        sampling={"temp": 0.7, "top_p": 0.95, "top_k": 20.0, "min_p": 0.0},
+        estimated_vram_gb=18.0,
+    )
+    ple = Path("/models/ngram-Q8_0.gguf")
+    model_res = ModelPathResult(
+        model_path=Path("/models/model-00001-of-00002.gguf"),
+        shard_paths=(Path("/models/model-00001-of-00002.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+        ple_path=ple,
+    )
+
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
+    assert "--ple" in cmd and cmd[cmd.index("--ple") + 1] == str(ple)
+    assert "--load-mode" not in cmd

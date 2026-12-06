@@ -481,3 +481,40 @@ def test_prepare_model_for_serving_stages_mtp_and_counts_space(tmp_path, monkeyp
     )
     assert res_local.source == "local_ssd"
     assert res_local.mtp_path == mtp
+
+
+def test_match_quant_files_ignores_ngram_and_ple_sidecars() -> None:
+    files = [
+        "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+        "Qwen4-35B-A3B-ple-Q8_0.gguf",
+        "Qwen4-35B-A3B-Q8_0.gguf",
+    ]
+    assert resolve_gguf_files(files, "Q8_0") == ("Qwen4-35B-A3B-Q8_0.gguf",)
+
+
+def test_resolve_and_stage_ple_sidecar(tmp_path: Path) -> None:
+    from colab_llm.storage import resolve_ple_file
+
+    repo_files = [
+        "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+        "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    ]
+    assert resolve_ple_file(repo_files, "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf") == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard = drive_dir / "model-00001-of-00002.gguf"
+    ple = drive_dir / "ngram-Q8_0.gguf"
+    shard.write_bytes(b"123456")
+    ple.write_bytes(b"abcdef")
+
+    ssd_dir = tmp_path / "ssd"
+    res = prepare_model_for_serving(
+        drive_gguf_paths=[shard],
+        local_ssd_dir=ssd_dir,
+        prefer_local_ssd=True,
+        ple_path=ple,
+    )
+    assert res.source == "local_ssd"
+    assert res.ple_path == ssd_dir / "ngram-Q8_0.gguf"
+    assert res.ple_path.exists()
