@@ -8,15 +8,16 @@ Serve GGUF LLMs on Google Colab with `llama.cpp` (`llama-server`), Google Drive 
 
 Open the **Secrets** (key icon) panel in Google Colab and enable **Notebook access** for:
 
-- `HF_TOKEN` *(recommended)*: Hugging Face access token for faster/authenticated GGUF downloads (`hf_transfer`).
+- `HF_TOKEN` *(recommended)*: Hugging Face access token for faster/authenticated GGUF downloads (`hf_xet` with `HF_XET_HIGH_PERFORMANCE=1`).
 - `LLM_API_KEY` *(optional)*: Static bearer token for `llama-server`. If omitted, an ephemeral key is generated per session (set `MASK_API_KEY = False` in Cell 1 to print it).
 
-### Google Drive Toggle (`USE_DRIVE`)
+### Google Drive Toggle (`USE_DRIVE`) & Binary Caching (`LLAMA_RELEASE_TAG`)
 
-In **Cell 1**, set `USE_DRIVE`:
+In **Cell 1**:
 
-- `True` *(default)*: mounts Google Drive (`/content/drive/MyDrive/colab-llm`) for persistent model and binary caching across sessions.
-- `False`: zero-permissions `local_only` mode on Colab's ephemeral local SSD (`/content/colab-llm`) — skips `drive.mount()` and requires no Google Drive OAuth permissions.
+- `USE_DRIVE = True` *(default)*: mounts Google Drive (`/content/drive/MyDrive/colab-llm`) for persistent model and binary caching across sessions.
+- `USE_DRIVE = False` *(recommended for fastest startup on models >20 GB)*: zero-permissions `local_only` mode on Colab's ephemeral NVMe SSD (`/content/colab-llm`) — skips `drive.mount()` and downloads directly from Hugging Face via `hf_xet` (typically 2x–3x faster than copying >20 GB from Drive FUSE).
+- `LLAMA_RELEASE_TAG = "cached_or_latest"` *(default)*: reuses the newest validated `llama-server` binary already cached for the current CUDA architecture without querying GitHub Releases API; falls back to `"latest"` when the cache is empty.
 
 ## 2. Supported Models
 

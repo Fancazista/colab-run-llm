@@ -96,6 +96,38 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _find_cached_gguf_files(
+    repo_dir: Path,
+    quant: str,
+    fallback_quant: str | None = None,
+    filename_contains: str | None = None,
+) -> tuple[Path, ...] | None:
+    if not repo_dir.is_dir():
+        return None
+    local_rel_files = [
+        p.relative_to(repo_dir).as_posix()
+        for p in repo_dir.rglob("*.gguf")
+        if p.is_file() and p.stat().st_size > 0
+    ]
+    if not local_rel_files:
+        return None
+    try:
+        selected = resolve_gguf_files(
+            local_rel_files,
+            quant=quant,
+            fallback_quant=fallback_quant,
+            filename_contains=filename_contains,
+        )
+    except FileNotFoundError:
+        return None
+    shard_match = _SHARD_RE.search(selected[0])
+    if shard_match is not None:
+        expected_total = int(shard_match.group(2))
+        if len(selected) != expected_total:
+            return None
+    return tuple(repo_dir / rel for rel in selected)
+
+
 def download_gguf_to_drive(
     hf_repo: str,
     quant: str,
@@ -104,11 +136,31 @@ def download_gguf_to_drive(
     hf_token: str | None = None,
     repo_files: Sequence[str] | None = None,
     filename_contains: str | None = None,
+    verify_sha256: bool = False,
+    skip_hub_check_if_cached: bool = True,
 ) -> tuple[Path, ...]:
-    """Download single or multi-shard GGUF files from Hugging Face to Drive with hf_transfer."""
-    from huggingface_hub import HfApi, hf_hub_download
+    """Download single or multi-shard GGUF files from Hugging Face using hf_xet."""
+    os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
 
-    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+    repo_dir = drive_models_dir / hf_repo.replace("/", "--")
+    repo_dir.mkdir(parents=True, exist_ok=True)
+
+    if skip_hub_check_if_cached and repo_files is None:
+        cached = _find_cached_gguf_files(
+            repo_dir,
+            quant=quant,
+            fallback_quant=fallback_quant,
+            filename_contains=filename_contains,
+        )
+        if cached is not None:
+            if verify_sha256:
+                for local_path in cached:
+                    sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
+                    if not sidecar.exists():
+                        sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
+            return cached
+
+    from huggingface_hub import HfApi, hf_hub_download
 
     files_list = (
         list(repo_files)
@@ -122,9 +174,6 @@ def download_gguf_to_drive(
         filename_contains=filename_contains,
     )
 
-    repo_dir = drive_models_dir / hf_repo.replace("/", "--")
-    repo_dir.mkdir(parents=True, exist_ok=True)
-
     downloaded: list[Path] = []
     for rel_path in selected:
         local_path = Path(
@@ -135,9 +184,10 @@ def download_gguf_to_drive(
                 token=hf_token,
             )
         )
-        sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
-        if not sidecar.exists():
-            sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
+        if verify_sha256:
+            sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
+            if not sidecar.exists():
+                sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
         downloaded.append(local_path)
 
     return tuple(downloaded)

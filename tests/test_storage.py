@@ -1,9 +1,13 @@
+import os
 from pathlib import Path
+import sys
+import types
 
 import pytest
 
 from colab_llm.storage import (
     ModelPathResult,
+    download_gguf_to_drive,
     ensure_drive_layout,
     prepare_model_for_serving,
     resolve_gguf_files,
@@ -146,3 +150,76 @@ def test_prepare_model_for_serving_skips_copy_when_already_on_local_ssd(tmp_path
     assert res.model_path == shard1
     assert res.shard_paths == (shard1, shard2)
     assert not ssd_dir.exists()
+
+
+def test_download_gguf_sets_hf_xet_high_performance_and_skips_sha256_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("HF_XET_HIGH_PERFORMANCE", raising=False)
+    monkeypatch.delenv("HF_HUB_ENABLE_HF_TRANSFER", raising=False)
+
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def list_repo_files(self, repo_id: str):
+            return ["Qwen4-35B-A3B-Mix-31G.gguf"]
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        dst = Path(local_dir) / filename
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"GGUF_DATA")
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    paths = download_gguf_to_drive(
+        hf_repo="orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        quant="Mix-31G",
+        fallback_quant="Mix-33G",
+        drive_models_dir=tmp_path,
+    )
+    assert os.environ.get("HF_XET_HIGH_PERFORMANCE") == "1"
+    assert "HF_HUB_ENABLE_HF_TRANSFER" not in os.environ
+    assert len(paths) == 1
+    assert not paths[0].with_suffix(paths[0].suffix + ".sha256").exists()
+
+    paths_verified = download_gguf_to_drive(
+        hf_repo="orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        quant="Mix-31G",
+        fallback_quant="Mix-33G",
+        drive_models_dir=tmp_path,
+        verify_sha256=True,
+        skip_hub_check_if_cached=False,
+    )
+    assert paths_verified[0].with_suffix(paths_verified[0].suffix + ".sha256").exists()
+
+
+def test_download_gguf_cache_hit_skips_hub_calls(tmp_path, monkeypatch):
+    repo_dir = tmp_path / "orcarouter--Qwen4-35B-A3B-abliterated-GGUF"
+    repo_dir.mkdir(parents=True)
+    cached = repo_dir / "Qwen4-35B-A3B-abliterated-Mix-31G.gguf"
+    cached.write_bytes(b"CACHED_WEIGHTS")
+
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FailHfApi:
+        def __init__(self, token=None):
+            raise AssertionError("HfApi should not be called on local cache hit")
+
+    def _fail_download(*args, **kwargs):
+        raise AssertionError("hf_hub_download should not be called on local cache hit")
+
+    fake_hub.HfApi = _FailHfApi
+    fake_hub.hf_hub_download = _fail_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    paths = download_gguf_to_drive(
+        hf_repo="orcarouter/Qwen4-35B-A3B-abliterated-GGUF",
+        quant="Mix-31G",
+        fallback_quant="Mix-33G",
+        drive_models_dir=tmp_path,
+    )
+    assert paths == (cached,)

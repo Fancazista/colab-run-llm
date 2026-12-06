@@ -79,13 +79,18 @@ def build_llama_server_cmd(
         cmd.append("-cb")
     if profile.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
+    if "--no-warmup" not in profile.extra_flags:
+        cmd.append("--no-warmup")
     has_tensor_override = "-ot" in profile.extra_flags or "--override-tensor" in profile.extra_flags
     has_load_mode = any(
         flag == "--load-mode" or flag.startswith("--load-mode=")
         for flag in profile.extra_flags
     )
-    if (model_res.use_no_mmap or has_tensor_override) and not has_load_mode:
-        cmd.extend(["--load-mode", "none"])
+    if not has_load_mode:
+        if model_res.use_no_mmap:
+            cmd.extend(["--load-mode", "none"])
+        elif has_tensor_override:
+            cmd.extend(["--load-mode", "dio"])
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
     return cmd
@@ -131,7 +136,7 @@ def wait_for_server_ready(
     base_url: str,
     api_key: str,
     timeout_s: float = 300.0,
-    poll_interval_s: float = 2.0,
+    poll_interval_s: float = 0.5,
     http_get: HttpGetFn = _default_http_get,
     process: subprocess.Popen | None = None,
     log_path: Path | None = None,

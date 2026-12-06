@@ -121,3 +121,15 @@ def test_watchdog_restarts_only_dead_tunnel_without_restarting_server():
     restart_server.assert_not_called()
     restart_tunnel.assert_called_once()
     assert wd.tunnel_proc is new_tunnel
+
+
+def test_verify_tunnel_auth_default_poll_interval_is_half_second():
+    responses = [(530, {}), (401, {}), (200, {"data": []})]
+    sleeps: list[float] = []
+    verify_tunnel_auth(
+        "https://alpha-beta-gamma.trycloudflare.com",
+        api_key="valid-key",
+        http_get=lambda url, headers, timeout_s: responses.pop(0),
+        sleep_fn=sleeps.append,
+    )
+    assert sleeps == [0.5]

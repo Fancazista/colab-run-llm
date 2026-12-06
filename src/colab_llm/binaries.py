@@ -223,6 +223,14 @@ def _default_build_cmake(cuda_arch: str, release_tag: str, dest_dir: Path) -> Pa
         return _copy_binary_bundle(bin_dir, dest_dir)
 
 
+def _iter_cached_llama_tags(drive_bin_dir: Path) -> list[str]:
+    root = drive_bin_dir / "llama-cpp"
+    if not root.is_dir():
+        return []
+    tags = [d.name for d in root.iterdir() if d.is_dir() and _LLAMA_TAG_RE.match(d.name)]
+    return sorted(tags, key=lambda t: int(t[1:]), reverse=True)
+
+
 def resolve_llama_server_binary(
     gpu: GpuInfo,
     release_tag: str,
@@ -234,7 +242,16 @@ def resolve_llama_server_binary(
     latest_tag_fn: Callable[[], str] = resolve_latest_llama_release_tag,
 ) -> Path:
     """Resolve a validated llama-server binary using Drive cache, precompiled release, or CMake build."""
-    resolved_tag = latest_tag_fn() if release_tag == "latest" else release_tag
+    if release_tag == "cached_or_latest":
+        for cached_tag in _iter_cached_llama_tags(drive_bin_dir):
+            cached_dir = drive_bin_dir / "llama-cpp" / cached_tag / gpu.cuda_arch
+            if (cached_dir / "llama-server").is_file():
+                local_bin = _copy_binary_bundle(cached_dir, local_bin_dir)
+                if validator(local_bin):
+                    return local_bin
+        resolved_tag = latest_tag_fn()
+    else:
+        resolved_tag = latest_tag_fn() if release_tag == "latest" else release_tag
     cache_dir = drive_bin_dir / "llama-cpp" / resolved_tag / gpu.cuda_arch
     cached_bin = cache_dir / "llama-server"
     if cached_bin.is_file():

@@ -50,11 +50,12 @@ def test_build_llama_server_cmd_never_includes_api_key_and_sets_required_flags()
     assert "--jinja" in cmd
     assert "-cb" in cmd
     assert "--cache-reuse" in cmd and cmd[cmd.index("--cache-reuse") + 1] == "256"
+    assert cmd.count("--no-warmup") == 1
     assert "--load-mode" in cmd and cmd[cmd.index("--load-mode") + 1] == "none"
     assert "-ot" in cmd and ".ffn_.*_exps.=CPU" in cmd
 
 
-def test_build_llama_server_cmd_forces_no_mmap_when_tensor_override_present():
+def test_build_llama_server_cmd_uses_dio_for_local_ssd_when_tensor_override_present():
     prof = _sample_profile(parallel=1, cache_reuse=None)
     mres = ModelPathResult(
         model_path=Path("/content/models/m.gguf"),
@@ -64,8 +65,22 @@ def test_build_llama_server_cmd_forces_no_mmap_when_tensor_override_present():
     )
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
     assert cmd.count("--load-mode") == 1
-    assert cmd[cmd.index("--load-mode") + 1] == "none"
+    assert cmd[cmd.index("--load-mode") + 1] == "dio"
+    assert cmd.count("--no-warmup") == 1
     assert "-ot" in cmd
+
+
+def test_build_llama_server_cmd_does_not_duplicate_no_warmup():
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, "--no-warmup")})
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert cmd.count("--no-warmup") == 1
 
 
 def test_build_llama_server_cmd_omits_no_mmap_for_ssd_without_tensor_override():
@@ -190,3 +205,9 @@ def test_ensure_port_available_succeeds_for_free_port():
         sock.bind(("127.0.0.1", 0))
         free_port = sock.getsockname()[1]
     ensure_port_available("127.0.0.1", free_port)
+
+
+def test_wait_for_server_ready_default_poll_interval_is_half_second():
+    import inspect
+
+    assert inspect.signature(wait_for_server_ready).parameters["poll_interval_s"].default == 0.5

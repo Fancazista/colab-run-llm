@@ -70,7 +70,7 @@ def verify_tunnel_auth(
     api_key: str,
     http_get: HttpGetFn = _default_http_get,
     timeout_s: float = 45.0,
-    poll_interval_s: float = 2.0,
+    poll_interval_s: float = 0.5,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
     """Verify public tunnel rejects unauthenticated requests (401) and accepts Bearer auth (200)."""

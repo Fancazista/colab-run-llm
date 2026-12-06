@@ -207,3 +207,56 @@ def test_ensure_cloudflared_reuses_drive_cache(tmp_path):
     out = ensure_cloudflared_binary(drive_bin, local_dir)
     assert out == local_dir / "cloudflared"
     assert out.read_bytes() == b"CF_BIN"
+
+
+def test_resolve_llama_server_binary_cached_or_latest_reuses_newest_cached_tag_offline(tmp_path):
+    gpu = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
+    drive_bin = tmp_path / "drive_bin"
+    old_bin = drive_bin / "llama-cpp" / "b12000" / "sm_89" / "llama-server"
+    new_bin = drive_bin / "llama-cpp" / "b13050" / "sm_89" / "llama-server"
+    old_bin.parent.mkdir(parents=True)
+    new_bin.parent.mkdir(parents=True)
+    old_bin.write_bytes(b"OLD_BIN")
+    new_bin.write_bytes(b"NEW_BIN")
+
+    def _fail_latest_tag() -> str:
+        raise AssertionError("GitHub Releases API should not be called when a valid cached tag exists")
+
+    local_dir = tmp_path / "local_bin"
+    out = resolve_llama_server_binary(
+        gpu=gpu,
+        release_tag="cached_or_latest",
+        drive_bin_dir=drive_bin,
+        local_bin_dir=local_dir,
+        validator=lambda p: p.exists(),
+        latest_tag_fn=_fail_latest_tag,
+    )
+    assert out == local_dir / "llama-server"
+    assert out.read_bytes() == b"NEW_BIN"
+
+
+def test_resolve_llama_server_binary_cached_or_latest_falls_back_to_latest_when_empty(tmp_path):
+    gpu = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
+    drive_bin = tmp_path / "drive_bin"
+    local_dir = tmp_path / "local_bin"
+    seen_tags: list[str] = []
+
+    def fake_download(release_tag: str, dest_dir: Path) -> Path:
+        seen_tags.append(release_tag)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        bin_path = dest_dir / "llama-server"
+        bin_path.write_bytes(b"LATEST_BIN")
+        return bin_path
+
+    out = resolve_llama_server_binary(
+        gpu=gpu,
+        release_tag="cached_or_latest",
+        drive_bin_dir=drive_bin,
+        local_bin_dir=local_dir,
+        download_fn=fake_download,
+        validator=lambda p: p.exists(),
+        latest_tag_fn=lambda: "b13099",
+    )
+    assert seen_tags == ["b13099"]
+    assert out.read_bytes() == b"LATEST_BIN"
+    assert (drive_bin / "llama-cpp" / "b13099" / "sm_89" / "llama-server").exists()
