@@ -24,15 +24,22 @@ def test_qwen38_t4_parallel_raises_clear_unsupported_error():
         resolve_profile("qwen3.8-27b-coder-mtp", t4, "parallel", PROFILES_DIR)
 
 
-def test_qwen4_l4_parallel_includes_moe_offload_cb_and_cache_reuse():
+def test_qwen4_l4_uses_partial_moe_offload_and_expected_vram():
     l4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
-    prof = resolve_profile("qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
-    assert isinstance(prof, ResolvedProfile)
-    assert prof.parallel == 2
-    assert prof.continuous_batching is True
-    assert prof.cache_reuse == 256
-    assert prof.jinja is True
-    assert "-ot" in prof.extra_flags
+
+    single = resolve_profile("qwen4-35b-a3b", l4, "single", PROFILES_DIR)
+    assert isinstance(single, ResolvedProfile)
+    assert single.extra_flags == ("-ot", r"blk\.(2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert single.estimated_vram_gb == 19.5
+
+    parallel = resolve_profile("qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
+    assert isinstance(parallel, ResolvedProfile)
+    assert parallel.parallel == 2
+    assert parallel.continuous_batching is True
+    assert parallel.cache_reuse == 256
+    assert parallel.jinja is True
+    assert parallel.extra_flags == ("-ot", r"blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert parallel.estimated_vram_gb == 20.0
 
 
 def test_v100_uses_flash_attn_auto():

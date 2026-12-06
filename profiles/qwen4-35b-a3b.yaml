@@ -1,5 +1,6 @@
-# Note: t4_16gb, v100_16gb, and l4_24gb offload MoE experts to system RAM via
-# -ot ".ffn_.*_exps.=CPU" for Mix-31G (~31 GB) and require Colab High-RAM runtime.
+# Note: t4_16gb and v100_16gb offload all MoE experts to system RAM via
+# -ot ".ffn_.*_exps.=CPU" for Mix-31G (~31 GB), while l4_24gb offloads only
+# upper layers partially to utilize ~20 GB VRAM; all require Colab High-RAM.
 model_id: qwen4-35b-a3b
 hf_repo: orcarouter/Qwen4-35B-A3B-abliterated-GGUF
 architecture: moe
@@ -81,8 +82,8 @@ tiers:
       flash_attn: "on"
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", ".ffn_.*_exps.=CPU"]
-      estimated_vram_gb: 11.5
+      extra_flags: ["-ot", 'blk\.(2[0-9]|3[0-9])\.ffn_.*_exps.=CPU']
+      estimated_vram_gb: 19.5
     parallel:
       supported: true
       quant: Mix-31G
@@ -95,8 +96,8 @@ tiers:
       flash_attn: "on"
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", ".ffn_.*_exps.=CPU"]
-      estimated_vram_gb: 12.0
+      extra_flags: ["-ot", 'blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU']
+      estimated_vram_gb: 20.0
   a100_40gb:
     single:
       supported: true
