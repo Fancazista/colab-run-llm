@@ -123,3 +123,26 @@ def test_prepare_model_for_serving_creates_nested_missing_ssd_dir_before_disk_us
     assert ssd_dir.is_dir()
     assert res.source == "local_ssd"
     assert res.model_path == ssd_dir / shard1.name
+
+
+def test_prepare_model_for_serving_skips_copy_when_already_on_local_ssd(tmp_path):
+    local_dir = tmp_path / "colab-llm" / "models"
+    local_dir.mkdir(parents=True)
+    shard1 = local_dir / "model-00001-of-00002.gguf"
+    shard2 = local_dir / "model-00002-of-00002.gguf"
+    shard1.write_bytes(b"1" * 1024)
+    shard2.write_bytes(b"2" * 1024)
+
+    ssd_dir = tmp_path / "ssd_staging"
+    res = prepare_model_for_serving(
+        [shard1, shard2],
+        ssd_dir,
+        prefer_local_ssd=True,
+        already_on_local_ssd=True,
+    )
+    assert isinstance(res, ModelPathResult)
+    assert res.source == "local_ssd"
+    assert res.use_no_mmap is False
+    assert res.model_path == shard1
+    assert res.shard_paths == (shard1, shard2)
+    assert not ssd_dir.exists()

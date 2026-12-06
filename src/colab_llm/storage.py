@@ -148,12 +148,21 @@ def prepare_model_for_serving(
     local_ssd_dir: Path,
     prefer_local_ssd: bool = True,
     safety_factor: float = 1.2,
+    already_on_local_ssd: bool = False,
 ) -> ModelPathResult:
     """Stage GGUF shards to local SSD when disk space suffices, else serve from Drive (--no-mmap)."""
     if not drive_gguf_paths:
         raise ValueError("drive_gguf_paths must contain at least one GGUF file")
 
     paths = tuple(Path(p) for p in drive_gguf_paths)
+    if already_on_local_ssd:
+        return ModelPathResult(
+            model_path=paths[0],
+            shard_paths=paths,
+            use_no_mmap=False,
+            source="local_ssd",
+        )
+
     if not prefer_local_ssd:
         return ModelPathResult(
             model_path=paths[0],

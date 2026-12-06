@@ -11,6 +11,13 @@ Open the **Secrets** (key icon) panel in Google Colab and enable **Notebook acce
 - `HF_TOKEN` *(recommended)*: Hugging Face access token for faster/authenticated GGUF downloads (`hf_transfer`).
 - `LLM_API_KEY` *(optional)*: Static bearer token for `llama-server`. If omitted, an ephemeral key is generated per session (set `MASK_API_KEY = False` in Cell 1 to print it).
 
+### Google Drive Toggle (`USE_DRIVE`)
+
+In **Cell 1**, set `USE_DRIVE`:
+
+- `True` *(default)*: mounts Google Drive (`/content/drive/MyDrive/colab-llm`) for persistent model and binary caching across sessions.
+- `False`: zero-permissions `local_only` mode on Colab's ephemeral local SSD (`/content/colab-llm`) — skips `drive.mount()` and requires no Google Drive OAuth permissions.
+
 ## 2. Supported Models
 
 | Model Slug | Architecture | Hugging Face Repo | Notes |
