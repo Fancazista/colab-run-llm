@@ -50,7 +50,7 @@ def test_build_llama_server_cmd_never_includes_api_key_and_sets_required_flags()
     assert "--jinja" in cmd
     assert "-cb" in cmd
     assert "--cache-reuse" in cmd and cmd[cmd.index("--cache-reuse") + 1] == "256"
-    assert "--no-mmap" in cmd
+    assert "--load-mode" in cmd and cmd[cmd.index("--load-mode") + 1] == "none"
     assert "-ot" in cmd and ".ffn_.*_exps.=CPU" in cmd
 
 
@@ -63,7 +63,8 @@ def test_build_llama_server_cmd_forces_no_mmap_when_tensor_override_present():
         source="local_ssd",
     )
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
-    assert cmd.count("--no-mmap") == 1
+    assert cmd.count("--load-mode") == 1
+    assert cmd[cmd.index("--load-mode") + 1] == "none"
     assert "-ot" in cmd
 
 
@@ -77,7 +78,29 @@ def test_build_llama_server_cmd_omits_no_mmap_for_ssd_without_tensor_override():
         source="local_ssd",
     )
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
-    assert "--no-mmap" not in cmd
+    assert "--load-mode" not in cmd
+
+
+@pytest.mark.parametrize(
+    "load_mode_flags",
+    [
+        ("--load-mode", "mmap"),
+        ("--load-mode=mmap",),
+    ],
+)
+def test_build_llama_server_cmd_does_not_duplicate_explicit_load_mode(load_mode_flags: tuple[str, ...]):
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, *load_mode_flags)})
+    mres = ModelPathResult(
+        model_path=Path("/drive/m.gguf"),
+        shard_paths=(Path("/drive/m.gguf"),),
+        use_no_mmap=True,
+        source="drive_direct",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    load_mode_entries = [arg for arg in cmd if arg == "--load-mode" or arg.startswith("--load-mode=")]
+    assert len(load_mode_entries) == 1
+    assert "none" not in cmd
 
 
 def test_build_llama_server_env_sets_llama_api_key():

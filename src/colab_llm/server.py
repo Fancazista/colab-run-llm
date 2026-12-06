@@ -80,8 +80,12 @@ def build_llama_server_cmd(
     if profile.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
     has_tensor_override = "-ot" in profile.extra_flags or "--override-tensor" in profile.extra_flags
-    if (model_res.use_no_mmap or has_tensor_override) and "--no-mmap" not in profile.extra_flags:
-        cmd.append("--no-mmap")
+    has_load_mode = any(
+        flag == "--load-mode" or flag.startswith("--load-mode=")
+        for flag in profile.extra_flags
+    )
+    if (model_res.use_no_mmap or has_tensor_override) and not has_load_mode:
+        cmd.extend(["--load-mode", "none"])
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
     return cmd
