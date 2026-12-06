@@ -43,6 +43,7 @@
 |   127.0.0.1:18081 (proxy.py)     |
 |   - Immediate 200 SSE headers    |
 |   - ": keepalive\n\n" every 15s  |
+|   - Immediate upstream abort     |
 |   - Connection: close            |
 |   - Optional metrics & token cap |
 +----------------+-----------------+
@@ -61,7 +62,8 @@
 - **Keepalive SSE Proxy (`src/colab_llm/proxy.py`):**
   - On streaming `POST /v1/chat/completions` and `POST /v1/completions` requests, the proxy validates the Bearer token, starts the upstream request to `llama-server` on a background thread, and immediately sends `HTTP/1.1 200` with `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and `Connection: close`.
   - If `llama-server` is still in prefill after `15s` (`keepalive_interval_s=15.0`), the proxy writes `: keepalive\n\n` to keep the Cloudflare tunnel alive.
-  - **Zero-overhead fast path:** when `ENABLE_ANALYTICS = False`, `on_request_metrics` is `None` and `inject_include_usage` is `False`; the proxy skips JSON body parsing, `stream_options.include_usage` injection, and line-by-line SSE inspection, forwarding raw upstream bytes directly.
+  - **Immediate abort propagation:** if the client disconnects during token streaming or long prefill (detected via write error or lightweight socket EOF polling), the proxy immediately shuts down and closes the upstream TCP connection (`SHUT_RDWR` + `close()`) so `llama-server` cancels the active slot task instead of continuing generation.
+  - **Zero-overhead fast path:** when `ENABLE_ANALYTICS = False`, `on_request_metrics` is `None` and `inject_include_usage` is `False`; the proxy skips JSON body parsing, `stream_options.include_usage` injection, and line-by-line SSE inspection, forwarding raw upstream bytes directly (while preserving immediate abort propagation).
   - Optional `MAX_INPUT_TOKENS` guard rejects oversized prompts (`len(body) // 4 > max_input_tokens`) with HTTP `413` before hitting `llama-server`.
 - **Fast Startup (`src/colab_llm/storage.py`, `src/colab_llm/binaries.py`, `notebooks/colab_serve.ipynb`):**
   - `storage.py` enables `HF_XET_HIGH_PERFORMANCE=1` for fast Hugging Face downloads, resolves single or multi-shard GGUF files (`-00001-of-0000N.gguf`) with automatic fallback quantizations, and skips Drive staging when `USE_DRIVE = False` (serving directly from `/content`).
@@ -74,7 +76,7 @@
 - **Hardware Auto-Tuning & `--kv-unified` (`src/colab_llm/hardware.py`, `src/colab_llm/profiles.py`, `src/colab_llm/server.py`):**
   - `detect_gpu()` queries `nvidia-smi` and maps the GPU to one of 6 tiers: `t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb` (plus its CUDA compute capability `sm_XX` for binary caching/CMake fallback).
   - `resolve_profile()` validates `profiles/<owner>/<model>.yaml` against `profiles/schema.json` (enforcing `<owner>/<model>` namespacing and `model_id == model_slug`) and rejects unsupported GPU/mode combinations with an explicit reason.
-  - `build_llama_server_cmd()` automatically appends `--kv-unified` whenever `parallel > 1` (unless already specified in `extra_flags`).
+  - `build_llama_server_cmd()` automatically appends `--kv-unified` whenever `parallel > 1` and forwards the profile's `sampling` defaults (`--temp`, `--top-p`, `--top-k`, `--min-p`) unless overridden in `extra_flags`; per-request sampling parameters sent by clients always take precedence over server CLI defaults.
 
 ---
 
@@ -132,7 +134,14 @@ All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging
 
 ### Adding a New Model
 
-Create a new YAML file in `profiles/<owner>/<model>.yaml` (where `<owner>` is the lowercase Hugging Face repo owner, e.g. `openuncensored/qwen4-35b-a3b`) conforming to `profiles/schema.json` (`model_id` must match `<owner>/<model>`; required top-level keys: `model_id`, `hf_repo`, `architecture`, `sampling`, and all 6 GPU tiers under `tiers` with `single` and `parallel` blocks; optional root keys include `filename_contains` and `mmproj_filename` for Vision `--mmproj` auto-download/staging; optional per-mode `mtp_filename` in `modeConfig` enables external MTP sidecar auto-download/staging and `--spec-draft-model`). Add the `<owner>/<model>` slug to `MODEL_SLUG` in Cell 1 of `notebooks/colab_serve.ipynb`, and run `pytest` to validate all profiles against the schema automatically.
+Create a new YAML file in `profiles/<owner>/<model>.yaml` (where `<owner>` is the lowercase Hugging Face repo owner, e.g. `openuncensored/qwen4-35b-a3b`) conforming to `profiles/schema.json` (`model_id` must match `<owner>/<model>`; required top-level keys: `model_id`, `hf_repo`, `architecture`, `sampling`, and all 6 GPU tiers under `tiers` with `single` and `parallel` blocks). Optional declarative keys include:
+- `filename_contains` — substring filter for multi-variant Hugging Face repos.
+- `mmproj_filename` — enables Vision `--mmproj` auto-download/staging and automatically sets `input: ["text", "image"]` in `pi`.
+- `reasoning` — optional object (`supported`, `thinking_format`, `level_map`, `budget_field`; defaults to `supported: true`, `thinking_format: "openai"`, `level_map: {"off": "none", "minimal": null}`, `budget_field: "thinking_budget_tokens"`).
+- `sampling_by_thinking_level` — optional per-level sampling overrides mapped to `samplingParamsByThinkingLevel` in `pi`.
+- `mtp_filename` (per-mode in `modeConfig`) — enables external MTP sidecar auto-download/staging and `--spec-draft-model`.
+
+Add the `<owner>/<model>` slug to `MODEL_SLUG` in Cell 1 of `notebooks/colab_serve.ipynb`, and run `pytest` to validate all profiles against the schema automatically.
 
 ---
 
@@ -163,10 +172,12 @@ uv run scripts/update_clients.py \
   --api-key "<YOUR_SESSION_API_KEY>" \
   --model "openuncensored/qwen4-35b-a3b" \
   --ctx 131072 \
+  --profile "openuncensored/qwen4-35b-a3b" \
   --client all
 ```
 
-- `--client pi` updates `~/.pi/agent/models.json` under `providers.colab-llm` (customizable via `--provider-name`).
+- `--client pi` updates `~/.pi/agent/models.json` under `providers.colab-llm` (customizable via `--provider-name`) with full `llama-server` compatibility (`supportsStore: false`, `supportsDeveloperRole: false`, `supportsReasoningEffort`, `maxTokensField: "max_tokens"`, `thinkingFormat`, `thinkingTokenBudgetField: "thinking_budget_tokens"`), `reasoning`, `thinkingLevelMap`, `input` (`["text", "image"]` for Vision profiles), `maxTokens` (default `min(16384, ctx // 2)`), and optional `samplingParamsByThinkingLevel`.
+- `--profile <owner>/<model>` automatically loads Vision, reasoning, and per-level sampling metadata from the local profile YAML; explicit `--vision`, `--no-reasoning`, and `--max-tokens` flags override the profile defaults.
 - `--client hermes` updates the 5 managed keys (`default`, `provider`, `base_url`, `api_key`, `context_length`) under `model:` in `~/.hermes/config.yaml` and warns if `context_length < 64000`.
 - **Any OpenAI-compatible SDK:** point `base_url` to `https://<your-tunnel>.trycloudflare.com/v1`, set `api_key` to your session key, and use the model alias printed in Cell 4.
 

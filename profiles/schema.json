@@ -15,6 +15,23 @@
     "filename_contains": { "type": ["string", "null"] },
     "mmproj_filename": { "type": ["string", "null"] },
     "jinja": { "type": "boolean", "default": true },
+    "reasoning": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "supported": { "type": "boolean", "default": true },
+        "thinking_format": {
+          "type": "string",
+          "enum": ["openai", "qwen-chat-template", "chat-template"],
+          "default": "openai"
+        },
+        "level_map": {
+          "type": "object",
+          "additionalProperties": { "type": ["string", "null"] }
+        },
+        "budget_field": { "type": ["string", "null"], "default": "thinking_budget_tokens" }
+      }
+    },
     "sampling": {
       "type": "object",
       "required": ["temp", "top_p", "top_k", "min_p"],
@@ -24,6 +41,13 @@
         "top_p": { "type": "number", "minimum": 0, "maximum": 1 },
         "top_k": { "type": "integer", "minimum": 0 },
         "min_p": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "sampling_by_thinking_level": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "type": "number" }
       }
     },
     "tiers": {

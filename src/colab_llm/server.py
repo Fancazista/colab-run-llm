@@ -111,6 +111,23 @@ def build_llama_server_cmd(
     )
     if effective_mtp is not None and not has_mtp:
         cmd.extend(["--spec-draft-model", str(effective_mtp)])
+    sampling_flag_map = (
+        ("temp", "--temp"),
+        ("top_p", "--top-p"),
+        ("top_k", "--top-k"),
+        ("min_p", "--min-p"),
+    )
+    for key, cli_flag in sampling_flag_map:
+        if key not in profile.sampling:
+            continue
+        has_flag = any(
+            flag == cli_flag or flag.startswith(f"{cli_flag}=")
+            for flag in profile.extra_flags
+        )
+        if not has_flag:
+            val = profile.sampling[key]
+            formatted = str(int(val)) if key == "top_k" else str(val)
+            cmd.extend([cli_flag, formatted])
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
     return cmd

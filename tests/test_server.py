@@ -393,3 +393,61 @@ def test_build_llama_server_cmd_does_not_duplicate_mtp_flag(existing_flags: tupl
     )
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, mtp_path=mtp)
     assert str(mtp) not in cmd
+
+
+def test_build_cmd_includes_sampling_defaults() -> None:
+    profile = ResolvedProfile(
+        model_id="test/model",
+        hf_repo="test/repo",
+        quant="Q4_K_M",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=32768,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=(),
+        sampling={"temp": 0.7, "top_p": 0.95, "top_k": 20.0, "min_p": 0.05},
+        estimated_vram_gb=10.0,
+    )
+    model_res = ModelPathResult(model_path=Path("/models/test.gguf"), shard_paths=(Path("/models/test.gguf"),), source="local_ssd", use_no_mmap=False)
+
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
+    assert "--temp" in cmd and cmd[cmd.index("--temp") + 1] == "0.7"
+    assert "--top-p" in cmd and cmd[cmd.index("--top-p") + 1] == "0.95"
+    assert "--top-k" in cmd and cmd[cmd.index("--top-k") + 1] == "20"
+    assert "--min-p" in cmd and cmd[cmd.index("--min-p") + 1] == "0.05"
+
+
+def test_build_cmd_skips_sampling_flag_when_overridden_in_extra_flags() -> None:
+    profile = ResolvedProfile(
+        model_id="test/model",
+        hf_repo="test/repo",
+        quant="Q4_K_M",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=32768,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=("--temp", "0.2", "--top-p=0.8"),
+        sampling={"temp": 0.7, "top_p": 0.95, "top_k": 20.0, "min_p": 0.05},
+        estimated_vram_gb=10.0,
+    )
+    model_res = ModelPathResult(model_path=Path("/models/test.gguf"), shard_paths=(Path("/models/test.gguf"),), source="local_ssd", use_no_mmap=False)
+
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
+    assert cmd.count("--temp") == 1
+    assert cmd[cmd.index("--temp") + 1] == "0.2"
+    assert "--top-p" not in cmd
+    assert "--top-p=0.8" in cmd
+    assert "--top-k" in cmd
+    assert "--min-p" in cmd

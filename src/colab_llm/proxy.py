@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import queue
+import select
+import socket
 import threading
 import time
 from typing import Any
@@ -265,6 +267,19 @@ class _SseMetricsCollector:
         return rem if self._strip_synthetic_usage else b""
 
 
+def _is_client_socket_closed(sock: socket.socket) -> bool:
+    """Return True if the client TCP socket has received EOF/FIN or been reset."""
+    try:
+        readable, _, _ = select.select([sock], [], [], 0)
+        if not readable:
+            return False
+        return sock.recv(1, socket.MSG_PEEK) == b""
+    except (BlockingIOError, InterruptedError):
+        return False
+    except OSError:
+        return True
+
+
 def _build_upstream_headers(
     headers: http.client.HTTPMessage,
     upstream_host: str,
@@ -472,25 +487,47 @@ class KeepaliveProxyServer:
                     len(upstream_body),
                 )
 
+                abort_event = threading.Event()
+                conn = http.client.HTTPConnection(
+                    proxy._upstream_host,
+                    proxy._upstream_port,
+                    timeout=proxy._upstream_timeout_s,
+                )
+
+                def _abort_upstream() -> None:
+                    abort_event.set()
+                    sock = conn.sock
+                    if sock is not None:
+                        try:
+                            sock.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+                    try:
+                        conn.close()
+                    except OSError:
+                        pass
+
                 def _fetch_upstream() -> None:
-                    conn = http.client.HTTPConnection(
-                        proxy._upstream_host,
-                        proxy._upstream_port,
-                        timeout=proxy._upstream_timeout_s,
-                    )
                     try:
                         conn.request(self.command, self.path, body=upstream_body, headers=upstream_headers)
                         resp = conn.getresponse()
-                        while True:
+                        while not abort_event.is_set():
                             chunk = resp.read1(4096)
                             if not chunk:
                                 break
+                            if abort_event.is_set():
+                                break
                             chunk_queue.put(chunk)
-                        chunk_queue.put(None)
+                        if not abort_event.is_set():
+                            chunk_queue.put(None)
                     except Exception as exc:  # noqa: BLE001
-                        chunk_queue.put(exc)
+                        if not abort_event.is_set():
+                            chunk_queue.put(exc)
                     finally:
-                        conn.close()
+                        try:
+                            conn.close()
+                        except OSError:
+                            pass
 
                 worker = threading.Thread(target=_fetch_upstream, daemon=True)
                 worker.start()
@@ -505,16 +542,24 @@ class KeepaliveProxyServer:
 
                 client_disconnected = False
                 upstream_failed = False
+                next_keepalive = time.monotonic() + proxy._keepalive_interval_s
                 try:
                     while True:
+                        remaining = next_keepalive - time.monotonic()
+                        wait_s = max(0.01, min(0.25, remaining))
                         try:
-                            item = chunk_queue.get(timeout=proxy._keepalive_interval_s)
+                            item = chunk_queue.get(timeout=wait_s)
                         except queue.Empty:
-                            proxy._emit_event("sse_keepalive", {"path": endpoint})
-                            self.wfile.write(b": keepalive\n\n")
-                            self.wfile.flush()
+                            if _is_client_socket_closed(self.connection):
+                                raise ConnectionResetError("Client closed SSE connection")
+                            if time.monotonic() >= next_keepalive:
+                                proxy._emit_event("sse_keepalive", {"path": endpoint})
+                                self.wfile.write(b": keepalive\n\n")
+                                self.wfile.flush()
+                                next_keepalive = time.monotonic() + proxy._keepalive_interval_s
                             continue
 
+                        next_keepalive = time.monotonic() + proxy._keepalive_interval_s
                         if item is None:
                             if collector is not None:
                                 tail = collector.flush()
@@ -540,6 +585,8 @@ class KeepaliveProxyServer:
                         {"path": endpoint, "error": type(exc).__name__},
                     )
                 finally:
+                    _abort_upstream()
+                    worker.join(timeout=1.0)
                     if proxy._on_request_metrics is not None and collector is not None:
                         finish_reason = collector.finish_reason
                         if client_disconnected:

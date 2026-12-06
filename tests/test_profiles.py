@@ -514,3 +514,53 @@ def test_profile_mtp_filename_schema_and_resolution(tmp_path: Path):
 
     prof_omitted = resolve_profile("demo/mtp-model", a100_40, "single", tmp_path)
     assert prof_omitted.mtp_filename is None
+
+
+def test_resolve_profile_defaults_reasoning_and_vision() -> None:
+    from colab_llm.hardware import GpuInfo
+    from colab_llm.profiles import resolve_profile
+
+    profiles_dir = Path("profiles")
+    l4 = GpuInfo(name="NVIDIA L4", vram_mb=23034, tier="l4_24gb", compute_cap="8.9", cuda_arch="89")
+
+    qwen4 = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "single", profiles_dir)
+    assert qwen4.has_vision is True
+    assert qwen4.reasoning_supported is True
+    assert qwen4.reasoning_thinking_format == "openai"
+    assert qwen4.reasoning_level_map == {"off": "none", "minimal": None}
+    assert qwen4.reasoning_budget_field == "thinking_budget_tokens"
+    assert qwen4.sampling_by_thinking_level == {}
+
+    glm47 = resolve_profile("davidau/glm-4.7-flash-heretic-neo-code", l4, "single", profiles_dir)
+    assert glm47.has_vision is False
+    assert glm47.reasoning_supported is True
+
+
+def test_schema_accepts_explicit_reasoning_and_sampling_by_thinking_level(tmp_path: Path) -> None:
+    import shutil
+    import yaml
+    from colab_llm.hardware import GpuInfo
+    from colab_llm.profiles import resolve_profile
+
+    shutil.copy2(Path("profiles/schema.json"), tmp_path / "schema.json")
+    base_data = yaml.safe_load(Path("profiles/davidau/glm-4.7-flash-heretic-neo-code.yaml").read_text(encoding="utf-8"))
+    base_data["model_id"] = "test/custom-model"
+    base_data["reasoning"] = {
+        "supported": False,
+        "thinking_format": "openai",
+        "level_map": {"off": "none"},
+        "budget_field": None,
+    }
+    base_data["sampling_by_thinking_level"] = {
+        "off": {"temperature": 0.7, "top_p": 0.8},
+    }
+    target = tmp_path / "test" / "custom-model.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(base_data, sort_keys=False), encoding="utf-8")
+
+    l4 = GpuInfo(name="NVIDIA L4", vram_mb=23034, tier="l4_24gb", compute_cap="8.9", cuda_arch="89")
+    resolved = resolve_profile("test/custom-model", l4, "single", tmp_path)
+    assert resolved.reasoning_supported is False
+    assert resolved.reasoning_level_map == {"off": "none"}
+    assert resolved.reasoning_budget_field is None
+    assert resolved.sampling_by_thinking_level == {"off": {"temperature": 0.7, "top_p": 0.8}}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
@@ -16,6 +16,7 @@ from colab_llm.hardware import GpuInfo
 Mode = Literal["single", "parallel"]
 
 _MODEL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
+DEFAULT_REASONING_LEVEL_MAP: dict[str, str | None] = {"off": "none", "minimal": None}
 
 
 @dataclass(frozen=True)
@@ -41,10 +42,19 @@ class ResolvedProfile:
     filename_contains: str | None = None
     mmproj_filename: str | None = None
     mtp_filename: str | None = None
+    reasoning_supported: bool = True
+    reasoning_thinking_format: str = "openai"
+    reasoning_level_map: dict[str, str | None] = field(default_factory=lambda: dict(DEFAULT_REASONING_LEVEL_MAP))
+    reasoning_budget_field: str | None = "thinking_budget_tokens"
+    sampling_by_thinking_level: dict[str, dict[str, float]] = field(default_factory=dict)
 
     @property
     def ctx_per_slot(self) -> int:
         return self.ctx_size // self.parallel
+
+    @property
+    def has_vision(self) -> bool:
+        return self.mmproj_filename is not None
 
 
 def load_and_validate_profile(profile_path: Path, schema_path: Path) -> dict[str, Any]:
@@ -115,6 +125,29 @@ def resolve_profile(
             f"Profile {model_slug!r} on {gpu.tier!r} in mode {mode!r} is not supported: {reason}"
         )
 
+    reasoning_cfg = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
+    raw_level_map = reasoning_cfg.get("level_map")
+    reasoning_level_map = (
+        dict(raw_level_map)
+        if isinstance(raw_level_map, dict)
+        else dict(DEFAULT_REASONING_LEVEL_MAP)
+    )
+    reasoning_budget_field = (
+        reasoning_cfg["budget_field"]
+        if "budget_field" in reasoning_cfg
+        else "thinking_budget_tokens"
+    )
+    raw_sbtl = data.get("sampling_by_thinking_level")
+    sampling_by_thinking_level: dict[str, dict[str, float]] = (
+        {
+            str(level): {str(k): float(v) for k, v in params.items()}
+            for level, params in raw_sbtl.items()
+            if isinstance(params, dict)
+        }
+        if isinstance(raw_sbtl, dict)
+        else {}
+    )
+
     return ResolvedProfile(
         model_id=data["model_id"],
         hf_repo=data["hf_repo"],
@@ -135,4 +168,9 @@ def resolve_profile(
         filename_contains=data.get("filename_contains"),
         mmproj_filename=data.get("mmproj_filename"),
         mtp_filename=mode_cfg.get("mtp_filename"),
+        reasoning_supported=bool(reasoning_cfg.get("supported", True)),
+        reasoning_thinking_format=str(reasoning_cfg.get("thinking_format", "openai")),
+        reasoning_level_map=reasoning_level_map,
+        reasoning_budget_field=reasoning_budget_field,
+        sampling_by_thinking_level=sampling_by_thinking_level,
     )

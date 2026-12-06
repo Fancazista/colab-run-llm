@@ -840,3 +840,134 @@ def test_proxy_rejects_oversized_prompt_with_413_and_logs_event() -> None:
         upstream.server_close()
         upstream_thread.join(timeout=2)
 
+
+
+@pytest.mark.parametrize("with_metrics", [True, False])
+def test_sse_client_disconnect_aborts_upstream_during_streaming(with_metrics: bool) -> None:
+    upstream_closed = threading.Event()
+    first_chunk_sent = threading.Event()
+
+    class StreamingUpstreamHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 0:
+                self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                for i in range(200):
+                    chunk = f'data: {{"choices":[{{"delta":{{"content":"tok{i}"}}}}]}}\n\n'.encode("utf-8")
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                    if i == 0:
+                        first_chunk_sent.set()
+                    time.sleep(0.05)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                upstream_closed.set()
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), StreamingUpstreamHandler)
+    upstream.daemon_threads = True
+    upstream_thread = threading.Thread(target=upstream.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    upstream_thread.start()
+
+    metrics: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key="test-secret-key",
+        keepalive_interval_s=15.0,
+        on_request_metrics=metrics.append if with_metrics else None,
+        inject_include_usage=with_metrics,
+    )
+    proxy.start()
+    try:
+        body = json.dumps({"model": "test-model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={"Content-Type": "application/json", "Authorization": "Bearer test-secret-key"},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert first_chunk_sent.wait(timeout=2.0)
+        _ = resp.read1(128)
+        resp.close()
+        conn.close()
+
+        assert upstream_closed.wait(timeout=1.5), "Upstream connection was not aborted after client disconnect"
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_sse_client_disconnect_aborts_upstream_during_prefill() -> None:
+    import select as _select
+
+    upstream_closed = threading.Event()
+    prefill_started = threading.Event()
+
+    class SlowPrefillUpstreamHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 0:
+                self.rfile.read(length)
+            prefill_started.set()
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                readable, _, _ = _select.select([self.connection], [], [], 0.05)
+                if readable:
+                    try:
+                        data = self.connection.recv(1, socket.MSG_PEEK)
+                    except OSError:
+                        data = b""
+                    if not data:
+                        upstream_closed.set()
+                        return
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), SlowPrefillUpstreamHandler)
+    upstream.daemon_threads = True
+    upstream_thread = threading.Thread(target=upstream.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    upstream_thread.start()
+
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key="test-secret-key",
+        keepalive_interval_s=15.0,
+    )
+    proxy.start()
+    try:
+        body = json.dumps({"model": "test-model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}).encode("utf-8")
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={"Content-Type": "application/json", "Authorization": "Bearer test-secret-key"},
+        )
+        assert prefill_started.wait(timeout=2.0)
+        time.sleep(0.05)
+        conn.close()
+
+        assert upstream_closed.wait(timeout=1.5), "Upstream prefill was not aborted after client disconnect"
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
