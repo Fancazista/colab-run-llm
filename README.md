@@ -6,6 +6,15 @@
 
 **Serve large GGUF LLMs on Google Colab behind a secure, keepalive-protected OpenAI-compatible endpoint — with fast local-SSD startup, hardware-calibrated YAML profiles, and zero-overhead telemetry.**
 
+[Architecture](#architecture--how-it-works) ·
+[Notebook Cells](#notebook-structure-notebookscolab_serveipynb) ·
+[Models & Profiles](#models--optimized-gpu-profiles) ·
+[Quick Start & Setup](#quick-start--client-configuration) ·
+[Telemetry](#telemetry-metrics--zero-overhead-mode) ·
+[Repo Structure](#repository-structure--tech-stack) ·
+[Tests](#local-development--testing) ·
+[License](#license--third-party-notices)
+
 `colab-run-llm` solves the practical failure modes of running heavy local LLMs (26B–35B) on Google Colab for agentic coding clients (`pi`, Hermes Agent, or any OpenAI-compatible SDK):
 
 - **No `ECONNRESET` during long prefills:** a stdlib HTTP/SSE keepalive proxy flushes `200 text/event-stream` immediately and emits `: keepalive` comments every 15s so Cloudflare Quick Tunnel does not drop idle connections while `llama-server` processes large prompts.
