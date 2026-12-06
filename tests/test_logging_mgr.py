@@ -42,6 +42,10 @@ def test_build_run_id_format_and_sanitization() -> None:
     ts = datetime(2026, 12, 6, 1, 25, 0, tzinfo=timezone.utc)
     assert build_run_id("qwen4-35b-a3b", "a100_40gb", now_utc=ts) == "20261206_012500_qwen4-35b-a3b_a100_40gb"
     assert (
+        build_run_id("orcarouter/qwen4-35b-a3b", "l4_24gb", now_utc=ts)
+        == "20261206_012500_orcarouter-qwen4-35b-a3b_l4_24gb"
+    )
+    assert (
         build_run_id("My Model / v2.1!", "T4 16GB", now_utc=ts)
         == "20261206_012500_my-model-v2.1_t4-16gb"
     )

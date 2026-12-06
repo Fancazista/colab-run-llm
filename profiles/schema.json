@@ -5,7 +5,11 @@
   "required": ["model_id", "hf_repo", "architecture", "sampling", "tiers"],
   "additionalProperties": false,
   "properties": {
-    "model_id": { "type": "string", "minLength": 1 },
+    "model_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$"
+    },
     "hf_repo": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
     "architecture": { "type": "string", "enum": ["moe", "dense"] },
     "filename_contains": { "type": ["string", "null"] },

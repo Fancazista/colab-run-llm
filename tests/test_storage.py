@@ -78,6 +78,48 @@ def test_resolve_gguf_files_disambiguates_turbofcfusion_from_tbrill():
     )
 
 
+def test_resolve_gguf_files_ignores_mtp_sidecars():
+    repo_files = [
+        "README.md",
+        "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf",
+        "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf",
+        "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+    ]
+    resolved = resolve_gguf_files(repo_files, quant="Q4_K_M")
+    assert resolved == ("Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",)
+
+    with pytest.raises(FileNotFoundError, match="No GGUF files found"):
+        resolve_gguf_files(repo_files, quant="Q8_0")
+
+
+def test_resolve_openuncensored_qwen4_real_repo_layout_zero_collisions():
+    repo_files = [
+        ".gitattributes",
+        "README.md",
+        "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "Qwen4-35B-A3B-Uncensored-Q6_K.gguf",
+        "Qwen4-35B-A3B-Uncensored-Q8_0.gguf",
+        "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf",
+        "mtp-Qwen4-35B-A3B-Uncensored-BF16.gguf",
+        "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+        "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf",
+    ]
+    assert resolve_gguf_files(repo_files, quant="Q4_K_M") == (
+        "Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf",
+    )
+    assert resolve_gguf_files(repo_files, quant="Q6_K", fallback_quant="Q4_K_M") == (
+        "Qwen4-35B-A3B-Uncensored-Q6_K.gguf",
+    )
+    assert resolve_gguf_files(repo_files, quant="Q8_0", fallback_quant="Q6_K") == (
+        "Qwen4-35B-A3B-Uncensored-Q8_0.gguf",
+    )
+    assert (
+        resolve_mmproj_file(repo_files, "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf")
+        == "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf"
+    )
+
+
 def test_resolve_gguf_files_raises_when_neither_quant_found():
     with pytest.raises(FileNotFoundError, match="No GGUF files found"):
         resolve_gguf_files(["README.md"], quant="Q4_K_M", fallback_quant="IQ4_XS")

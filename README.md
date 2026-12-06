@@ -73,7 +73,7 @@
   - `redact_text()` strips explicit session secrets plus defensive patterns (`Authorization: Bearer|Basic ...`, `LLAMA_API_KEY=...`, `github_pat_...`, `ghp_...`, `hf_...`) before writing logs, `run_summary.json`, `runs_index.jsonl`, or `.zip` exports.
 - **Hardware Auto-Tuning & `--kv-unified` (`src/colab_llm/hardware.py`, `src/colab_llm/profiles.py`, `src/colab_llm/server.py`):**
   - `detect_gpu()` queries `nvidia-smi` and maps the GPU to one of 6 tiers: `t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb` (plus its CUDA compute capability `sm_XX` for binary caching/CMake fallback).
-  - `resolve_profile()` validates `profiles/<model_slug>.yaml` against `profiles/schema.json` and rejects unsupported GPU/mode combinations with an explicit reason.
+  - `resolve_profile()` validates `profiles/<owner>/<model>.yaml` against `profiles/schema.json` (enforcing `<owner>/<model>` namespacing and `model_id == model_slug`) and rejects unsupported GPU/mode combinations with an explicit reason.
   - `build_llama_server_cmd()` automatically appends `--kv-unified` whenever `parallel > 1` (unless already specified in `extra_flags`).
 
 ---
@@ -96,37 +96,43 @@ The notebook is organized into 7 sequential cells (**Cell 0** through **Cell 6**
 
 ## Models & Optimized GPU Profiles
 
-All profiles live in `profiles/*.yaml` and are validated against `profiles/schema.json` across 6 GPU tiers (`t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`) and 2 modes (`single`, `parallel`).
+All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging Face repo owner** to prevent collisions across quantizers/maintainers of the same base model) and are validated against `profiles/schema.json` across 6 GPU tiers (`t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`) and 2 modes (`single`, `parallel`).
 
-### Included Models
+> **Choosing between the two Qwen4-35B-A3B variants:**
+> - **`openuncensored/qwen4-35b-a3b`** — **Open (non-gated, zero `HF_TOKEN`)**, includes **Vision (`mmproj` BF16)**, and offers **`Q6_K` / `Q8_0` 100% full GPU** on A100/H100 (built with `--no-mtp`).
+> - **`orcarouter/qwen4-35b-a3b`** — **Gated (`HF_TOKEN` required)**, **embedded MTP** (`--spec-type draft-mtp --spec-draft-n-max 2`), and compact `Mix-31G` — faster on **T4 / V100 / L4**.
 
-| Model Slug | Architecture & Highlights | Tier Support | Vision (`--mmproj`) | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |
+### Included Models (8)
+
+| Model Slug (`<owner>/<model>`) | Architecture & Highlights | Tier Support | Vision (`--mmproj`) | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |
 | :--- | :--- | :--- | :---: | :--- | :--- |
-| `qwen4-35b-a3b` | **MoE (35B total / 3B active)** — hybrid 10 QSA + 30 DeltaNet layers, Mix-31G/33G quants, MTP (`draft-mtp` in `single` mode). | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `orcarouter/Qwen4-35B-A3B-abliterated-GGUF` | `0.6 / 0.95 / 20 / 0.0` |
-| `inkling-2-mini-26b` | **MoE (26B, Looped MoE)** — compact VRAM footprint, fits entirely in VRAM on L4 24GB and above without CPU expert offload. | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-GGUF` | `0.6 / 0.95 / 20 / 0.05` |
-| `qwen3.8-27b-coder-mtp` | **Dense (27B)** — coding-focused with Multi-Token Prediction (`--spec-type draft-mtp --spec-draft-n-max 4`) across all supported tiers. | All 6 tiers (`single`); `l4_24gb`+ (`parallel`) | No | `DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF` | `0.4 / 0.90 / 20 / 0.05` |
-| `glm-4.7-flash-heretic-neo-code` | **MoE (30B total / 3B active)** — 47 layers, MLA attention, 202K native context; `IQ3_M` + light MoE offload on 16GB, full GPU on 24GB+. | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `DavidAU/GLM-4.7-Flash-Uncensored-Heretic-NEO-CODE-Imatrix-MAX-GGUF` | `0.7 / 0.95 / 40 / 0.01` |
-| `deepseek-v4-pro-qwen3.5-9b-heretic` | **Dense (9.2B)** — 24 Gated DeltaNet + 8 full-attention GQA layers, 262K native context; `Q8_0` 262K on L4, `f16` 262K on A100/H100. | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-Q8_0.gguf`) | `mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF` | `0.7 / 0.90 / 40 / 0.02` |
-| `glm-5.3-flash-abliterated` | **MoE (321B total / 18B active)** — `glm5-next` hybrid linear + DSA, `UD-IQ1_S` (86.7 GiB, 3 shards), requires `USE_DRIVE = False`. | **80GB-only HYBRID** (`a100_80gb`, `h100_80gb` `single`; fail-fast on smaller GPUs & `parallel`) | Yes (`mmproj-model-bf16.gguf`) | `huihui-ai/Huihui-GLM-5.3-Flash-abliterated-GGUF` | `0.7 / 0.95 / 40 / 0.01` |
-| `deepseek-v4-flash-vision-abliterated` | **MoE (284B total)** — `deepseek4` architecture, `Q3_K` (126.0 GiB), requires `USE_DRIVE = False`. | **80GB-only HYBRID** (`a100_80gb`, `h100_80gb` `single`; fail-fast on smaller GPUs & `parallel`) | Yes (`mmproj-model-bf16.gguf`) | `huihui-ai/Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-GGUF` | `0.7 / 0.95 / 40 / 0.01` |
+| `openuncensored/qwen4-35b-a3b` | **MoE (35B total / 3B active)** — open (non-gated), hybrid 10 QSA + 30 DeltaNet, `Q4_K_M`/`Q6_K`/`Q8_0` (`ggml-org` recipe, `--no-mtp`). | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf`) | `OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF` | `0.7 / 0.95 / 20 / 0.0` |
+| `orcarouter/qwen4-35b-a3b` | **MoE (35B total / 3B active)** — gated (`HF_TOKEN`), hybrid 10 QSA + 30 DeltaNet, `Mix-31G`/`Mix-33G`, embedded MTP (`draft-mtp` `n-max=2` in `single` mode). | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `orcarouter/Qwen4-35B-A3B-abliterated-GGUF` | `0.6 / 0.95 / 20 / 0.0` |
+| `davidau/inkling-2-mini-26b` | **MoE (26B, Looped MoE)** — compact VRAM footprint, fits entirely in VRAM on L4 24GB and above without CPU expert offload. | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-GGUF` | `0.6 / 0.95 / 20 / 0.05` |
+| `davidau/qwen3.8-27b-coder-mtp` | **Dense (27B)** — coding-focused with Multi-Token Prediction (`--spec-type draft-mtp --spec-draft-n-max 4`) across all supported tiers. | All 6 tiers (`single`); `l4_24gb`+ (`parallel`) | No | `DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF` | `0.4 / 0.90 / 20 / 0.05` |
+| `davidau/glm-4.7-flash-heretic-neo-code` | **MoE (30B total / 3B active)** — 47 layers, MLA attention, 202K native context; `IQ3_M` + light MoE offload on 16GB, full GPU on 24GB+. | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | `DavidAU/GLM-4.7-Flash-Uncensored-Heretic-NEO-CODE-Imatrix-MAX-GGUF` | `0.7 / 0.95 / 40 / 0.01` |
+| `mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic` | **Dense (9.2B)** — 24 Gated DeltaNet + 8 full-attention GQA layers, 262K native context; `Q8_0` 262K on L4, `f16` 262K on A100/H100. | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-Q8_0.gguf`) | `mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF` | `0.7 / 0.90 / 40 / 0.02` |
+| `huihui-ai/glm-5.3-flash-abliterated` | **MoE (321B total / 18B active)** — `glm5-next` hybrid linear + DSA, `UD-IQ1_S` (86.7 GiB, 3 shards), requires `USE_DRIVE = False`. | **80GB-only HYBRID** (`a100_80gb`, `h100_80gb` `single`; fail-fast on smaller GPUs & `parallel`) | Yes (`mmproj-model-bf16.gguf`) | `huihui-ai/Huihui-GLM-5.3-Flash-abliterated-GGUF` | `0.7 / 0.95 / 40 / 0.01` |
+| `huihui-ai/deepseek-v4-flash-vision-abliterated` | **MoE (284B total)** — `deepseek4` architecture, `Q3_K` (126.0 GiB), requires `USE_DRIVE = False`. | **80GB-only HYBRID** (`a100_80gb`, `h100_80gb` `single`; fail-fast on smaller GPUs & `parallel`) | Yes (`mmproj-model-bf16.gguf`) | `huihui-ai/Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-GGUF` | `0.7 / 0.95 / 40 / 0.01` |
 
 ### Key Tier Configurations (`single` / `parallel`)
 
-> `v100_16gb` mirrors `t4_16gb` with `flash_attn: auto`, and `h100_80gb` mirrors `a100_80gb`. On `t4_16gb`, `v100_16gb`, and `l4_24gb`, `qwen4-35b-a3b` requires Colab High-RAM for partial MoE expert offload (`-ot`).
+> `v100_16gb` mirrors `t4_16gb` with `flash_attn: auto`, and `h100_80gb` mirrors `a100_80gb`. On `t4_16gb`, `v100_16gb`, and `l4_24gb`, both `qwen4-35b-a3b` profiles require Colab High-RAM for partial MoE expert offload (`-ot`).
 
-| Model | `t4_16gb` (16 GB) | `l4_24gb` (24 GB) | `a100_40gb` (40 GB) | `a100_80gb` (80 GB) |
+| Model (`<owner>/<model>`) | `t4_16gb` (16 GB) | `l4_24gb` (24 GB) | `a100_40gb` (40 GB) | `a100_80gb` (80 GB) |
 | :--- | :--- | :--- | :--- | :--- |
-| **`qwen4-35b-a3b`** | **S:** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(20-39)` + MTP, ~12.2 GB<br>**P (2):** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(22-39)`, ~12.8 GB | **S:** `Mix-31G`, 192k, `q8_0` KV, `-ot blk.(38-39)` + MTP, ~20.5 GB<br>**P (2):** `Mix-31G`, 128k, `q8_0` KV, `-ot blk.(36-39)`, ~20.2 GB | **S:** `Mix-33G`, 256k, `q8_0` KV, full GPU (`ngl=99`) + MTP, ~34.5 GB<br>**P (3):** `Mix-33G`, 256k, `q8_0` KV, full GPU, ~35.0 GB | **S:** `Mix-33G`, 512k, `f16` KV, full GPU + MTP, ~42.0 GB<br>**P (4):** `Mix-33G`, 512k, `q8_0` KV, full GPU, ~40.5 GB |
-| **`inkling-2-mini-26b`** | **S:** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(18-23)`, ~12.8 GB<br>**P (2):** `IQ4_XS`, 64k, `q8_0` KV, `-ot blk.(20-23)`, ~12.6 GB | **S:** `Q5_K_M`, 128k, `q8_0` KV, full GPU (`ngl=99`), ~20.5 GB<br>**P (2):** `Q4_K_M`, 128k, `q8_0` KV, full GPU, ~18.5 GB | **S:** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.5 GB<br>**P (3):** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.8 GB | **S:** `Q8_0`, 512k, `f16` KV, full GPU, ~38.0 GB<br>**P (4):** `Q8_0`, 512k, `q8_0` KV, full GPU, ~35.0 GB |
-| **`qwen3.8-27b-coder-mtp`** | **S:** `IQ3_M`, 32k, `q4_0` KV, `ngl=52` + MTP, ~12.8 GB<br>**P:** *Unsupported* (27B dense + multi-slot KV exceeds 16 GB) | **S:** `Q4_K_M`, 64k, `q8_0` KV, full GPU + MTP, ~20.6 GB<br>**P (2):** `IQ4_XS`, 128k, `q4_0` KV, full GPU + MTP, ~19.5 GB | **S:** `Q8_0`, 128k, `q8_0` KV, full GPU + MTP, ~34.0 GB<br>**P (2):** `Q6_K`, 256k, `q8_0` KV, full GPU + MTP, ~33.0 GB | **S:** `Q8_0`, 256k, `f16` KV, full GPU + MTP, ~48.0 GB<br>**P (4):** `Q8_0`, 256k, `q8_0` KV, full GPU + MTP, ~46.0 GB |
-| **`glm-4.7-flash-heretic-neo-code`** | **S:** `IQ3_M`, 32k, `q8_0` KV, `-ot blk.(39-46)`, ~12.8 GB<br>**P (2):** `IQ2_M`, 32k, `q8_0` KV, full GPU, ~12.1 GB | **S:** `Q4_K_M`, 64k, `q8_0` KV, full GPU, ~20.2 GB<br>**P (2):** `IQ4_NL`, 64k, `q8_0` KV, full GPU, ~19.6 GB | **S:** `Q8_0`, 64k, `q8_0` KV, full GPU, ~33.8 GB<br>**P (2):** `Q8_0`, 128k, `q8_0` KV, full GPU, ~35.6 GB | **S:** `Q8_0`, 202k, `f16` KV, full GPU, ~42.5 GB<br>**P (4):** `Q8_0`, 202k, `q8_0` KV, full GPU, ~38.0 GB |
-| **`deepseek-v4-pro-qwen3.5-9b-heretic`** | **S:** `Q8_0`, 128k, `q8_0` KV, full GPU + Vision, ~13.0 GB<br>**P (2):** `Q8_0`, 64k, `q8_0` KV, full GPU + Vision, ~12.4 GB | **S:** `Q8_0`, 262k, `q8_0` KV, full GPU + Vision, ~16.0 GB<br>**P (4):** `Q8_0`, 262k, `q8_0` KV, full GPU + Vision, ~16.8 GB | **S:** `f16`, 262k, `q8_0` KV, full GPU + Vision, ~24.0 GB<br>**P (4):** `f16`, 262k, `q8_0` KV, full GPU + Vision, ~24.6 GB | **S:** `f16`, 262k, `f16` KV, full GPU + Vision, ~28.0 GB<br>**P (4):** `f16`, 262k, `f16` KV, full GPU + Vision, ~28.6 GB |
-| **`glm-5.3-flash-abliterated`** | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | **S (HYBRID):** `UD-IQ1_S`, 32k, `q8_0` KV, `-ot blk.(35-44)` + Vision, ~73.5 GB VRAM<br>**P:** *Unsupported* |
-| **`deepseek-v4-flash-vision-abliterated`** | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | **S (HYBRID):** `Q3_K`, 16k, `q8_0` KV, `-ot blk.(24-42)` + Vision, ~74.0 GB VRAM<br>**P:** *Unsupported* |
+| **`openuncensored/qwen4-35b-a3b`** | **S:** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(18-39)` + Vision, ~12.6 GB<br>**P (2):** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(16-39)` + Vision, ~12.5 GB | **S:** `Q4_K_M`, 128k, `q8_0` KV, `-ot blk.(34-39)` + Vision, ~20.3 GB<br>**P (2):** `Q4_K_M`, 128k, `q8_0` KV, `-ot blk.(32-39)` + Vision, ~20.2 GB | **S:** `Q6_K`, 256k, `q8_0` KV, full GPU (`ngl=99`) + Vision, ~32.5 GB<br>**P (3):** `Q6_K`, 256k, `q8_0` KV, full GPU + Vision, ~33.5 GB | **S:** `Q8_0`, 512k, `f16` KV, full GPU + Vision, ~49.5 GB<br>**P (4):** `Q8_0`, 512k, `q8_0` KV, full GPU + Vision, ~45.5 GB |
+| **`orcarouter/qwen4-35b-a3b`** | **S:** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(20-39)` + MTP, ~12.2 GB<br>**P (2):** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(22-39)`, ~12.8 GB | **S:** `Mix-31G`, 192k, `q8_0` KV, `-ot blk.(38-39)` + MTP, ~20.5 GB<br>**P (2):** `Mix-31G`, 128k, `q8_0` KV, `-ot blk.(36-39)`, ~20.2 GB | **S:** `Mix-33G`, 256k, `q8_0` KV, full GPU (`ngl=99`) + MTP, ~34.5 GB<br>**P (3):** `Mix-33G`, 256k, `q8_0` KV, full GPU, ~35.0 GB | **S:** `Mix-33G`, 512k, `f16` KV, full GPU + MTP, ~42.0 GB<br>**P (4):** `Mix-33G`, 512k, `q8_0` KV, full GPU, ~40.5 GB |
+| **`davidau/inkling-2-mini-26b`** | **S:** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(18-23)`, ~12.8 GB<br>**P (2):** `IQ4_XS`, 64k, `q8_0` KV, `-ot blk.(20-23)`, ~12.6 GB | **S:** `Q5_K_M`, 128k, `q8_0` KV, full GPU (`ngl=99`), ~20.5 GB<br>**P (2):** `Q4_K_M`, 128k, `q8_0` KV, full GPU, ~18.5 GB | **S:** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.5 GB<br>**P (3):** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.8 GB | **S:** `Q8_0`, 512k, `f16` KV, full GPU, ~38.0 GB<br>**P (4):** `Q8_0`, 512k, `q8_0` KV, full GPU, ~35.0 GB |
+| **`davidau/qwen3.8-27b-coder-mtp`** | **S:** `IQ3_M`, 32k, `q4_0` KV, `ngl=52` + MTP, ~12.8 GB<br>**P:** *Unsupported* (27B dense + multi-slot KV exceeds 16 GB) | **S:** `Q4_K_M`, 64k, `q8_0` KV, full GPU + MTP, ~20.6 GB<br>**P (2):** `IQ4_XS`, 128k, `q4_0` KV, full GPU + MTP, ~19.5 GB | **S:** `Q8_0`, 128k, `q8_0` KV, full GPU + MTP, ~34.0 GB<br>**P (2):** `Q6_K`, 256k, `q8_0` KV, full GPU + MTP, ~33.0 GB | **S:** `Q8_0`, 256k, `f16` KV, full GPU + MTP, ~48.0 GB<br>**P (4):** `Q8_0`, 256k, `q8_0` KV, full GPU + MTP, ~46.0 GB |
+| **`davidau/glm-4.7-flash-heretic-neo-code`** | **S:** `IQ3_M`, 32k, `q8_0` KV, `-ot blk.(39-46)`, ~12.8 GB<br>**P (2):** `IQ2_M`, 32k, `q8_0` KV, full GPU, ~12.1 GB | **S:** `Q4_K_M`, 64k, `q8_0` KV, full GPU, ~20.2 GB<br>**P (2):** `IQ4_NL`, 64k, `q8_0` KV, full GPU, ~19.6 GB | **S:** `Q8_0`, 64k, `q8_0` KV, full GPU, ~33.8 GB<br>**P (2):** `Q8_0`, 128k, `q8_0` KV, full GPU, ~35.6 GB | **S:** `Q8_0`, 202k, `f16` KV, full GPU, ~42.5 GB<br>**P (4):** `Q8_0`, 202k, `q8_0` KV, full GPU, ~38.0 GB |
+| **`mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic`** | **S:** `Q8_0`, 128k, `q8_0` KV, full GPU + Vision, ~13.0 GB<br>**P (2):** `Q8_0`, 64k, `q8_0` KV, full GPU + Vision, ~12.4 GB | **S:** `Q8_0`, 262k, `q8_0` KV, full GPU + Vision, ~16.0 GB<br>**P (4):** `Q8_0`, 262k, `q8_0` KV, full GPU + Vision, ~16.8 GB | **S:** `f16`, 262k, `q8_0` KV, full GPU + Vision, ~24.0 GB<br>**P (4):** `f16`, 262k, `q8_0` KV, full GPU + Vision, ~24.6 GB | **S:** `f16`, 262k, `f16` KV, full GPU + Vision, ~28.0 GB<br>**P (4):** `f16`, 262k, `f16` KV, full GPU + Vision, ~28.6 GB |
+| **`huihui-ai/glm-5.3-flash-abliterated`** | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | **S (HYBRID):** `UD-IQ1_S`, 32k, `q8_0` KV, `-ot blk.(35-44)` + Vision, ~73.5 GB VRAM<br>**P:** *Unsupported* |
+| **`huihui-ai/deepseek-v4-flash-vision-abliterated`** | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | *Unsupported* (fail-fast) | **S (HYBRID):** `Q3_K`, 16k, `q8_0` KV, `-ot blk.(24-42)` + Vision, ~74.0 GB VRAM<br>**P:** *Unsupported* |
 
 ### Adding a New Model
 
-Create a new YAML file in `profiles/<your-model-slug>.yaml` conforming to `profiles/schema.json` (required top-level keys: `model_id`, `hf_repo`, `architecture`, `sampling`, and all 6 GPU tiers under `tiers` with `single` and `parallel` blocks; optional root keys include `filename_contains` and `mmproj_filename` for Vision `--mmproj` auto-download/staging). Add the slug to `MODEL_SLUG` in Cell 1 of `notebooks/colab_serve.ipynb`, and run `pytest` to validate all 7+ profiles against the schema automatically.
+Create a new YAML file in `profiles/<owner>/<model>.yaml` (where `<owner>` is the lowercase Hugging Face repo owner, e.g. `openuncensored/qwen4-35b-a3b`) conforming to `profiles/schema.json` (`model_id` must match `<owner>/<model>`; required top-level keys: `model_id`, `hf_repo`, `architecture`, `sampling`, and all 6 GPU tiers under `tiers` with `single` and `parallel` blocks; optional root keys include `filename_contains` and `mmproj_filename` for Vision `--mmproj` auto-download/staging). Add the `<owner>/<model>` slug to `MODEL_SLUG` in Cell 1 of `notebooks/colab_serve.ipynb`, and run `pytest` to validate all profiles against the schema automatically.
 
 ---
 
@@ -135,7 +141,7 @@ Create a new YAML file in `profiles/<your-model-slug>.yaml` conforming to `profi
 ### 1. Run on Google Colab
 
 1. Click the **Open In Colab** badge at the top of this README.
-2. Select a GPU runtime (**Runtime → Change runtime type** — L4 or A100 recommended; enable High-RAM on T4/L4 for `qwen4-35b-a3b`).
+2. Select a GPU runtime (**Runtime → Change runtime type** — L4 or A100 recommended; enable High-RAM on T4/L4 for `openuncensored/qwen4-35b-a3b` and `orcarouter/qwen4-35b-a3b`).
 3. *(Optional)* Add `LLM_API_KEY` (and `HF_TOKEN` for gated repos) in Colab's **Secrets** sidebar. If `LLM_API_KEY` is omitted, an ephemeral key is generated automatically (set `MASK_API_KEY = False` in Cell 1 to print it).
 4. Pick your storage/telemetry preset in **Cell 1**:
 
@@ -155,8 +161,8 @@ Cell 4 prints a ready-to-run command using `scripts/update_clients.py` (which at
 uv run scripts/update_clients.py \
   --url "https://<your-tunnel>.trycloudflare.com" \
   --api-key "<YOUR_SESSION_API_KEY>" \
-  --model "qwen4-35b-a3b" \
-  --ctx 196608 \
+  --model "openuncensored/qwen4-35b-a3b" \
+  --ctx 131072 \
   --client all
 ```
 
@@ -191,9 +197,11 @@ colab-run-llm/
 │   └── colab_serve.ipynb           # 7-cell Google Colab serving notebook (Cell 0 -> Cell 6)
 ├── profiles/
 │   ├── schema.json                 # JSON Schema (Draft 2020-12) for model profiles
-│   ├── qwen4-35b-a3b.yaml          # Qwen4 35B-A3B MoE profile (6 GPU tiers x 2 modes)
-│   ├── inkling-2-mini-26b.yaml     # Inkling-2-Mini 26B Looped MoE profile
-│   └── qwen3.8-27b-coder-mtp.yaml  # Qwen3.8 27B Dense Coder + MTP profile
+│   ├── openuncensored/             # OpenUncensored HF owner profiles (qwen4-35b-a3b)
+│   ├── orcarouter/                 # orcarouter HF owner profiles (qwen4-35b-a3b)
+│   ├── davidau/                    # DavidAU HF owner profiles (inkling-2-mini-26b, qwen3.8-27b-coder-mtp, glm-4.7-flash)
+│   ├── mradermacher/               # mradermacher HF owner profiles (deepseek-v4-pro-qwen3.5-9b-heretic)
+│   └── huihui-ai/                  # huihui-ai HF owner profiles (glm-5.3-flash, deepseek-v4-flash-vision)
 ├── scripts/
 │   └── update_clients.py           # Cross-platform CLI to update local pi & Hermes configs
 ├── src/colab_llm/

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import re
 from typing import Any, Literal
 
 import jsonschema
@@ -13,6 +14,8 @@ import yaml
 from colab_llm.hardware import GpuInfo
 
 Mode = Literal["single", "parallel"]
+
+_MODEL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,33 @@ def load_and_validate_profile(profile_path: Path, schema_path: Path) -> dict[str
     return data
 
 
+def list_available_profiles(profiles_dir: Path) -> list[str]:
+    """Recursively discover all YAML profiles and return sorted <owner>/<model> slugs."""
+    if not profiles_dir.is_dir():
+        return []
+    slugs = [
+        path.relative_to(profiles_dir).with_suffix("").as_posix()
+        for path in profiles_dir.rglob("*.yaml")
+        if path.is_file()
+    ]
+    return sorted(slugs)
+
+
+def _validate_model_slug(model_slug: str) -> None:
+    """Validate that model_slug is a safe <owner>/<model> identifier without path traversal."""
+    if (
+        not model_slug
+        or "\\" in model_slug
+        or ".." in model_slug.split("/")
+        or model_slug.startswith("/")
+        or not _MODEL_SLUG_RE.fullmatch(model_slug)
+    ):
+        raise ValueError(
+            f"Invalid model slug {model_slug!r}: expected '<owner>/<model>' "
+            f"matching {_MODEL_SLUG_RE.pattern!r}"
+        )
+
+
 def resolve_profile(
     model_slug: str,
     gpu: GpuInfo,
@@ -58,12 +88,19 @@ def resolve_profile(
     profiles_dir: Path,
 ) -> ResolvedProfile:
     """Resolve a validated profile for the given model, GPU tier, and concurrency mode."""
+    _validate_model_slug(model_slug)
     profile_path = profiles_dir / f"{model_slug}.yaml"
     schema_path = profiles_dir / "schema.json"
     if not profile_path.exists():
-        raise FileNotFoundError(f"Model profile not found: {profile_path}")
+        available = list_available_profiles(profiles_dir)
+        hint = f" Available profiles: {', '.join(available)}" if available else ""
+        raise FileNotFoundError(f"Model profile not found: {profile_path}.{hint}")
 
     data = load_and_validate_profile(profile_path, schema_path)
+    if data["model_id"] != model_slug:
+        raise ValueError(
+            f"Profile model_id {data['model_id']!r} does not match requested slug {model_slug!r}"
+        )
     tiers = data["tiers"]
     if gpu.tier not in tiers:
         raise ValueError(

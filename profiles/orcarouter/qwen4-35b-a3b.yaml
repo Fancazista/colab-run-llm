@@ -1,18 +1,21 @@
-model_id: inkling-2-mini-26b
-hf_repo: DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-GGUF
+# Note: t4_16gb and v100_16gb offload upper MoE experts partially to system RAM
+# (20-22 layers in VRAM) for Mix-31G (~31 GB), while l4_24gb keeps 36-38 layers
+# in VRAM; all 16-24 GB tiers require Colab High-RAM.
+model_id: orcarouter/qwen4-35b-a3b
+hf_repo: orcarouter/Qwen4-35B-A3B-abliterated-GGUF
 architecture: moe
 jinja: true
 sampling:
   temp: 0.6
   top_p: 0.95
   top_k: 20
-  min_p: 0.05
+  min_p: 0.0
 tiers:
   t4_16gb:
     single:
       supported: true
-      quant: Q4_K_M
-      fallback_quant: IQ4_XS
+      quant: Mix-31G
+      fallback_quant: Mix-33G
       ngl: 99
       ctx_size: 65536
       parallel: 1
@@ -21,12 +24,12 @@ tiers:
       flash_attn: "on"
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.(1[8-9]|2[0-3])\.ffn_.*_exps.=CPU']
-      estimated_vram_gb: 12.8
+      extra_flags: ["-ot", 'blk\.(2[0-9]|3[0-9])\.ffn_.*_exps.=CPU', "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      estimated_vram_gb: 12.2
     parallel:
       supported: true
-      quant: IQ4_XS
-      fallback_quant: Q3_K_M
+      quant: Mix-31G
+      fallback_quant: Mix-33G
       ngl: 99
       ctx_size: 65536
       parallel: 2
@@ -35,13 +38,13 @@ tiers:
       flash_attn: "on"
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.2[0-3]\.ffn_.*_exps.=CPU']
-      estimated_vram_gb: 12.6
+      extra_flags: ["-ot", 'blk\.(2[2-9]|3[0-9])\.ffn_.*_exps.=CPU']
+      estimated_vram_gb: 12.8
   v100_16gb:
     single:
       supported: true
-      quant: Q4_K_M
-      fallback_quant: IQ4_XS
+      quant: Mix-31G
+      fallback_quant: Mix-33G
       ngl: 99
       ctx_size: 65536
       parallel: 1
@@ -50,12 +53,12 @@ tiers:
       flash_attn: auto
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.(1[8-9]|2[0-3])\.ffn_.*_exps.=CPU']
-      estimated_vram_gb: 12.8
+      extra_flags: ["-ot", 'blk\.(2[0-9]|3[0-9])\.ffn_.*_exps.=CPU', "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      estimated_vram_gb: 12.2
     parallel:
       supported: true
-      quant: IQ4_XS
-      fallback_quant: Q3_K_M
+      quant: Mix-31G
+      fallback_quant: Mix-33G
       ngl: 99
       ctx_size: 65536
       parallel: 2
@@ -64,27 +67,27 @@ tiers:
       flash_attn: auto
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.2[0-3]\.ffn_.*_exps.=CPU']
-      estimated_vram_gb: 12.6
+      extra_flags: ["-ot", 'blk\.(2[2-9]|3[0-9])\.ffn_.*_exps.=CPU']
+      estimated_vram_gb: 12.8
   l4_24gb:
     single:
       supported: true
-      quant: Q5_K_M
-      fallback_quant: Q4_K_M
+      quant: Mix-31G
+      fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 196608
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: "on"
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: []
+      extra_flags: ["-ot", 'blk\.3[8-9]\.ffn_.*_exps.=CPU', "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
       estimated_vram_gb: 20.5
     parallel:
       supported: true
-      quant: Q4_K_M
-      fallback_quant: IQ4_XS
+      quant: Mix-31G
+      fallback_quant: Mix-33G
       ngl: 99
       ctx_size: 131072
       parallel: 2
@@ -93,13 +96,13 @@ tiers:
       flash_attn: "on"
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: []
-      estimated_vram_gb: 18.5
+      extra_flags: ["-ot", 'blk\.3[6-9]\.ffn_.*_exps.=CPU']
+      estimated_vram_gb: 20.2
   a100_40gb:
     single:
       supported: true
-      quant: Q8_0
-      fallback_quant: Q6_K
+      quant: Mix-33G
+      fallback_quant: Mix-31G
       ngl: 99
       ctx_size: 262144
       parallel: 1
@@ -108,12 +111,12 @@ tiers:
       flash_attn: "on"
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-b", "4096", "-ub", "1024"]
-      estimated_vram_gb: 29.5
+      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      estimated_vram_gb: 34.5
     parallel:
       supported: true
-      quant: Q8_0
-      fallback_quant: Q6_K
+      quant: Mix-33G
+      fallback_quant: Mix-31G
       ngl: 99
       ctx_size: 262144
       parallel: 3
@@ -123,12 +126,12 @@ tiers:
       cache_type_k: q8_0
       cache_type_v: q8_0
       extra_flags: ["-b", "4096", "-ub", "1024"]
-      estimated_vram_gb: 29.8
+      estimated_vram_gb: 35.0
   a100_80gb:
     single:
       supported: true
-      quant: Q8_0
-      fallback_quant: Q6_K
+      quant: Mix-33G
+      fallback_quant: Mix-31G
       ngl: 99
       ctx_size: 524288
       parallel: 1
@@ -137,12 +140,12 @@ tiers:
       flash_attn: "on"
       cache_type_k: f16
       cache_type_v: f16
-      extra_flags: ["-b", "4096", "-ub", "1024"]
-      estimated_vram_gb: 38.0
+      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      estimated_vram_gb: 42.0
     parallel:
       supported: true
-      quant: Q8_0
-      fallback_quant: Q6_K
+      quant: Mix-33G
+      fallback_quant: Mix-31G
       ngl: 99
       ctx_size: 524288
       parallel: 4
@@ -152,12 +155,12 @@ tiers:
       cache_type_k: q8_0
       cache_type_v: q8_0
       extra_flags: ["-b", "4096", "-ub", "1024"]
-      estimated_vram_gb: 35.0
+      estimated_vram_gb: 40.5
   h100_80gb:
     single:
       supported: true
-      quant: Q8_0
-      fallback_quant: Q6_K
+      quant: Mix-33G
+      fallback_quant: Mix-31G
       ngl: 99
       ctx_size: 524288
       parallel: 1
@@ -166,12 +169,12 @@ tiers:
       flash_attn: "on"
       cache_type_k: f16
       cache_type_v: f16
-      extra_flags: ["-b", "4096", "-ub", "1024"]
-      estimated_vram_gb: 38.0
+      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      estimated_vram_gb: 42.0
     parallel:
       supported: true
-      quant: Q8_0
-      fallback_quant: Q6_K
+      quant: Mix-33G
+      fallback_quant: Mix-31G
       ngl: 99
       ctx_size: 524288
       parallel: 4
@@ -181,4 +184,4 @@ tiers:
       cache_type_k: q8_0
       cache_type_v: q8_0
       extra_flags: ["-b", "4096", "-ub", "1024"]
-      estimated_vram_gb: 35.0
+      estimated_vram_gb: 40.5

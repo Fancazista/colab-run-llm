@@ -3,31 +3,94 @@ from pathlib import Path
 import pytest
 
 from colab_llm.hardware import GpuInfo
-from colab_llm.profiles import ResolvedProfile, load_and_validate_profile, resolve_profile
+from colab_llm.profiles import (
+    ResolvedProfile,
+    list_available_profiles,
+    load_and_validate_profile,
+    resolve_profile,
+)
 
 PROFILES_DIR = Path("profiles")
 
 
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
-    yaml_files = sorted(PROFILES_DIR.glob("*.yaml"))
-    assert len(yaml_files) == 7
+    yaml_files = sorted(PROFILES_DIR.rglob("*.yaml"))
+    assert len(yaml_files) == 8
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
+        rel_slug = profile_path.relative_to(PROFILES_DIR).with_suffix("").as_posix()
+        assert data["model_id"] == rel_slug
         assert "hf_repo" in data
         assert "tiers" in data
+
+
+def test_list_available_profiles_returns_sorted_namespaced_slugs():
+    slugs = list_available_profiles(PROFILES_DIR)
+    assert slugs == [
+        "davidau/glm-4.7-flash-heretic-neo-code",
+        "davidau/inkling-2-mini-26b",
+        "davidau/qwen3.8-27b-coder-mtp",
+        "huihui-ai/deepseek-v4-flash-vision-abliterated",
+        "huihui-ai/glm-5.3-flash-abliterated",
+        "mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic",
+        "openuncensored/qwen4-35b-a3b",
+        "orcarouter/qwen4-35b-a3b",
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad_slug",
+    [
+        "../secret",
+        "orcarouter/../secret",
+        "/etc/passwd",
+        r"orcarouter\qwen4-35b-a3b",
+        "qwen4-35b-a3b",
+        "a/b/c",
+        "Orcarouter/qwen4-35b-a3b",
+    ],
+)
+def test_resolve_profile_rejects_invalid_or_traversal_slugs(bad_slug: str):
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    with pytest.raises(ValueError, match="Invalid model slug"):
+        resolve_profile(bad_slug, t4, "single", PROFILES_DIR)
+
+
+def test_resolve_profile_missing_lists_available_profiles():
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    with pytest.raises(FileNotFoundError, match="orcarouter/qwen4-35b-a3b"):
+        resolve_profile("unknown/nonexistent-model", t4, "single", PROFILES_DIR)
+
+
+def test_resolve_profile_rejects_model_id_mismatch(tmp_path: Path):
+    import shutil
+    import yaml
+
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    base_data = yaml.safe_load(
+        (PROFILES_DIR / "davidau" / "inkling-2-mini-26b.yaml").read_text(encoding="utf-8")
+    )
+    base_data["model_id"] = "other/wrong-id"
+    target = tmp_path / "davidau" / "inkling-2-mini-26b.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(base_data), encoding="utf-8")
+
+    a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
+    with pytest.raises(ValueError, match="does not match"):
+        resolve_profile("davidau/inkling-2-mini-26b", a100_80, "single", tmp_path)
 
 
 def test_qwen38_t4_parallel_raises_clear_unsupported_error():
     t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
     with pytest.raises(ValueError, match="not supported"):
-        resolve_profile("qwen3.8-27b-coder-mtp", t4, "parallel", PROFILES_DIR)
+        resolve_profile("davidau/qwen3.8-27b-coder-mtp", t4, "parallel", PROFILES_DIR)
 
 
 def test_qwen4_l4_uses_partial_moe_offload_and_expected_vram():
     l4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
 
-    single = resolve_profile("qwen4-35b-a3b", l4, "single", PROFILES_DIR)
+    single = resolve_profile("orcarouter/qwen4-35b-a3b", l4, "single", PROFILES_DIR)
     assert isinstance(single, ResolvedProfile)
     assert single.ctx_size == 196608
     assert single.cache_type_k == "q8_0"
@@ -38,11 +101,11 @@ def test_qwen4_l4_uses_partial_moe_offload_and_expected_vram():
         "--spec-type",
         "draft-mtp",
         "--spec-draft-n-max",
-        "3",
+        "2",
     )
     assert single.estimated_vram_gb == 20.5
 
-    parallel = resolve_profile("qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
+    parallel = resolve_profile("orcarouter/qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
     assert isinstance(parallel, ResolvedProfile)
     assert parallel.parallel == 2
     assert parallel.continuous_batching is True
@@ -54,7 +117,7 @@ def test_qwen4_l4_uses_partial_moe_offload_and_expected_vram():
 
 def test_v100_uses_flash_attn_auto():
     v100 = GpuInfo("Tesla V100-SXM2-16GB", 16384, "7.0", "sm_70", "v100_16gb")
-    prof = resolve_profile("inkling-2-mini-26b", v100, "single", PROFILES_DIR)
+    prof = resolve_profile("davidau/inkling-2-mini-26b", v100, "single", PROFILES_DIR)
     assert prof.flash_attn == "auto"
     assert prof.cache_reuse is None
 
@@ -64,7 +127,7 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
     a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
 
-    p_t4 = resolve_profile("qwen4-35b-a3b", t4, "single", PROFILES_DIR)
+    p_t4 = resolve_profile("orcarouter/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
     assert p_t4.quant == "Mix-31G"
     assert p_t4.fallback_quant == "Mix-33G"
     assert p_t4.extra_flags == (
@@ -73,30 +136,30 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
         "--spec-type",
         "draft-mtp",
         "--spec-draft-n-max",
-        "3",
+        "2",
     )
     assert p_t4.estimated_vram_gb == 12.2
 
-    p_t4_par = resolve_profile("qwen4-35b-a3b", t4, "parallel", PROFILES_DIR)
+    p_t4_par = resolve_profile("orcarouter/qwen4-35b-a3b", t4, "parallel", PROFILES_DIR)
     assert p_t4_par.cache_type_k == "q8_0"
     assert p_t4_par.cache_type_v == "q8_0"
     assert p_t4_par.extra_flags == ("-ot", r"blk\.(2[2-9]|3[0-9])\.ffn_.*_exps.=CPU")
     assert p_t4_par.estimated_vram_gb == 12.8
 
-    p_a40 = resolve_profile("qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
+    p_a40 = resolve_profile("orcarouter/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
     assert p_a40.quant == "Mix-33G"
     assert p_a40.fallback_quant == "Mix-31G"
     assert p_a40.ctx_size == 262144
     assert p_a40.ngl == 99
-    assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3")
+    assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2")
     assert p_a40.estimated_vram_gb == 34.5
 
-    p_a80 = resolve_profile("qwen4-35b-a3b", a100_80, "single", PROFILES_DIR)
+    p_a80 = resolve_profile("orcarouter/qwen4-35b-a3b", a100_80, "single", PROFILES_DIR)
     assert p_a80.quant == "Mix-33G"
     assert p_a80.fallback_quant == "Mix-31G"
     assert p_a80.ctx_size == 524288
     assert p_a80.ngl == 99
-    assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3")
+    assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2")
 
 
 def test_inkling_profiles_across_t4_l4_and_a100():
@@ -105,36 +168,36 @@ def test_inkling_profiles_across_t4_l4_and_a100():
     a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
 
-    p_t4 = resolve_profile("inkling-2-mini-26b", t4, "single", PROFILES_DIR)
+    p_t4 = resolve_profile("davidau/inkling-2-mini-26b", t4, "single", PROFILES_DIR)
     assert p_t4.quant == "Q4_K_M"
     assert p_t4.extra_flags == ("-ot", r"blk\.(1[8-9]|2[0-3])\.ffn_.*_exps.=CPU")
     assert p_t4.estimated_vram_gb == 12.8
 
-    p_t4_par = resolve_profile("inkling-2-mini-26b", t4, "parallel", PROFILES_DIR)
+    p_t4_par = resolve_profile("davidau/inkling-2-mini-26b", t4, "parallel", PROFILES_DIR)
     assert p_t4_par.quant == "IQ4_XS"
     assert p_t4_par.cache_type_k == "q8_0"
     assert p_t4_par.extra_flags == ("-ot", r"blk\.2[0-3]\.ffn_.*_exps.=CPU")
     assert p_t4_par.estimated_vram_gb == 12.6
 
-    p_l4 = resolve_profile("inkling-2-mini-26b", l4, "single", PROFILES_DIR)
+    p_l4 = resolve_profile("davidau/inkling-2-mini-26b", l4, "single", PROFILES_DIR)
     assert p_l4.quant == "Q5_K_M"
     assert p_l4.fallback_quant == "Q4_K_M"
     assert p_l4.ctx_size == 131072
     assert p_l4.estimated_vram_gb == 20.5
 
-    p_l4_par = resolve_profile("inkling-2-mini-26b", l4, "parallel", PROFILES_DIR)
+    p_l4_par = resolve_profile("davidau/inkling-2-mini-26b", l4, "parallel", PROFILES_DIR)
     assert p_l4_par.quant == "Q4_K_M"
     assert p_l4_par.cache_type_k == "q8_0"
     assert p_l4_par.ctx_size == 131072
     assert p_l4_par.estimated_vram_gb == 18.5
 
-    p_a40 = resolve_profile("inkling-2-mini-26b", a100_40, "single", PROFILES_DIR)
+    p_a40 = resolve_profile("davidau/inkling-2-mini-26b", a100_40, "single", PROFILES_DIR)
     assert p_a40.quant == "Q8_0"
     assert p_a40.ctx_size == 262144
     assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024")
     assert p_a40.estimated_vram_gb == 29.5
 
-    p_a80 = resolve_profile("inkling-2-mini-26b", a100_80, "single", PROFILES_DIR)
+    p_a80 = resolve_profile("davidau/inkling-2-mini-26b", a100_80, "single", PROFILES_DIR)
     assert p_a80.quant == "Q8_0"
     assert p_a80.ctx_size == 524288
     assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024")
@@ -147,7 +210,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
     mtp_flags = ("--spec-type", "draft-mtp", "--spec-draft-n-max", "4")
 
-    prof_t4 = resolve_profile("qwen3.8-27b-coder-mtp", t4, "single", PROFILES_DIR)
+    prof_t4 = resolve_profile("davidau/qwen3.8-27b-coder-mtp", t4, "single", PROFILES_DIR)
     assert prof_t4.filename_contains == "27B-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP"
     assert prof_t4.quant == "IQ3_M"
     assert prof_t4.ngl == 52
@@ -157,7 +220,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_t4.extra_flags == mtp_flags
     assert prof_t4.estimated_vram_gb == 12.8
 
-    prof_l4_single = resolve_profile("qwen3.8-27b-coder-mtp", l4, "single", PROFILES_DIR)
+    prof_l4_single = resolve_profile("davidau/qwen3.8-27b-coder-mtp", l4, "single", PROFILES_DIR)
     assert prof_l4_single.quant == "Q4_K_M"
     assert prof_l4_single.ctx_size == 65536
     assert prof_l4_single.cache_type_k == "q8_0"
@@ -165,7 +228,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_l4_single.extra_flags == mtp_flags
     assert prof_l4_single.estimated_vram_gb == 20.6
 
-    prof_l4_parallel = resolve_profile("qwen3.8-27b-coder-mtp", l4, "parallel", PROFILES_DIR)
+    prof_l4_parallel = resolve_profile("davidau/qwen3.8-27b-coder-mtp", l4, "parallel", PROFILES_DIR)
     assert prof_l4_parallel.quant == "IQ4_XS"
     assert prof_l4_parallel.ctx_size == 131072
     assert prof_l4_parallel.parallel == 2
@@ -174,20 +237,20 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_l4_parallel.extra_flags == mtp_flags
     assert prof_l4_parallel.estimated_vram_gb == 19.5
 
-    prof_a40_single = resolve_profile("qwen3.8-27b-coder-mtp", a100_40, "single", PROFILES_DIR)
+    prof_a40_single = resolve_profile("davidau/qwen3.8-27b-coder-mtp", a100_40, "single", PROFILES_DIR)
     assert prof_a40_single.quant == "Q8_0"
     assert prof_a40_single.ctx_size == 131072
     assert prof_a40_single.extra_flags == (*mtp_flags, "-b", "4096", "-ub", "1024")
     assert prof_a40_single.estimated_vram_gb == 34.0
 
-    prof_a40_parallel = resolve_profile("qwen3.8-27b-coder-mtp", a100_40, "parallel", PROFILES_DIR)
+    prof_a40_parallel = resolve_profile("davidau/qwen3.8-27b-coder-mtp", a100_40, "parallel", PROFILES_DIR)
     assert prof_a40_parallel.quant == "Q6_K"
     assert prof_a40_parallel.ctx_size == 262144
     assert prof_a40_parallel.parallel == 2
     assert prof_a40_parallel.extra_flags == (*mtp_flags, "-b", "4096", "-ub", "1024")
     assert prof_a40_parallel.estimated_vram_gb == 33.0
 
-    prof_a80_single = resolve_profile("qwen3.8-27b-coder-mtp", a100_80, "single", PROFILES_DIR)
+    prof_a80_single = resolve_profile("davidau/qwen3.8-27b-coder-mtp", a100_80, "single", PROFILES_DIR)
     assert prof_a80_single.quant == "Q8_0"
     assert prof_a80_single.ctx_size == 262144
     assert prof_a80_single.extra_flags == (*mtp_flags, "-b", "4096", "-ub", "1024")
@@ -199,17 +262,23 @@ def test_profile_mmproj_filename_schema_and_resolution(tmp_path: Path):
     import yaml
 
     shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
-    base_data = yaml.safe_load((PROFILES_DIR / "inkling-2-mini-26b.yaml").read_text(encoding="utf-8"))
+    base_data = yaml.safe_load(
+        (PROFILES_DIR / "davidau" / "inkling-2-mini-26b.yaml").read_text(encoding="utf-8")
+    )
+    owner_dir = tmp_path / "demo"
+    owner_dir.mkdir(parents=True, exist_ok=True)
+    base_data["model_id"] = "demo/vision-model"
     base_data["mmproj_filename"] = "mmproj-model-bf16.gguf"
-    (tmp_path / "vision-model.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
+    (owner_dir / "vision-model.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
 
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
-    prof = resolve_profile("vision-model", a100_80, "single", tmp_path)
+    prof = resolve_profile("demo/vision-model", a100_80, "single", tmp_path)
     assert prof.mmproj_filename == "mmproj-model-bf16.gguf"
 
+    base_data["model_id"] = "demo/vision-null"
     base_data["mmproj_filename"] = None
-    (tmp_path / "vision-null.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
-    prof_null = resolve_profile("vision-null", a100_80, "single", tmp_path)
+    (owner_dir / "vision-null.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
+    prof_null = resolve_profile("demo/vision-null", a100_80, "single", tmp_path)
     assert prof_null.mmproj_filename is None
 
 
@@ -220,28 +289,28 @@ def test_glm47_flash_profile_across_tiers():
     a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
 
-    p_t4 = resolve_profile("glm-4.7-flash-heretic-neo-code", t4, "single", PROFILES_DIR)
+    p_t4 = resolve_profile("davidau/glm-4.7-flash-heretic-neo-code", t4, "single", PROFILES_DIR)
     assert p_t4.quant == "IQ3_M"
     assert p_t4.fallback_quant == "IQ2_M"
     assert p_t4.mmproj_filename is None
     assert p_t4.estimated_vram_gb == 12.8
     assert "-ot" in p_t4.extra_flags
 
-    p_v100 = resolve_profile("glm-4.7-flash-heretic-neo-code", v100, "parallel", PROFILES_DIR)
+    p_v100 = resolve_profile("davidau/glm-4.7-flash-heretic-neo-code", v100, "parallel", PROFILES_DIR)
     assert p_v100.quant == "IQ2_M"
     assert p_v100.flash_attn == "auto"
     assert p_v100.parallel == 2
 
-    p_l4 = resolve_profile("glm-4.7-flash-heretic-neo-code", l4, "single", PROFILES_DIR)
+    p_l4 = resolve_profile("davidau/glm-4.7-flash-heretic-neo-code", l4, "single", PROFILES_DIR)
     assert p_l4.quant == "Q4_K_M"
     assert p_l4.ctx_size == 65536
     assert p_l4.estimated_vram_gb == 20.2
 
-    p_a40 = resolve_profile("glm-4.7-flash-heretic-neo-code", a100_40, "parallel", PROFILES_DIR)
+    p_a40 = resolve_profile("davidau/glm-4.7-flash-heretic-neo-code", a100_40, "parallel", PROFILES_DIR)
     assert p_a40.quant == "Q8_0"
     assert p_a40.ctx_size == 131072
 
-    p_a80 = resolve_profile("glm-4.7-flash-heretic-neo-code", a100_80, "single", PROFILES_DIR)
+    p_a80 = resolve_profile("davidau/glm-4.7-flash-heretic-neo-code", a100_80, "single", PROFILES_DIR)
     assert p_a80.ctx_size == 202752
     assert p_a80.cache_type_k == "f16"
 
@@ -252,21 +321,21 @@ def test_deepseek_v4_pro_qwen35_9b_profile_across_tiers():
     a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
     h100 = GpuInfo("NVIDIA H100 80GB HBM3", 81559, "9.0", "sm_90", "h100_80gb")
 
-    p_t4 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", t4, "single", PROFILES_DIR)
+    p_t4 = resolve_profile("mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic", t4, "single", PROFILES_DIR)
     assert p_t4.quant == "Q8_0"
     assert p_t4.ctx_size == 131072
     assert p_t4.mmproj_filename == "mmproj-Q8_0.gguf"
 
-    p_l4 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", l4, "single", PROFILES_DIR)
+    p_l4 = resolve_profile("mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic", l4, "single", PROFILES_DIR)
     assert p_l4.quant == "Q8_0"
     assert p_l4.ctx_size == 262144
     assert p_l4.estimated_vram_gb == 16.0
 
-    p_a40 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", a100_40, "single", PROFILES_DIR)
+    p_a40 = resolve_profile("mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic", a100_40, "single", PROFILES_DIR)
     assert p_a40.quant == "f16"
     assert p_a40.ctx_size == 262144
 
-    p_h100 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", h100, "parallel", PROFILES_DIR)
+    p_h100 = resolve_profile("mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic", h100, "parallel", PROFILES_DIR)
     assert p_h100.quant == "f16"
     assert p_h100.parallel == 4
     assert p_h100.cache_type_k == "f16"
@@ -275,8 +344,8 @@ def test_deepseek_v4_pro_qwen35_9b_profile_across_tiers():
 @pytest.mark.parametrize(
     "slug,expected_quant,expected_ctx",
     [
-        ("glm-5.3-flash-abliterated", "UD-IQ1_S", 32768),
-        ("deepseek-v4-flash-vision-abliterated", "Q3_K", 16384),
+        ("huihui-ai/glm-5.3-flash-abliterated", "UD-IQ1_S", 32768),
+        ("huihui-ai/deepseek-v4-flash-vision-abliterated", "Q3_K", 16384),
     ],
 )
 def test_80gb_only_hybrid_profiles_fail_fast_on_smaller_tiers_and_parallel(
@@ -300,3 +369,64 @@ def test_80gb_only_hybrid_profiles_fail_fast_on_smaller_tiers_and_parallel(
     assert prof.ctx_size == expected_ctx
     assert prof.mmproj_filename == "mmproj-model-bf16.gguf"
     assert "-ot" in prof.extra_flags
+
+
+def test_openuncensored_qwen4_profile_across_tiers():
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    v100 = GpuInfo("Tesla V100-SXM2-16GB", 16384, "7.0", "sm_70", "v100_16gb")
+    l4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
+    a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
+    a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
+    h100 = GpuInfo("NVIDIA H100 80GB HBM3", 81559, "9.0", "sm_90", "h100_80gb")
+
+    p_t4 = resolve_profile("openuncensored/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
+    assert p_t4.hf_repo == "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
+    assert p_t4.filename_contains is None
+    assert p_t4.mmproj_filename == "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf"
+    assert p_t4.quant == "Q4_K_M"
+    assert p_t4.fallback_quant is None
+    assert p_t4.ctx_size == 65536
+    assert p_t4.extra_flags == ("-ot", r"blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert "--spec-type" not in p_t4.extra_flags
+    assert p_t4.estimated_vram_gb == 12.6
+
+    p_v100_par = resolve_profile("openuncensored/qwen4-35b-a3b", v100, "parallel", PROFILES_DIR)
+    assert p_v100_par.flash_attn == "auto"
+    assert p_v100_par.parallel == 2
+    assert p_v100_par.extra_flags == ("-ot", r"blk\.(1[6-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert p_v100_par.estimated_vram_gb == 12.5
+
+    p_l4 = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "single", PROFILES_DIR)
+    assert p_l4.quant == "Q4_K_M"
+    assert p_l4.ctx_size == 131072
+    assert p_l4.extra_flags == ("-ot", r"blk\.3[4-9]\.ffn_.*_exps.=CPU")
+    assert p_l4.estimated_vram_gb == 20.3
+
+    p_l4_par = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
+    assert p_l4_par.parallel == 2
+    assert p_l4_par.extra_flags == ("-ot", r"blk\.3[2-9]\.ffn_.*_exps.=CPU")
+    assert p_l4_par.estimated_vram_gb == 20.2
+
+    p_a40 = resolve_profile("openuncensored/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
+    assert p_a40.quant == "Q6_K"
+    assert p_a40.fallback_quant == "Q4_K_M"
+    assert p_a40.ctx_size == 262144
+    assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024")
+    assert "--spec-type" not in p_a40.extra_flags
+    assert p_a40.estimated_vram_gb == 32.5
+
+    p_a80 = resolve_profile("openuncensored/qwen4-35b-a3b", a100_80, "single", PROFILES_DIR)
+    assert p_a80.quant == "Q8_0"
+    assert p_a80.fallback_quant == "Q6_K"
+    assert p_a80.ctx_size == 524288
+    assert p_a80.cache_type_k == "f16"
+    assert p_a80.cache_type_v == "f16"
+    assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024")
+    assert "--spec-type" not in p_a80.extra_flags
+    assert p_a80.estimated_vram_gb == 49.5
+
+    p_h100_par = resolve_profile("openuncensored/qwen4-35b-a3b", h100, "parallel", PROFILES_DIR)
+    assert p_h100_par.quant == "Q8_0"
+    assert p_h100_par.parallel == 4
+    assert p_h100_par.cache_type_k == "q8_0"
+    assert p_h100_par.estimated_vram_gb == 45.5

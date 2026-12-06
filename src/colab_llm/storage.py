@@ -50,7 +50,7 @@ def _match_quant_files(
         if not lower.endswith(".gguf"):
             continue
         name_lower = Path(path).name.lower()
-        if "mmproj" in name_lower:
+        if "mmproj" in name_lower or name_lower.startswith("mtp-"):
             continue
         if needle and needle not in name_lower:
             continue

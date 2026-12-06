@@ -1,7 +1,7 @@
 # GLM-5.3-Flash (321B-A18B MoE, 45 layers, glm5-next hybrid linear + DSA).
 # 80GB-only HYBRID profile: offloads upper MoE experts (layers 35-44) to Colab CPU RAM.
 # Requires USE_DRIVE=False (direct hf_xet to /content) and LLAMA_RELEASE_TAG="latest".
-model_id: glm-5.3-flash-abliterated
+model_id: huihui-ai/glm-5.3-flash-abliterated
 hf_repo: huihui-ai/Huihui-GLM-5.3-Flash-abliterated-GGUF
 architecture: moe
 filename_contains: null
