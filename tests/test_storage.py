@@ -1,7 +1,7 @@
 import os
-from pathlib import Path
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -215,7 +215,9 @@ def test_prepare_model_for_serving_skips_copy_when_already_on_local_ssd(tmp_path
     assert not ssd_dir.exists()
 
 
-def test_download_gguf_sets_hf_xet_high_performance_and_skips_sha256_by_default(tmp_path, monkeypatch):
+def test_download_gguf_sets_hf_xet_high_performance_and_skips_sha256_by_default(
+    tmp_path, monkeypatch
+):
     monkeypatch.delenv("HF_XET_HIGH_PERFORMANCE", raising=False)
     monkeypatch.delenv("HF_HUB_ENABLE_HF_TRANSFER", raising=False)
 
@@ -499,7 +501,10 @@ def test_resolve_and_stage_ple_sidecar(tmp_path: Path) -> None:
         "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
         "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
     ]
-    assert resolve_ple_file(repo_files, "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf") == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    assert (
+        resolve_ple_file(repo_files, "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf")
+        == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    )
 
     drive_dir = tmp_path / "drive"
     drive_dir.mkdir()

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -40,7 +40,10 @@ def _sample_metadata(run_id: str = "20261206_012500_qwen4-35b-a3b_a100_40gb") ->
 
 def test_build_run_id_format_and_sanitization() -> None:
     ts = datetime(2026, 12, 6, 1, 25, 0, tzinfo=timezone.utc)
-    assert build_run_id("qwen4-35b-a3b", "a100_40gb", now_utc=ts) == "20261206_012500_qwen4-35b-a3b_a100_40gb"
+    assert (
+        build_run_id("qwen4-35b-a3b", "a100_40gb", now_utc=ts)
+        == "20261206_012500_qwen4-35b-a3b_a100_40gb"
+    )
     assert (
         build_run_id("orcarouter/qwen4-35b-a3b", "l4_24gb", now_utc=ts)
         == "20261206_012500_orcarouter-qwen4-35b-a3b_l4_24gb"
@@ -68,7 +71,10 @@ def test_redact_text_masks_secrets_and_auth_headers() -> None:
     assert "some-unlisted-bearer-token" not in redacted
     assert "dXNlcjpwYXNz" not in redacted
     assert "inline-env-key" not in redacted
-    assert "Authorization: Bearer ***REDACTED***" in redacted or "authorization: Bearer ***REDACTED***" in redacted
+    assert (
+        "Authorization: Bearer ***REDACTED***" in redacted
+        or "authorization: Bearer ***REDACTED***" in redacted
+    )
     assert "Authorization: Basic ***REDACTED***" in redacted
     assert "LLAMA_API_KEY=***REDACTED***" in redacted
 
@@ -188,7 +194,13 @@ def test_sync_redacts_all_files_and_writes_index(tmp_path: Path) -> None:
     assert (mgr.mirror_dir / "session_events.jsonl").exists()
     assert (mgr.mirror_dir / "run_summary.json").exists()
 
-    for fname in ("llama-server.log", "cloudflared.log", "proxy.log", "session_events.jsonl", "run_summary.json"):
+    for fname in (
+        "llama-server.log",
+        "cloudflared.log",
+        "proxy.log",
+        "session_events.jsonl",
+        "run_summary.json",
+    ):
         content = (mgr.mirror_dir / fname).read_text(encoding="utf-8")
         assert secret_key not in content
         assert "hf_MySecretHfToken" not in content
@@ -217,7 +229,9 @@ def test_sync_redacts_all_files_and_writes_index(tmp_path: Path) -> None:
     assert final_row["ended_at_utc"] is not None
 
 
-def test_sync_handles_mirror_io_error_gracefully(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_sync_handles_mirror_io_error_gracefully(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     mgr = SessionLogManager(
         metadata=_sample_metadata(),
         live_root=tmp_path / "live",
@@ -449,7 +463,9 @@ def test_session_log_manager_none_storage_skips_mirror_and_index(tmp_path: Path)
     assert mgr.index_path is None
 
     mgr.record_timing("server_ready", 12.5)
-    mgr.server_log_path.write_text("0.10.000.000 I srv  server_run_i: model loaded\n", encoding="utf-8")
+    mgr.server_log_path.write_text(
+        "0.10.000.000 I srv  server_run_i: model loaded\n", encoding="utf-8"
+    )
 
     assert mgr.sync(phase="startup", status="running") is True
     summary_running = json.loads(mgr.summary_path.read_text(encoding="utf-8"))
@@ -579,4 +595,3 @@ def test_aggregate_request_metrics_guards_near_zero_duration_and_single_token() 
     assert agg["eval_tok_s"] == {"weighted_avg": None, "min": None, "max": None}
     assert agg["output_tokens_total"] == 6
     assert agg["prompt_eval_tokens_total"] == 11
-

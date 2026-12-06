@@ -104,10 +104,14 @@ def test_build_llama_server_cmd_sets_kv_unified_only_for_parallel_gt_1():
         use_no_mmap=False,
         source="local_ssd",
     )
-    single_cmd = build_llama_server_cmd(Path("/bin/llama-server"), _sample_profile(parallel=1), mres)
+    single_cmd = build_llama_server_cmd(
+        Path("/bin/llama-server"), _sample_profile(parallel=1), mres
+    )
     assert "--kv-unified" not in single_cmd
 
-    parallel_cmd = build_llama_server_cmd(Path("/bin/llama-server"), _sample_profile(parallel=2), mres)
+    parallel_cmd = build_llama_server_cmd(
+        Path("/bin/llama-server"), _sample_profile(parallel=2), mres
+    )
     assert parallel_cmd.count("--kv-unified") == 1
 
 
@@ -132,9 +136,13 @@ def test_build_llama_server_cmd_does_not_duplicate_kv_unified(kv_flag: str):
         ("--load-mode=mmap",),
     ],
 )
-def test_build_llama_server_cmd_does_not_duplicate_explicit_load_mode(load_mode_flags: tuple[str, ...]):
+def test_build_llama_server_cmd_does_not_duplicate_explicit_load_mode(
+    load_mode_flags: tuple[str, ...],
+):
     base = _sample_profile(parallel=1, cache_reuse=None)
-    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, *load_mode_flags)})
+    prof = ResolvedProfile(
+        **{**base.__dict__, "extra_flags": (*base.extra_flags, *load_mode_flags)}
+    )
     mres = ModelPathResult(
         model_path=Path("/drive/m.gguf"),
         shard_paths=(Path("/drive/m.gguf"),),
@@ -142,7 +150,9 @@ def test_build_llama_server_cmd_does_not_duplicate_explicit_load_mode(load_mode_
         source="drive_direct",
     )
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
-    load_mode_entries = [arg for arg in cmd if arg == "--load-mode" or arg.startswith("--load-mode=")]
+    load_mode_entries = [
+        arg for arg in cmd if arg == "--load-mode" or arg.startswith("--load-mode=")
+    ]
     assert len(load_mode_entries) == 1
     assert "none" not in cmd
 
@@ -283,8 +293,7 @@ def test_wait_for_server_ready_redacts_extra_secrets_and_auth_headers(tmp_path: 
 
     log_file = tmp_path / "llama-server.log"
     log_file.write_text(
-        "Authorization: Bearer unlisted-tok\n"
-        "hf_MySecretToken123 extra-secret-val\n",
+        "Authorization: Bearer unlisted-tok\nhf_MySecretToken123 extra-secret-val\n",
         encoding="utf-8",
     )
 
@@ -414,7 +423,12 @@ def test_build_cmd_includes_sampling_defaults() -> None:
         sampling={"temp": 0.7, "top_p": 0.95, "top_k": 20.0, "min_p": 0.05},
         estimated_vram_gb=10.0,
     )
-    model_res = ModelPathResult(model_path=Path("/models/test.gguf"), shard_paths=(Path("/models/test.gguf"),), source="local_ssd", use_no_mmap=False)
+    model_res = ModelPathResult(
+        model_path=Path("/models/test.gguf"),
+        shard_paths=(Path("/models/test.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+    )
 
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
     assert "--temp" in cmd and cmd[cmd.index("--temp") + 1] == "0.7"
@@ -442,7 +456,12 @@ def test_build_cmd_skips_sampling_flag_when_overridden_in_extra_flags() -> None:
         sampling={"temp": 0.7, "top_p": 0.95, "top_k": 20.0, "min_p": 0.05},
         estimated_vram_gb=10.0,
     )
-    model_res = ModelPathResult(model_path=Path("/models/test.gguf"), shard_paths=(Path("/models/test.gguf"),), source="local_ssd", use_no_mmap=False)
+    model_res = ModelPathResult(
+        model_path=Path("/models/test.gguf"),
+        shard_paths=(Path("/models/test.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+    )
 
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
     assert cmd.count("--temp") == 1

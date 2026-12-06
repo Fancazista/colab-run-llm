@@ -1,8 +1,8 @@
 import io
 import json
-from pathlib import Path
 import subprocess
 import tarfile
+from pathlib import Path
 
 from colab_llm.binaries import (
     DEFAULT_LLAMA_RELEASE_TAG,
@@ -80,7 +80,9 @@ def test_validate_llama_server_binary_verifies_version_and_cuda_backend(tmp_path
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
         if cmd[1] == "--version":
-            return subprocess.CompletedProcess(cmd, returncode=0, stdout="version: b13023", stderr="")
+            return subprocess.CompletedProcess(
+                cmd, returncode=0, stdout="version: b13023", stderr=""
+            )
         if cmd[1] == "--list-devices":
             return subprocess.CompletedProcess(
                 cmd, returncode=0, stdout="Available devices:\n  CUDA0: Tesla T4\n", stderr=""
@@ -98,8 +100,12 @@ def test_validate_llama_server_binary_rejects_cpu_only_build(tmp_path, monkeypat
 
     def fake_run(cmd, **kwargs):
         if cmd[1] == "--version":
-            return subprocess.CompletedProcess(cmd, returncode=0, stdout="version: b13023", stderr="")
-        return subprocess.CompletedProcess(cmd, returncode=0, stdout="Available devices:\n  CPU\n", stderr="")
+            return subprocess.CompletedProcess(
+                cmd, returncode=0, stdout="version: b13023", stderr=""
+            )
+        return subprocess.CompletedProcess(
+            cmd, returncode=0, stdout="Available devices:\n  CPU\n", stderr=""
+        )
 
     monkeypatch.setattr("subprocess.run", fake_run)
     assert validate_llama_server_binary(fake_bin) is False
@@ -220,7 +226,9 @@ def test_resolve_llama_server_binary_cached_or_latest_reuses_newest_cached_tag_o
     new_bin.write_bytes(b"NEW_BIN")
 
     def _fail_latest_tag() -> str:
-        raise AssertionError("GitHub Releases API should not be called when a valid cached tag exists")
+        raise AssertionError(
+            "GitHub Releases API should not be called when a valid cached tag exists"
+        )
 
     local_dir = tmp_path / "local_bin"
     out = resolve_llama_server_binary(

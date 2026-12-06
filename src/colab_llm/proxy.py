@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import datetime, timezone
+import contextlib
 import hmac
 import http.client
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from pathlib import Path
 import queue
 import select
 import socket
 import threading
 import time
+from collections.abc import Callable
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -99,7 +100,9 @@ def _build_request_metric(
         prompt_eval_tokens = int(t["prompt_n"])
     elif isinstance(u.get("prompt_tokens"), int):
         p_total = int(u["prompt_tokens"])
-        prompt_eval_tokens = max(0, p_total - cached_tokens) if cached_tokens is not None else p_total
+        prompt_eval_tokens = (
+            max(0, p_total - cached_tokens) if cached_tokens is not None else p_total
+        )
 
     input_tokens_total: int | None = None
     if isinstance(t.get("prompt_n"), int):
@@ -117,8 +120,12 @@ def _build_request_metric(
     if input_tokens_total is not None and input_tokens_total > 0 and cached_tokens is not None:
         cache_hit_rate_pct = round((cached_tokens / input_tokens_total) * 100.0, 2)
 
-    prompt_eval_ms: float | None = float(t["prompt_ms"]) if isinstance(t.get("prompt_ms"), (int, float)) else None
-    eval_ms: float | None = float(t["predicted_ms"]) if isinstance(t.get("predicted_ms"), (int, float)) else None
+    prompt_eval_ms: float | None = (
+        float(t["prompt_ms"]) if isinstance(t.get("prompt_ms"), (int, float)) else None
+    )
+    eval_ms: float | None = (
+        float(t["predicted_ms"]) if isinstance(t.get("predicted_ms"), (int, float)) else None
+    )
     if eval_ms is None and ttft_ms is not None and output_tokens is not None and output_tokens > 0:
         est = total_duration_ms - ttft_ms
         if est > 0:
@@ -406,7 +413,9 @@ class KeepaliveProxyServer:
                 return self.rfile.read(length) if length > 0 else b""
 
             def _send_json_error(self, status: int, message: str, err_type: str) -> None:
-                payload = json.dumps({"error": {"message": message, "type": err_type}}).encode("utf-8")
+                payload = json.dumps({"error": {"message": message, "type": err_type}}).encode(
+                    "utf-8"
+                )
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(payload)))
@@ -452,7 +461,9 @@ class KeepaliveProxyServer:
                     self._send_json_error(401, "Invalid API key", "authentication_error")
                     return
 
-                telemetry_enabled = proxy._on_request_metrics is not None or proxy._inject_include_usage
+                telemetry_enabled = (
+                    proxy._on_request_metrics is not None or proxy._inject_include_usage
+                )
                 upstream_body = body
                 model: str | None = None
                 t_start = 0.0
@@ -462,23 +473,31 @@ class KeepaliveProxyServer:
                     req_payload = _parse_json_object(body)
                     model = (
                         req_payload.get("model")
-                        if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str)
+                        if isinstance(req_payload, dict)
+                        and isinstance(req_payload.get("model"), str)
                         else None
                     )
                     strip_synthetic_usage = False
                     if proxy._inject_include_usage and isinstance(req_payload, dict):
                         stream_opts = req_payload.get("stream_options")
-                        client_requested_usage = isinstance(stream_opts, dict) and stream_opts.get("include_usage") is True
+                        client_requested_usage = (
+                            isinstance(stream_opts, dict)
+                            and stream_opts.get("include_usage") is True
+                        )
                         if not client_requested_usage:
                             patched = dict(req_payload)
                             merged_opts = dict(stream_opts) if isinstance(stream_opts, dict) else {}
                             merged_opts["include_usage"] = True
                             patched["stream_options"] = merged_opts
-                            upstream_body = json.dumps(patched, separators=(",", ":")).encode("utf-8")
+                            upstream_body = json.dumps(patched, separators=(",", ":")).encode(
+                                "utf-8"
+                            )
                             strip_synthetic_usage = True
 
                     t_start = time.monotonic()
-                    collector = _SseMetricsCollector(t_start, strip_synthetic_usage=strip_synthetic_usage)
+                    collector = _SseMetricsCollector(
+                        t_start, strip_synthetic_usage=strip_synthetic_usage
+                    )
                 chunk_queue: queue.Queue[bytes | None | Exception] = queue.Queue()
                 upstream_headers = _build_upstream_headers(
                     self.headers,
@@ -498,18 +517,16 @@ class KeepaliveProxyServer:
                     abort_event.set()
                     sock = conn.sock
                     if sock is not None:
-                        try:
+                        with contextlib.suppress(OSError):
                             sock.shutdown(socket.SHUT_RDWR)
-                        except OSError:
-                            pass
-                    try:
+                    with contextlib.suppress(OSError):
                         conn.close()
-                    except OSError:
-                        pass
 
                 def _fetch_upstream() -> None:
                     try:
-                        conn.request(self.command, self.path, body=upstream_body, headers=upstream_headers)
+                        conn.request(
+                            self.command, self.path, body=upstream_body, headers=upstream_headers
+                        )
                         resp = conn.getresponse()
                         while not abort_event.is_set():
                             chunk = resp.read1(4096)
@@ -524,10 +541,8 @@ class KeepaliveProxyServer:
                         if not abort_event.is_set():
                             chunk_queue.put(exc)
                     finally:
-                        try:
+                        with contextlib.suppress(OSError):
                             conn.close()
-                        except OSError:
-                            pass
 
                 worker = threading.Thread(target=_fetch_upstream, daemon=True)
                 worker.start()
@@ -551,7 +566,7 @@ class KeepaliveProxyServer:
                             item = chunk_queue.get(timeout=wait_s)
                         except queue.Empty:
                             if _is_client_socket_closed(self.connection):
-                                raise ConnectionResetError("Client closed SSE connection")
+                                raise ConnectionResetError("Client closed SSE connection") from None
                             if time.monotonic() >= next_keepalive:
                                 proxy._emit_event("sse_keepalive", {"path": endpoint})
                                 self.wfile.write(b": keepalive\n\n")
@@ -622,7 +637,8 @@ class KeepaliveProxyServer:
                     req_payload = _parse_json_object(body)
                     model = (
                         req_payload.get("model")
-                        if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str)
+                        if isinstance(req_payload, dict)
+                        and isinstance(req_payload.get("model"), str)
                         else None
                     )
                     t_start = time.monotonic()
@@ -663,15 +679,27 @@ class KeepaliveProxyServer:
 
                     if collect_metrics:
                         resp_json = _parse_json_object(resp_body) or {}
-                        timings = resp_json.get("timings") if isinstance(resp_json.get("timings"), dict) else None
-                        usage = resp_json.get("usage") if isinstance(resp_json.get("usage"), dict) else None
+                        timings = (
+                            resp_json.get("timings")
+                            if isinstance(resp_json.get("timings"), dict)
+                            else None
+                        )
+                        usage = (
+                            resp_json.get("usage")
+                            if isinstance(resp_json.get("usage"), dict)
+                            else None
+                        )
                         finish_reason: str | None = None
                         choices = resp_json.get("choices")
                         if isinstance(choices, list) and choices and isinstance(choices[0], dict):
                             fr = choices[0].get("finish_reason")
                             if isinstance(fr, str) and fr:
                                 finish_reason = fr
-                        resp_model = resp_json.get("model") if isinstance(resp_json.get("model"), str) else model
+                        resp_model = (
+                            resp_json.get("model")
+                            if isinstance(resp_json.get("model"), str)
+                            else model
+                        )
                         proxy._emit_request_metrics(
                             _build_request_metric(
                                 endpoint=endpoint,
@@ -710,7 +738,9 @@ class KeepaliveProxyServer:
                 finally:
                     conn.close()
 
-        self._server = _ReusableThreadingHTTPServer((self._listen_host, self._listen_port), ProxyHandler)
+        self._server = _ReusableThreadingHTTPServer(
+            (self._listen_host, self._listen_port), ProxyHandler
+        )
         self._thread = threading.Thread(
             target=self._server.serve_forever,
             kwargs={"poll_interval": 0.2},

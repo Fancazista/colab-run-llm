@@ -253,6 +253,13 @@ Run the full test suite locally with [`uv`](https://docs.astral.sh/uv/):
 uv run --no-project --with pytest --with pyyaml --with jsonschema pytest -v
 ```
 
+Lint and format Python files with [`ruff`](https://docs.astral.sh/ruff/):
+
+```bash
+uv run --no-project --with ruff ruff check --fix .
+uv run --no-project --with ruff ruff format .
+```
+
 ---
 
 ## License & Third-Party Notices

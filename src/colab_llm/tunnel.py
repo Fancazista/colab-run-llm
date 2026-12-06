@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from pathlib import Path
 import queue
 import re
 import subprocess
 import threading
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from colab_llm.server import HttpGetFn, _default_http_get
@@ -80,7 +80,9 @@ def start_quick_tunnel(
         url = url_queue.get(timeout=timeout_s)
     except queue.Empty:
         proc.terminate()
-        raise TimeoutError(f"Timed out waiting for trycloudflare.com URL after {timeout_s}s") from None
+        raise TimeoutError(
+            f"Timed out waiting for trycloudflare.com URL after {timeout_s}s"
+        ) from None
 
     if url is None:
         raise RuntimeError(f"cloudflared exited early with code {proc.returncode}")

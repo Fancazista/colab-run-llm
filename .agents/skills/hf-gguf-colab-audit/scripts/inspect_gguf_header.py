@@ -9,11 +9,36 @@ import sys
 import urllib.request
 
 TYPE_SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
-FMT_MAP = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+FMT_MAP = {
+    0: "<B",
+    1: "<b",
+    2: "<H",
+    3: "<h",
+    4: "<I",
+    5: "<i",
+    6: "<f",
+    7: "<?",
+    10: "<Q",
+    11: "<q",
+    12: "<d",
+}
 META_KEYS = (
-    "architecture", "block_count", "embedding_length", "expert", "head_count",
-    "context_length", "file_type", "nextn", "mtp", "ngram", "ple", "ssm", "full_attention",
-    "projection_dim", "projector_type", "vocab_size",
+    "architecture",
+    "block_count",
+    "embedding_length",
+    "expert",
+    "head_count",
+    "context_length",
+    "file_type",
+    "nextn",
+    "mtp",
+    "ngram",
+    "ple",
+    "ssm",
+    "full_attention",
+    "projection_dim",
+    "projector_type",
+    "vocab_size",
 )
 
 
@@ -38,7 +63,9 @@ def check_cross_repo_compat(
     if kind == "mmproj":
         proj_dim = _find_meta_value(aux_meta, "projection_dim")
         if t_embd is not None and proj_dim is not None and proj_dim != t_embd:
-            errors.append(f"mmproj projection_dim ({proj_dim}) != target embedding_length ({t_embd})")
+            errors.append(
+                f"mmproj projection_dim ({proj_dim}) != target embedding_length ({t_embd})"
+            )
     elif kind == "mtp":
         a_arch = _find_meta_value(aux_meta, "architecture")
         a_embd = _find_meta_value(aux_meta, "embedding_length")
@@ -69,12 +96,16 @@ def fetch_json(url: str) -> object:
 
 
 def fetch_range(url: str, max_bytes: int) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Range": f"bytes=0-{max_bytes - 1}"})
+    req = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0", "Range": f"bytes=0-{max_bytes - 1}"}
+    )
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.read()
 
 
-def parse_gguf_header(data: bytes) -> tuple[int, int, dict[str, object], list[tuple[str, tuple[int, ...], int, int]], int]:
+def parse_gguf_header(
+    data: bytes,
+) -> tuple[int, int, dict[str, object], list[tuple[str, tuple[int, ...], int, int]], int]:
     if data[:4] != b"GGUF":
         raise ValueError(f"Invalid GGUF magic: {data[:4]!r}")
     pos = 4
@@ -141,11 +172,18 @@ def main(argv: list[str]) -> int:
 
     if argv[1] == "--check-compat":
         if len(argv) != 7:
-            print("ERROR: --check-compat requires: <kind> <target_repo> <target_file> <aux_repo> <aux_file>", file=sys.stderr)
+            print(
+                "ERROR: --check-compat requires: <kind> <target_repo> <target_file> <aux_repo> <aux_file>",
+                file=sys.stderr,
+            )
             return 2
         _, _, kind, t_repo, t_file, a_repo, a_file = argv
-        t_raw = fetch_range(f"https://huggingface.co/{t_repo}/resolve/main/{t_file}", 4 * 1024 * 1024)
-        a_raw = fetch_range(f"https://huggingface.co/{a_repo}/resolve/main/{a_file}", 4 * 1024 * 1024)
+        t_raw = fetch_range(
+            f"https://huggingface.co/{t_repo}/resolve/main/{t_file}", 4 * 1024 * 1024
+        )
+        a_raw = fetch_range(
+            f"https://huggingface.co/{a_repo}/resolve/main/{a_file}", 4 * 1024 * 1024
+        )
         _, _, t_meta, _, _ = parse_gguf_header(t_raw)
         _, _, a_meta, _, _ = parse_gguf_header(a_raw)
         ok, errs = check_cross_repo_compat(t_meta, a_meta, kind)
@@ -192,17 +230,29 @@ def main(argv: list[str]) -> int:
             else:
                 non_exps.append((sz, name, dims, tt))
 
-        lazy_bytes = sum(sz for sz, name, _, _ in non_exps if "per_layer_token_embd" in name or sz > 5 * 1073741824)
-        res_other = sum(sz for sz, name, _, _ in non_exps if not ("per_layer_token_embd" in name or sz > 5 * 1073741824))
+        lazy_bytes = sum(
+            sz
+            for sz, name, _, _ in non_exps
+            if "per_layer_token_embd" in name or sz > 5 * 1073741824
+        )
+        res_other = sum(
+            sz
+            for sz, name, _, _ in non_exps
+            if not ("per_layer_token_embd" in name or sz > 5 * 1073741824)
+        )
         resident_total = res_other + exps_bytes
 
-        print(f"\n=== {fname} (GGUF v{ver}, tensors={tc}, disk={total_sz / 1073741824:.3f} GiB) ===")
+        print(
+            f"\n=== {fname} (GGUF v{ver}, tensors={tc}, disk={total_sz / 1073741824:.3f} GiB) ==="
+        )
         for k in sorted(meta):
             print(f"  {k}: {meta[k]}")
         print(f"  lazy/on-demand: {lazy_bytes / 1073741824:.3f} GiB")
         print(f"  non-expert resident: {res_other / 1073741824:.3f} GiB")
         per_layer_mib = (exps_bytes / max(1, len(exps_layers))) / 1048576
-        print(f"  ffn_*_exps ({len(exps_layers)}L): {exps_bytes / 1073741824:.3f} GiB ({per_layer_mib:.1f} MiB/layer)")
+        print(
+            f"  ffn_*_exps ({len(exps_layers)}L): {exps_bytes / 1073741824:.3f} GiB ({per_layer_mib:.1f} MiB/layer)"
+        )
         print(f"  TOTAL RESIDENT VRAM: {resident_total / 1073741824:.3f} GiB")
         if fname.lower().startswith("mtp-") or "mtp" in fname.lower():
             print(f"  sidecar layer indices: {sorted(exps_layers)}")

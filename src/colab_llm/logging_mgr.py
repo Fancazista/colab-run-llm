@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import atexit
+import json
+import os
+import re
+import threading
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-import json
-import os
 from pathlib import Path
-import re
-import threading
 from typing import Any, Literal
-import zipfile
 
 from colab_llm.secrets_mgr import redact
 
@@ -23,8 +23,12 @@ _LLAMA_API_KEY_RE = re.compile(r"LLAMA_API_KEY=\S+")
 _TOKEN_PATTERN_RE = re.compile(r"(?:github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+|hf_[A-Za-z0-9]+)")
 _SLUG_SAFE_RE = re.compile(r"[^a-z0-9._-]+")
 
-_MODEL_LOADED_DOT_TS_RE = re.compile(r"^\s*(\d+)\.(\d{2})\.(\d{3})\.(\d{3})\b.*\bmodel loaded\b", re.MULTILINE)
-_MODEL_LOADED_HMS_RE = re.compile(r"^\s*(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?\b.*\bmodel loaded\b", re.MULTILINE)
+_MODEL_LOADED_DOT_TS_RE = re.compile(
+    r"^\s*(\d+)\.(\d{2})\.(\d{3})\.(\d{3})\b.*\bmodel loaded\b", re.MULTILINE
+)
+_MODEL_LOADED_HMS_RE = re.compile(
+    r"^\s*(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d+))?\b.*\bmodel loaded\b", re.MULTILINE
+)
 _LOAD_TIME_MS_RE = re.compile(r"load time\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*ms", re.IGNORECASE)
 _PROMPT_EVAL_RE = re.compile(
     r"prompt eval time\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*ms\s*/\s*(\d+)\s*tokens\s*\(\s*[^,]+,\s*([0-9]+(?:\.[0-9]+)?)\s*tokens per second\)",
@@ -138,11 +142,17 @@ def parse_llama_server_metrics(log_text: str) -> LlamaLogMetrics:
     dot_match = _MODEL_LOADED_DOT_TS_RE.search(log_text)
     if dot_match:
         minutes, seconds, millis, micros = (int(g) for g in dot_match.groups())
-        model_load_time_s = round(minutes * 60 + seconds + millis / 1_000.0 + micros / 1_000_000.0, 3)
+        model_load_time_s = round(
+            minutes * 60 + seconds + millis / 1_000.0 + micros / 1_000_000.0, 3
+        )
     else:
         hms_match = _MODEL_LOADED_HMS_RE.search(log_text)
         if hms_match:
-            hours, minutes, seconds = int(hms_match.group(1)), int(hms_match.group(2)), int(hms_match.group(3))
+            hours, minutes, seconds = (
+                int(hms_match.group(1)),
+                int(hms_match.group(2)),
+                int(hms_match.group(3)),
+            )
             frac = float(f"0.{hms_match.group(4)}") if hms_match.group(4) else 0.0
             model_load_time_s = round(hours * 3600 + minutes * 60 + seconds + frac, 3)
         else:
@@ -174,8 +184,14 @@ def parse_llama_server_metrics(log_text: str) -> LlamaLogMetrics:
             eval_ms_total += ms
             weighted_eval_tokens += tokens
 
-    prompt_avg = round(weighted_prompt_tokens / (prompt_ms_total / 1_000.0), 3) if prompt_ms_total > 0 else None
-    eval_avg = round(weighted_eval_tokens / (eval_ms_total / 1_000.0), 3) if eval_ms_total > 0 else None
+    prompt_avg = (
+        round(weighted_prompt_tokens / (prompt_ms_total / 1_000.0), 3)
+        if prompt_ms_total > 0
+        else None
+    )
+    eval_avg = (
+        round(weighted_eval_tokens / (eval_ms_total / 1_000.0), 3) if eval_ms_total > 0 else None
+    )
 
     return LlamaLogMetrics(
         model_load_time_s=model_load_time_s,
@@ -353,9 +369,13 @@ class SessionLogManager:
     ) -> None:
         self._metadata = metadata
         self._live_dir = Path(live_root) / metadata.run_id
-        self._storage_logs_dir: Path | None = Path(storage_logs_dir) if storage_logs_dir is not None else None
+        self._storage_logs_dir: Path | None = (
+            Path(storage_logs_dir) if storage_logs_dir is not None else None
+        )
         self._mirror_dir: Path | None = (
-            self._storage_logs_dir / "runs" / metadata.run_id if self._storage_logs_dir is not None else None
+            self._storage_logs_dir / "runs" / metadata.run_id
+            if self._storage_logs_dir is not None
+            else None
         )
         self._secrets: tuple[str | None, ...] = tuple(secrets_to_redact)
         self._status: RunStatus = "starting"
@@ -409,7 +429,11 @@ class SessionLogManager:
 
     @property
     def index_path(self) -> Path | None:
-        return self._storage_logs_dir / "runs_index.jsonl" if self._storage_logs_dir is not None else None
+        return (
+            self._storage_logs_dir / "runs_index.jsonl"
+            if self._storage_logs_dir is not None
+            else None
+        )
 
     def next_server_log_path(self) -> Path:
         """Rotate an existing llama-server.log to llama-server.restart-N.log and return a clean path."""
@@ -522,7 +546,9 @@ class SessionLogManager:
     ) -> bool:
         """Write run_summary.json, copy redacted logs to mirror_dir, and update runs_index.jsonl."""
         summary = self.build_summary(status=status)
-        summary_json = redact_text(json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets)
+        summary_json = redact_text(
+            json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets
+        )
         _atomic_write_text(self.summary_path, summary_json)
 
         if self._mirror_dir is None or self._storage_logs_dir is None:
@@ -543,7 +569,9 @@ class SessionLogManager:
 
             if phase in ("startup", "final") and self.index_path is not None:
                 index_row = self._build_index_row(phase=phase, summary=summary)
-                line = redact_text(json.dumps(index_row, separators=(",", ":")) + "\n", self._secrets)
+                line = redact_text(
+                    json.dumps(index_row, separators=(",", ":")) + "\n", self._secrets
+                )
                 self._storage_logs_dir.mkdir(parents=True, exist_ok=True)
                 with self.index_path.open("a", encoding="utf-8") as fh:
                     fh.write(line)
@@ -559,10 +587,16 @@ class SessionLogManager:
     ) -> Path:
         """Update run_summary.json in live_dir and write a redacted .zip archive of all live files."""
         summary = self.build_summary(status=status)
-        summary_json = redact_text(json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets)
+        summary_json = redact_text(
+            json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets
+        )
         _atomic_write_text(self.summary_path, summary_json)
 
-        zip_path = Path(dest_zip_path) if dest_zip_path is not None else self._live_dir.parent / f"{self.run_id}_logs.zip"
+        zip_path = (
+            Path(dest_zip_path)
+            if dest_zip_path is not None
+            else self._live_dir.parent / f"{self.run_id}_logs.zip"
+        )
         zip_path.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for src in sorted(self._live_dir.iterdir()):

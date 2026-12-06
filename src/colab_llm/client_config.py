@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -66,9 +66,7 @@ def build_pi_provider_entry(
     """Build a pi custom provider entry compatible with llama-server."""
     ctx_int = int(context_window)
     effective_max_tokens = (
-        int(max_tokens)
-        if max_tokens is not None
-        else min(16384, max(1024, ctx_int // 2))
+        int(max_tokens) if max_tokens is not None else min(16384, max(1024, ctx_int // 2))
     )
     compat: dict[str, Any] = {
         "supportsStore": False,
@@ -101,8 +99,7 @@ def build_pi_provider_entry(
             model_entry["thinkingLevelMap"] = effective_level_map
     if sampling_by_thinking_level:
         model_entry["samplingParamsByThinkingLevel"] = {
-            str(level): dict(params)
-            for level, params in sampling_by_thinking_level.items()
+            str(level): dict(params) for level, params in sampling_by_thinking_level.items()
         }
 
     return {

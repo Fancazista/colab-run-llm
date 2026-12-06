@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
 import json
 import os
-from pathlib import Path
 import socket
 import subprocess
 import time
-from typing import Any
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
 
 from colab_llm.logging_mgr import redact_text
 from colab_llm.profiles import ResolvedProfile
@@ -20,7 +20,9 @@ from colab_llm.storage import ModelPathResult
 HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
 
 
-def _default_http_get(url: str, headers: dict[str, str], timeout_s: float) -> tuple[int, dict[str, Any]]:
+def _default_http_get(
+    url: str, headers: dict[str, str], timeout_s: float
+) -> tuple[int, dict[str, Any]]:
     req = urllib.request.Request(url, headers=headers, method="GET")
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
@@ -80,7 +82,11 @@ def build_llama_server_cmd(
         cmd.append("--jinja")
     if profile.continuous_batching:
         cmd.append("-cb")
-    if profile.parallel > 1 and "--kv-unified" not in profile.extra_flags and "-kvu" not in profile.extra_flags:
+    if (
+        profile.parallel > 1
+        and "--kv-unified" not in profile.extra_flags
+        and "-kvu" not in profile.extra_flags
+    ):
         cmd.append("--kv-unified")
     if profile.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
@@ -89,8 +95,7 @@ def build_llama_server_cmd(
     effective_ple = ple_path if ple_path is not None else model_res.ple_path
     has_tensor_override = "-ot" in profile.extra_flags or "--override-tensor" in profile.extra_flags
     has_load_mode = any(
-        flag == "--load-mode" or flag.startswith("--load-mode=")
-        for flag in profile.extra_flags
+        flag == "--load-mode" or flag.startswith("--load-mode=") for flag in profile.extra_flags
     )
     if not has_load_mode:
         if model_res.use_no_mmap:
@@ -98,17 +103,14 @@ def build_llama_server_cmd(
         elif has_tensor_override and effective_ple is None:
             cmd.extend(["--load-mode", "dio"])
     has_ple = any(
-        flag in ("--ple", "--shard")
-        or flag.startswith("--ple=")
-        or flag.startswith("--shard=")
+        flag in ("--ple", "--shard") or flag.startswith("--ple=") or flag.startswith("--shard=")
         for flag in profile.extra_flags
     )
     if effective_ple is not None and not has_ple:
         cmd.extend(["--ple", str(effective_ple)])
     effective_mmproj = mmproj_path if mmproj_path is not None else model_res.mmproj_path
     has_mmproj = any(
-        flag == "--mmproj" or flag.startswith("--mmproj=")
-        for flag in profile.extra_flags
+        flag == "--mmproj" or flag.startswith("--mmproj=") for flag in profile.extra_flags
     )
     if effective_mmproj is not None and not has_mmproj:
         cmd.extend(["--mmproj", str(effective_mmproj)])
@@ -131,8 +133,7 @@ def build_llama_server_cmd(
         if key not in profile.sampling:
             continue
         has_flag = any(
-            flag == cli_flag or flag.startswith(f"{cli_flag}=")
-            for flag in profile.extra_flags
+            flag == cli_flag or flag.startswith(f"{cli_flag}=") for flag in profile.extra_flags
         )
         if not has_flag:
             val = profile.sampling[key]

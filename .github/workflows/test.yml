@@ -15,6 +15,12 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@v5
 
+      - name: Lint with ruff
+        run: uv run --no-project --with ruff ruff check .
+
+      - name: Check formatting with ruff
+        run: uv run --no-project --with ruff ruff format --check .
+
       - name: Run pytest suite
         run: uv run --no-project --with pytest --with pyyaml --with jsonschema pytest -v
 

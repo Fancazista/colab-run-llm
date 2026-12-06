@@ -4,15 +4,15 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
-from pathlib import Path
 import sys
-from typing import Any
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -40,7 +40,12 @@ def classify_gguf_files(paths: Sequence[str]) -> dict[str, list[str]]:
             buckets["mmproj"].append(path)
         elif name.startswith("mtp-") or "/mtp/" in f"/{lower}":
             buckets["mtp"].append(path)
-        elif "ngram" in name or "-ple-" in name or name.startswith("ple-") or "/ngram/" in f"/{lower}":
+        elif (
+            "ngram" in name
+            or "-ple-" in name
+            or name.startswith("ple-")
+            or "/ngram/" in f"/{lower}"
+        ):
             buckets["ple"].append(path)
         else:
             buckets["weights"].append(path)
@@ -125,8 +130,12 @@ def _query_owner_repos(owner: str, query: str) -> list[str]:
 
 
 def _inspect_repo_tree(repo_id: str, owner_variant: str) -> dict[str, Any]:
-    tree = _fetch_json(f"https://huggingface.co/api/models/{repo_id}/tree/main?recursive=true", timeout_s=10.0)
-    paths = [str(item["path"]) for item in tree if isinstance(item, dict) and item.get("type") == "file"]
+    tree = _fetch_json(
+        f"https://huggingface.co/api/models/{repo_id}/tree/main?recursive=true", timeout_s=10.0
+    )
+    paths = [
+        str(item["path"]) for item in tree if isinstance(item, dict) and item.get("type") == "file"
+    ]
     files = classify_gguf_files(paths)
     return {
         "repo": repo_id,
@@ -146,15 +155,31 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Discover and rank cross-repo Hugging Face GGUF artifacts for a base model."
     )
-    parser.add_argument("--query", required=True, help="Base model search query (e.g. Qwen4-35B-A3B)")
+    parser.add_argument(
+        "--query", required=True, help="Base model search query (e.g. Qwen4-35B-A3B)"
+    )
     parser.add_argument("--variant", choices=("any", "base", "uncensored"), default="any")
-    parser.add_argument("--goal", choices=("balanced", "max_speed", "max_quality", "max_context"), default="balanced")
-    parser.add_argument("--extra-owners", default="", help="Comma-separated extra HF owners to query")
-    parser.add_argument("--extra-repos", default="", help="Comma-separated explicit owner/repo IDs to inspect")
-    parser.add_argument("--prefer-owners", default="", help="Comma-separated owners to boost in ranking")
-    parser.add_argument("--prefer-repos", default="", help="Comma-separated repos to boost in ranking")
+    parser.add_argument(
+        "--goal",
+        choices=("balanced", "max_speed", "max_quality", "max_context"),
+        default="balanced",
+    )
+    parser.add_argument(
+        "--extra-owners", default="", help="Comma-separated extra HF owners to query"
+    )
+    parser.add_argument(
+        "--extra-repos", default="", help="Comma-separated explicit owner/repo IDs to inspect"
+    )
+    parser.add_argument(
+        "--prefer-owners", default="", help="Comma-separated owners to boost in ranking"
+    )
+    parser.add_argument(
+        "--prefer-repos", default="", help="Comma-separated repos to boost in ranking"
+    )
     parser.add_argument("--exclude-owners", default="", help="Comma-separated owners to exclude")
-    parser.add_argument("--strict-owners", action="store_true", help="Only search --extra-owners / --extra-repos")
+    parser.add_argument(
+        "--strict-owners", action="store_true", help="Only search --extra-owners / --extra-repos"
+    )
     parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY_PATH)
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
     args = parser.parse_args(argv)
@@ -187,7 +212,11 @@ def main(argv: list[str] | None = None) -> int:
     inspected: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=4) as pool:
         futs = {
-            pool.submit(_inspect_repo_tree, repo_id, owner_variants.get(repo_id.split("/")[0].lower(), "base")): repo_id
+            pool.submit(
+                _inspect_repo_tree,
+                repo_id,
+                owner_variants.get(repo_id.split("/")[0].lower(), "base"),
+            ): repo_id
             for repo_id in sorted(candidate_repo_ids)
         }
         for fut in as_completed(futs):

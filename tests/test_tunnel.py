@@ -162,13 +162,17 @@ def test_start_quick_tunnel_drains_output_to_log_path_after_url(
             pass
 
     monkeypatch.setattr("colab_llm.tunnel.subprocess.Popen", lambda *a, **kw: _FakeProc())
-    proc, url = start_quick_tunnel(Path("/bin/cloudflared"), local_port=18081, timeout_s=5.0, log_path=log_file)
+    proc, url = start_quick_tunnel(
+        Path("/bin/cloudflared"), local_port=18081, timeout_s=5.0, log_path=log_file
+    )
     assert url == "https://alpha-beta-gamma.trycloudflare.com"
     assert proc is not None
 
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
-        if log_file.exists() and "Connection lost, reconnecting" in log_file.read_text(encoding="utf-8"):
+        if log_file.exists() and "Connection lost, reconnecting" in log_file.read_text(
+            encoding="utf-8"
+        ):
             break
         time.sleep(0.02)
 

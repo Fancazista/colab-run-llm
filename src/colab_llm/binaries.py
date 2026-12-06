@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
@@ -14,6 +12,8 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+from collections.abc import Callable
+from pathlib import Path
 
 from colab_llm.hardware import GpuInfo
 

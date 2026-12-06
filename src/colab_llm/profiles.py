@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import json
-from pathlib import Path
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal
 
 import jsonschema
@@ -48,7 +48,9 @@ class ResolvedProfile:
     ple_repo: str | None = None
     reasoning_supported: bool = True
     reasoning_thinking_format: str = "openai"
-    reasoning_level_map: dict[str, str | None] = field(default_factory=lambda: dict(DEFAULT_REASONING_LEVEL_MAP))
+    reasoning_level_map: dict[str, str | None] = field(
+        default_factory=lambda: dict(DEFAULT_REASONING_LEVEL_MAP)
+    )
     reasoning_budget_field: str | None = "thinking_budget_tokens"
     sampling_by_thinking_level: dict[str, dict[str, float]] = field(default_factory=dict)
 
@@ -148,11 +150,7 @@ def resolve_profile(
         if isinstance(raw_level_map, dict)
         else dict(DEFAULT_REASONING_LEVEL_MAP)
     )
-    reasoning_budget_field = (
-        reasoning_cfg["budget_field"]
-        if "budget_field" in reasoning_cfg
-        else "thinking_budget_tokens"
-    )
+    reasoning_budget_field = reasoning_cfg.get("budget_field", "thinking_budget_tokens")
     raw_sbtl = data.get("sampling_by_thinking_level")
     sampling_by_thinking_level: dict[str, dict[str, float]] = (
         {

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 import os
 import secrets
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 

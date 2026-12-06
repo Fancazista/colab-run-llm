@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import yaml
 
 SKILL_DIR = Path(".agents/skills/hf-gguf-colab-audit")
@@ -62,19 +63,34 @@ def test_rank_candidates_enforces_uncensored_variant_and_prefer_boost() -> None:
             "repo": "unsloth/Qwen4-35B-A3B-GGUF",
             "owner": "unsloth",
             "variant": "base",
-            "files": {"weights": ["UD-Q4_K_M.gguf"], "mmproj": ["mmproj-F16.gguf"], "mtp": ["MTP/mtp-Q8_0.gguf"], "ple": []},
+            "files": {
+                "weights": ["UD-Q4_K_M.gguf"],
+                "mmproj": ["mmproj-F16.gguf"],
+                "mtp": ["MTP/mtp-Q8_0.gguf"],
+                "ple": [],
+            },
         },
         {
             "repo": "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF",
             "owner": "OpenUncensored",
             "variant": "uncensored",
-            "files": {"weights": ["Q4_K_M.gguf"], "mmproj": ["mmproj-BF16.gguf"], "mtp": ["mtp-Q8_0.gguf"], "ple": []},
+            "files": {
+                "weights": ["Q4_K_M.gguf"],
+                "mmproj": ["mmproj-BF16.gguf"],
+                "mtp": ["mtp-Q8_0.gguf"],
+                "ple": [],
+            },
         },
         {
             "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
             "owner": "ISTA-DASLab",
             "variant": "base",
-            "files": {"weights": ["IQ3_S.gguf"], "mmproj": ["mmproj-BF16.gguf"], "mtp": [], "ple": ["ngram/ngram-Q8_0.gguf"]},
+            "files": {
+                "weights": ["IQ3_S.gguf"],
+                "mmproj": ["mmproj-BF16.gguf"],
+                "mtp": [],
+                "ple": ["ngram/ngram-Q8_0.gguf"],
+            },
         },
     ]
 
@@ -123,14 +139,22 @@ def test_check_cross_repo_compat_mmproj_mtp_ple() -> None:
 
     ok_mtp, errs_mtp = mod.check_cross_repo_compat(
         target_meta,
-        {"general.architecture": "qwen4exp", "qwen4exp.embedding_length": 2048, "qwen4exp.vocab_size": 151936},
+        {
+            "general.architecture": "qwen4exp",
+            "qwen4exp.embedding_length": 2048,
+            "qwen4exp.vocab_size": 151936,
+        },
         "mtp",
     )
     assert ok_mtp is True and errs_mtp == []
 
     bad_mtp, errs_bad_mtp = mod.check_cross_repo_compat(
         target_meta,
-        {"general.architecture": "qwen4exp", "qwen4exp.embedding_length": 4096, "qwen4exp.vocab_size": 151936},
+        {
+            "general.architecture": "qwen4exp",
+            "qwen4exp.embedding_length": 4096,
+            "qwen4exp.vocab_size": 151936,
+        },
         "mtp",
     )
     assert bad_mtp is False and len(errs_bad_mtp) >= 1
