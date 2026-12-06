@@ -15,8 +15,8 @@ Open the **Secrets** (key icon) panel in Google Colab and enable **Notebook acce
 
 In **Cell 1**:
 
-- `USE_DRIVE = True` *(default)*: mounts Google Drive (`/content/drive/MyDrive/colab-llm`) for persistent model and binary caching across sessions.
-- `USE_DRIVE = False` *(recommended for fastest startup on models >20 GB)*: zero-permissions `local_only` mode on Colab's ephemeral NVMe SSD (`/content/colab-llm`) — skips `drive.mount()` and downloads directly from Hugging Face via `hf_xet` (typically 2x–3x faster than copying >20 GB from Drive FUSE).
+- `USE_DRIVE = False` *(default — recommended for fastest startup on models >20 GB)*: zero-permissions `local_only` mode on Colab's ephemeral NVMe SSD (`/content/colab-llm`) — skips `drive.mount()` and downloads directly from Hugging Face via `hf_xet` (typically 2x–3x faster than copying >20 GB from Drive FUSE).
+- `USE_DRIVE = True`: mounts Google Drive (`/content/drive/MyDrive/colab-llm`) for persistent model and binary caching across sessions.
 - `LLAMA_RELEASE_TAG = "cached_or_latest"` *(default)*: reuses the newest validated `llama-server` binary already cached for the current CUDA architecture without querying GitHub Releases API; falls back to `"latest"` when the cache is empty.
 
 ## 2. Supported Models
