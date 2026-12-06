@@ -1,0 +1,79 @@
+# DeepSeek-V4-Flash-Vision-Exp (284B MoE, 43 layers, deepseek4 architecture).
+# 80GB-only HYBRID profile: offloads upper MoE experts (layers 24-42) to Colab CPU RAM.
+# Requires USE_DRIVE=False (direct hf_xet to /content) and LLAMA_RELEASE_TAG="latest".
+model_id: deepseek-v4-flash-vision-abliterated
+hf_repo: huihui-ai/Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-GGUF
+architecture: moe
+filename_contains: null
+mmproj_filename: mmproj-model-bf16.gguf
+jinja: true
+sampling:
+  temp: 0.7
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.01
+tiers:
+  t4_16gb:
+    single:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+    parallel:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+  v100_16gb:
+    single:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+    parallel:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+  l4_24gb:
+    single:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+    parallel:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+  a100_40gb:
+    single:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+    parallel:
+      supported: false
+      reason: "DeepSeek-V4-Flash-Vision (284B MoE, min Q3_K = 126.0 GiB) requires an 80GB GPU (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False."
+  a100_80gb:
+    single:
+      supported: true
+      quant: Q3_K
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 16384
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: "on"
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags: ["-ot", 'blk\.(2[4-9]|3[0-9]|4[0-2])\.ffn_.*_exps.=CPU']
+      estimated_vram_gb: 74.0
+    parallel:
+      supported: false
+      reason: "Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent OOM."
+  h100_80gb:
+    single:
+      supported: true
+      quant: Q3_K
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 16384
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: "on"
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags: ["-ot", 'blk\.(2[4-9]|3[0-9]|4[0-2])\.ffn_.*_exps.=CPU']
+      estimated_vram_gb: 74.0
+    parallel:
+      supported: false
+      reason: "Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent OOM."

@@ -11,7 +11,7 @@ PROFILES_DIR = Path("profiles")
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
     yaml_files = sorted(PROFILES_DIR.glob("*.yaml"))
-    assert len(yaml_files) == 3
+    assert len(yaml_files) == 7
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
         assert "hf_repo" in data
@@ -191,3 +191,112 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_a80_single.quant == "Q8_0"
     assert prof_a80_single.ctx_size == 262144
     assert prof_a80_single.extra_flags == (*mtp_flags, "-b", "4096", "-ub", "1024")
+    assert prof_a80_single.mmproj_filename is None
+
+
+def test_profile_mmproj_filename_schema_and_resolution(tmp_path: Path):
+    import shutil
+    import yaml
+
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    base_data = yaml.safe_load((PROFILES_DIR / "inkling-2-mini-26b.yaml").read_text(encoding="utf-8"))
+    base_data["mmproj_filename"] = "mmproj-model-bf16.gguf"
+    (tmp_path / "vision-model.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
+
+    a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
+    prof = resolve_profile("vision-model", a100_80, "single", tmp_path)
+    assert prof.mmproj_filename == "mmproj-model-bf16.gguf"
+
+    base_data["mmproj_filename"] = None
+    (tmp_path / "vision-null.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
+    prof_null = resolve_profile("vision-null", a100_80, "single", tmp_path)
+    assert prof_null.mmproj_filename is None
+
+
+def test_glm47_flash_profile_across_tiers():
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    v100 = GpuInfo("Tesla V100-SXM2-16GB", 16384, "7.0", "sm_70", "v100_16gb")
+    l4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
+    a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
+    a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
+
+    p_t4 = resolve_profile("glm-4.7-flash-heretic-neo-code", t4, "single", PROFILES_DIR)
+    assert p_t4.quant == "IQ3_M"
+    assert p_t4.fallback_quant == "IQ2_M"
+    assert p_t4.mmproj_filename is None
+    assert p_t4.estimated_vram_gb == 12.8
+    assert "-ot" in p_t4.extra_flags
+
+    p_v100 = resolve_profile("glm-4.7-flash-heretic-neo-code", v100, "parallel", PROFILES_DIR)
+    assert p_v100.quant == "IQ2_M"
+    assert p_v100.flash_attn == "auto"
+    assert p_v100.parallel == 2
+
+    p_l4 = resolve_profile("glm-4.7-flash-heretic-neo-code", l4, "single", PROFILES_DIR)
+    assert p_l4.quant == "Q4_K_M"
+    assert p_l4.ctx_size == 65536
+    assert p_l4.estimated_vram_gb == 20.2
+
+    p_a40 = resolve_profile("glm-4.7-flash-heretic-neo-code", a100_40, "parallel", PROFILES_DIR)
+    assert p_a40.quant == "Q8_0"
+    assert p_a40.ctx_size == 131072
+
+    p_a80 = resolve_profile("glm-4.7-flash-heretic-neo-code", a100_80, "single", PROFILES_DIR)
+    assert p_a80.ctx_size == 202752
+    assert p_a80.cache_type_k == "f16"
+
+
+def test_deepseek_v4_pro_qwen35_9b_profile_across_tiers():
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    l4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
+    a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
+    h100 = GpuInfo("NVIDIA H100 80GB HBM3", 81559, "9.0", "sm_90", "h100_80gb")
+
+    p_t4 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", t4, "single", PROFILES_DIR)
+    assert p_t4.quant == "Q8_0"
+    assert p_t4.ctx_size == 131072
+    assert p_t4.mmproj_filename == "mmproj-Q8_0.gguf"
+
+    p_l4 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", l4, "single", PROFILES_DIR)
+    assert p_l4.quant == "Q8_0"
+    assert p_l4.ctx_size == 262144
+    assert p_l4.estimated_vram_gb == 16.0
+
+    p_a40 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", a100_40, "single", PROFILES_DIR)
+    assert p_a40.quant == "f16"
+    assert p_a40.ctx_size == 262144
+
+    p_h100 = resolve_profile("deepseek-v4-pro-qwen3.5-9b-heretic", h100, "parallel", PROFILES_DIR)
+    assert p_h100.quant == "f16"
+    assert p_h100.parallel == 4
+    assert p_h100.cache_type_k == "f16"
+
+
+@pytest.mark.parametrize(
+    "slug,expected_quant,expected_ctx",
+    [
+        ("glm-5.3-flash-abliterated", "UD-IQ1_S", 32768),
+        ("deepseek-v4-flash-vision-abliterated", "Q3_K", 16384),
+    ],
+)
+def test_80gb_only_hybrid_profiles_fail_fast_on_smaller_tiers_and_parallel(
+    slug: str, expected_quant: str, expected_ctx: int
+):
+    unsupported_gpus = [
+        GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb"),
+        GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb"),
+        GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb"),
+    ]
+    for gpu in unsupported_gpus:
+        with pytest.raises(ValueError, match="not supported"):
+            resolve_profile(slug, gpu, "single", PROFILES_DIR)
+
+    a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
+    with pytest.raises(ValueError, match="not supported"):
+        resolve_profile(slug, a100_80, "parallel", PROFILES_DIR)
+
+    prof = resolve_profile(slug, a100_80, "single", PROFILES_DIR)
+    assert prof.quant == expected_quant
+    assert prof.ctx_size == expected_ctx
+    assert prof.mmproj_filename == "mmproj-model-bf16.gguf"
+    assert "-ot" in prof.extra_flags

@@ -305,3 +305,38 @@ def test_wait_for_server_ready_redacts_extra_secrets_and_auth_headers(tmp_path: 
     assert "hf_MySecretToken123" not in err
     assert "extra-secret-val" not in err
     assert "***REDACTED***" in err
+
+
+def test_build_llama_server_cmd_mmproj_flag_handling():
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd_none = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "--mmproj" not in cmd_none
+
+    mmproj = Path("/content/models/mmproj-model-bf16.gguf")
+    cmd_explicit = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, mmproj_path=mmproj)
+    assert cmd_explicit.count("--mmproj") == 1
+    assert cmd_explicit[cmd_explicit.index("--mmproj") + 1] == str(mmproj)
+
+    mres_with_mmproj = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+        mmproj_path=mmproj,
+    )
+    cmd_from_res = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres_with_mmproj)
+    assert cmd_from_res.count("--mmproj") == 1
+    assert cmd_from_res[cmd_from_res.index("--mmproj") + 1] == str(mmproj)
+
+    prof_dup = ResolvedProfile(
+        **{**prof.__dict__, "extra_flags": (*prof.extra_flags, "--mmproj", "/custom/mmproj.gguf")}
+    )
+    cmd_dup = build_llama_server_cmd(Path("/bin/llama-server"), prof_dup, mres, mmproj_path=mmproj)
+    assert cmd_dup.count("--mmproj") == 1
+    assert cmd_dup[cmd_dup.index("--mmproj") + 1] == "/custom/mmproj.gguf"

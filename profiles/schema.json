@@ -9,6 +9,7 @@
     "hf_repo": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
     "architecture": { "type": "string", "enum": ["moe", "dense"] },
     "filename_contains": { "type": ["string", "null"] },
+    "mmproj_filename": { "type": ["string", "null"] },
     "jinja": { "type": "boolean", "default": true },
     "sampling": {
       "type": "object",

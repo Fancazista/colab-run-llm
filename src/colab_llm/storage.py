@@ -22,6 +22,7 @@ class ModelPathResult:
     shard_paths: tuple[Path, ...]
     use_no_mmap: bool
     source: Literal["local_ssd", "drive_direct"]
+    mmproj_path: Path | None = None
 
 
 def ensure_drive_layout(drive_root: Path) -> dict[str, Path]:
@@ -86,6 +87,19 @@ def resolve_gguf_files(
         f"No GGUF files found for quant={quant!r} (fallback={fallback_quant!r}, "
         f"filename_contains={filename_contains!r})"
     )
+
+
+def resolve_mmproj_file(repo_files: Sequence[str], mmproj_filename: str) -> str:
+    """Resolve a Vision mmproj GGUF file (exact match first, then filename suffix fallback)."""
+    target = mmproj_filename.strip()
+    ordered = sorted(repo_files)
+    for path in ordered:
+        if path == target or Path(path).name == target:
+            return path
+    for path in ordered:
+        if Path(path).name.endswith(target):
+            return path
+    raise FileNotFoundError(f"Vision mmproj file not found in repository: {mmproj_filename!r}")
 
 
 def _sha256_file(path: Path) -> str:
@@ -193,24 +207,83 @@ def download_gguf_to_drive(
     return tuple(downloaded)
 
 
+def download_mmproj_to_drive(
+    hf_repo: str,
+    mmproj_filename: str,
+    drive_models_dir: Path,
+    hf_token: str | None = None,
+    repo_files: Sequence[str] | None = None,
+    verify_sha256: bool = False,
+    skip_hub_check_if_cached: bool = True,
+) -> Path:
+    """Download a Vision mmproj GGUF file from Hugging Face into the model directory."""
+    os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
+
+    repo_dir = drive_models_dir / hf_repo.replace("/", "--")
+    repo_dir.mkdir(parents=True, exist_ok=True)
+
+    if skip_hub_check_if_cached and repo_files is None:
+        local_rel_files = [
+            p.relative_to(repo_dir).as_posix()
+            for p in repo_dir.rglob("*.gguf")
+            if p.is_file() and p.stat().st_size > 0
+        ]
+        try:
+            cached_rel = resolve_mmproj_file(local_rel_files, mmproj_filename)
+        except FileNotFoundError:
+            cached_rel = None
+        if cached_rel is not None:
+            local_path = repo_dir / cached_rel
+            if verify_sha256:
+                sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
+                if not sidecar.exists():
+                    sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
+            return local_path
+
+    from huggingface_hub import HfApi, hf_hub_download
+
+    files_list = (
+        list(repo_files)
+        if repo_files is not None
+        else HfApi(token=hf_token).list_repo_files(repo_id=hf_repo)
+    )
+    rel_path = resolve_mmproj_file(files_list, mmproj_filename)
+    local_path = Path(
+        hf_hub_download(
+            repo_id=hf_repo,
+            filename=rel_path,
+            local_dir=str(repo_dir),
+            token=hf_token,
+        )
+    )
+    if verify_sha256:
+        sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
+        if not sidecar.exists():
+            sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
+    return local_path
+
+
 def prepare_model_for_serving(
     drive_gguf_paths: Sequence[Path],
     local_ssd_dir: Path,
     prefer_local_ssd: bool = True,
     safety_factor: float = 1.2,
     already_on_local_ssd: bool = False,
+    mmproj_path: Path | None = None,
 ) -> ModelPathResult:
-    """Stage GGUF shards to local SSD when disk space suffices, else serve from Drive (--load-mode none)."""
+    """Stage GGUF shards (and optional mmproj) to local SSD when space suffices, else serve from Drive."""
     if not drive_gguf_paths:
         raise ValueError("drive_gguf_paths must contain at least one GGUF file")
 
     paths = tuple(Path(p) for p in drive_gguf_paths)
+    mmproj = Path(mmproj_path) if mmproj_path is not None else None
     if already_on_local_ssd:
         return ModelPathResult(
             model_path=paths[0],
             shard_paths=paths,
             use_no_mmap=False,
             source="local_ssd",
+            mmproj_path=mmproj,
         )
 
     if not prefer_local_ssd:
@@ -219,9 +292,12 @@ def prepare_model_for_serving(
             shard_paths=paths,
             use_no_mmap=True,
             source="drive_direct",
+            mmproj_path=mmproj,
         )
 
     total_bytes = sum(p.stat().st_size for p in paths)
+    if mmproj is not None:
+        total_bytes += mmproj.stat().st_size
     local_ssd_dir.mkdir(parents=True, exist_ok=True)
     _, _, free_bytes = shutil.disk_usage(local_ssd_dir)
 
@@ -232,11 +308,18 @@ def prepare_model_for_serving(
             if not dst.exists() or dst.stat().st_size != src.stat().st_size:
                 shutil.copy2(src, dst)
             staged.append(dst)
+        staged_mmproj: Path | None = None
+        if mmproj is not None:
+            dst_mmproj = local_ssd_dir / mmproj.name
+            if not dst_mmproj.exists() or dst_mmproj.stat().st_size != mmproj.stat().st_size:
+                shutil.copy2(mmproj, dst_mmproj)
+            staged_mmproj = dst_mmproj
         return ModelPathResult(
             model_path=staged[0],
             shard_paths=tuple(staged),
             use_no_mmap=False,
             source="local_ssd",
+            mmproj_path=staged_mmproj,
         )
 
     return ModelPathResult(
@@ -244,4 +327,5 @@ def prepare_model_for_serving(
         shard_paths=paths,
         use_no_mmap=True,
         source="drive_direct",
+        mmproj_path=mmproj,
     )

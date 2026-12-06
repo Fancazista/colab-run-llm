@@ -36,6 +36,7 @@ class ResolvedProfile:
     sampling: dict[str, float]
     estimated_vram_gb: float
     filename_contains: str | None = None
+    mmproj_filename: str | None = None
 
     @property
     def ctx_per_slot(self) -> int:
@@ -94,4 +95,5 @@ def resolve_profile(
         sampling={k: float(v) for k, v in data["sampling"].items()},
         estimated_vram_gb=float(mode_cfg["estimated_vram_gb"]),
         filename_contains=data.get("filename_contains"),
+        mmproj_filename=data.get("mmproj_filename"),
     )

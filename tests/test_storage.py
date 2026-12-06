@@ -8,9 +8,11 @@ import pytest
 from colab_llm.storage import (
     ModelPathResult,
     download_gguf_to_drive,
+    download_mmproj_to_drive,
     ensure_drive_layout,
     prepare_model_for_serving,
     resolve_gguf_files,
+    resolve_mmproj_file,
 )
 
 
@@ -240,3 +242,107 @@ def test_download_gguf_cache_hit_skips_hub_calls(tmp_path, monkeypatch):
         drive_models_dir=tmp_path,
     )
     assert paths == (cached,)
+
+
+def test_resolve_mmproj_file_exact_match_and_missing():
+    repo_files = [
+        "Model-Q4_K_M.gguf",
+        "mmproj-model-bf16.gguf",
+        "subdir/mmproj-Q8_0.gguf",
+    ]
+    assert resolve_mmproj_file(repo_files, "mmproj-model-bf16.gguf") == "mmproj-model-bf16.gguf"
+    assert resolve_mmproj_file(repo_files, "mmproj-Q8_0.gguf") == "subdir/mmproj-Q8_0.gguf"
+    assert resolve_gguf_files(repo_files, quant="Q4_K_M") == ("Model-Q4_K_M.gguf",)
+    with pytest.raises(FileNotFoundError, match="mmproj-missing.gguf"):
+        resolve_mmproj_file(repo_files, "mmproj-missing.gguf")
+
+
+def test_download_and_stage_mmproj_with_model(tmp_path, monkeypatch):
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def list_repo_files(self, repo_id: str):
+            return ["Model-Q4_K_M.gguf", "mmproj-model-bf16.gguf"]
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        dst = Path(local_dir) / filename
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"DATA" * 256)
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    drive_models = tmp_path / "drive_models"
+    model_paths = download_gguf_to_drive("org/repo", "Q4_K_M", None, drive_models)
+    mmproj_drive = download_mmproj_to_drive("org/repo", "mmproj-model-bf16.gguf", drive_models)
+    assert mmproj_drive.name == "mmproj-model-bf16.gguf"
+    assert mmproj_drive.exists()
+
+    ssd_dir = tmp_path / "ssd"
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (100_000, 1_000, 99_000))
+    res = prepare_model_for_serving(
+        model_paths, ssd_dir, prefer_local_ssd=True, mmproj_path=mmproj_drive
+    )
+    assert res.source == "local_ssd"
+    assert res.mmproj_path == ssd_dir / "mmproj-model-bf16.gguf"
+    assert res.mmproj_path.exists()
+
+    res_direct = prepare_model_for_serving(
+        model_paths, ssd_dir, prefer_local_ssd=False, mmproj_path=mmproj_drive
+    )
+    assert res_direct.source == "drive_direct"
+    assert res_direct.mmproj_path == mmproj_drive
+
+
+def test_resolve_gguf_files_matches_four_new_hf_repo_layouts():
+    glm47_files = [
+        "GLM-4.7-Flash-Uncen-Hrt-NEO-CODE-MAX-imat-D_AU-IQ2_M.gguf",
+        "GLM-4.7-Flash-Uncen-Hrt-NEO-CODE-MAX-imat-D_AU-IQ3_M.gguf",
+        "GLM-4.7-Flash-Uncen-Hrt-NEO-CODE-MAX-imat-D_AU-Q4_K_M.gguf",
+        "GLM-4.7-Flash-Uncen-Hrt-NEO-CODE-MAX-imat-D_AU-Q8_0.gguf",
+    ]
+    assert resolve_gguf_files(glm47_files, quant="IQ3_M", fallback_quant="IQ2_M") == (
+        "GLM-4.7-Flash-Uncen-Hrt-NEO-CODE-MAX-imat-D_AU-IQ3_M.gguf",
+    )
+
+    qwen35_files = [
+        "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q8_0.gguf",
+        "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.f16.gguf",
+        "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.mmproj-Q8_0.gguf",
+        "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.mmproj-f16.gguf",
+    ]
+    assert resolve_gguf_files(qwen35_files, quant="Q8_0") == (
+        "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q8_0.gguf",
+    )
+    assert resolve_gguf_files(qwen35_files, quant="f16") == (
+        "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.f16.gguf",
+    )
+    assert resolve_mmproj_file(qwen35_files, "mmproj-Q8_0.gguf") == (
+        "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.mmproj-Q8_0.gguf"
+    )
+
+    glm53_files = [
+        "UD-IQ1_S/GLM-5.3-Flash-UD-IQ1_S-00003-of-00003.gguf",
+        "UD-IQ1_S/GLM-5.3-Flash-UD-IQ1_S-00001-of-00003.gguf",
+        "UD-IQ1_S/GLM-5.3-Flash-UD-IQ1_S-00002-of-00003.gguf",
+        "mmproj-model-bf16.gguf",
+    ]
+    assert resolve_gguf_files(glm53_files, quant="UD-IQ1_S") == (
+        "UD-IQ1_S/GLM-5.3-Flash-UD-IQ1_S-00001-of-00003.gguf",
+        "UD-IQ1_S/GLM-5.3-Flash-UD-IQ1_S-00002-of-00003.gguf",
+        "UD-IQ1_S/GLM-5.3-Flash-UD-IQ1_S-00003-of-00003.gguf",
+    )
+
+    ds_v4_vision_files = [
+        "Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-Q3_K.gguf",
+        "Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-Q4_K.gguf",
+        "mmproj-model-bf16.gguf",
+    ]
+    assert resolve_gguf_files(ds_v4_vision_files, quant="Q3_K") == (
+        "Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-Q3_K.gguf",
+    )

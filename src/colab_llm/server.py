@@ -48,6 +48,7 @@ def build_llama_server_cmd(
     model_res: ModelPathResult,
     host: str = "127.0.0.1",
     port: int = 18080,
+    mmproj_path: Path | None = None,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -93,6 +94,13 @@ def build_llama_server_cmd(
             cmd.extend(["--load-mode", "none"])
         elif has_tensor_override:
             cmd.extend(["--load-mode", "dio"])
+    effective_mmproj = mmproj_path if mmproj_path is not None else model_res.mmproj_path
+    has_mmproj = any(
+        flag == "--mmproj" or flag.startswith("--mmproj=")
+        for flag in profile.extra_flags
+    )
+    if effective_mmproj is not None and not has_mmproj:
+        cmd.extend(["--mmproj", str(effective_mmproj)])
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
     return cmd
