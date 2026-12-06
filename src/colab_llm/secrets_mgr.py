@@ -17,6 +17,14 @@ class SessionSecrets:
     api_key: str
     api_key_source: Literal["colab_secret", "env", "generated"]
 
+    def __repr__(self) -> str:
+        hf_repr = "'***REDACTED***'" if self.hf_token else "None"
+        return (
+            f"SessionSecrets(hf_token={hf_repr}, "
+            f"api_key='***REDACTED***', "
+            f"api_key_source={self.api_key_source!r})"
+        )
+
 
 def _default_colab_getter(name: str) -> str | None:
     try:
