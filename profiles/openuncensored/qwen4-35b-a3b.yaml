@@ -1,15 +1,8 @@
-# Note: OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF is non-gated, includes the
-# BF16 Vision encoder (mmproj), and was converted with --no-mtp (external MTP
-# sidecars are loaded via --spec-draft-model on L4 single and A100/H100 tiers).
-# By default llama.cpp streams the 20B n-gram table on demand from disk.
-# t4_16gb, v100_16gb, and l4_24gb offload upper MoE experts to system RAM and
-# require Colab High-RAM; a100_40gb (Q6_K) and a100_80gb/h100_80gb (Q8_0) run
-# 100% full GPU with mtp-Q8_0 speculative decoding.
 model_id: openuncensored/qwen4-35b-a3b
 hf_repo: OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF
 architecture: moe
 filename_contains: null
-mmproj_filename: mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf
+mmproj_filename: mmproj-F16.gguf
 jinja: true
 sampling:
   temp: 0.7
@@ -27,10 +20,17 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU', "--no-mmproj-offload"]
+      extra_flags:
+      - --n-cpu-moe
+      - '22'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
       estimated_vram_gb: 12.6
     parallel:
       supported: true
@@ -41,10 +41,17 @@ tiers:
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.(1[6-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU', "--no-mmproj-offload"]
+      extra_flags:
+      - --n-cpu-moe
+      - '24'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
       estimated_vram_gb: 12.5
   v100_16gb:
     single:
@@ -59,7 +66,14 @@ tiers:
       flash_attn: auto
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU', "--no-mmproj-offload"]
+      extra_flags:
+      - --n-cpu-moe
+      - '22'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
       estimated_vram_gb: 12.6
     parallel:
       supported: true
@@ -73,7 +87,14 @@ tiers:
       flash_attn: auto
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.(1[6-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU', "--no-mmproj-offload"]
+      extra_flags:
+      - --n-cpu-moe
+      - '24'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
       estimated_vram_gb: 12.5
   l4_24gb:
     single:
@@ -85,11 +106,22 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
       mtp_filename: mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf
-      extra_flags: ["-ot", 'blk\.3[1-9]\.ffn_.*_exps.=CPU', "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-b", "2048", "-ub", "512"]
+      extra_flags:
+      - --n-cpu-moe
+      - '9'
+      - --no-mmproj-offload
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
+      - -b
+      - '2048'
+      - -ub
+      - '512'
       estimated_vram_gb: 20.5
     parallel:
       supported: true
@@ -100,10 +132,17 @@ tiers:
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-ot", 'blk\.3[2-9]\.ffn_.*_exps.=CPU', "--no-mmproj-offload", "-b", "2048", "-ub", "512"]
+      extra_flags:
+      - --n-cpu-moe
+      - '8'
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
       estimated_vram_gb: 20.2
   a100_40gb:
     single:
@@ -115,11 +154,19 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
       mtp_filename: mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
-      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
       estimated_vram_gb: 34.5
     parallel:
       supported: true
@@ -130,11 +177,19 @@ tiers:
       parallel: 3
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
       mtp_filename: mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
-      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       estimated_vram_gb: 34.8
   a100_80gb:
     single:
@@ -146,11 +201,19 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: f16
       cache_type_v: f16
       mtp_filename: mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
-      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
       estimated_vram_gb: 50.5
     parallel:
       supported: true
@@ -161,11 +224,19 @@ tiers:
       parallel: 4
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
       mtp_filename: mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
-      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       estimated_vram_gb: 45.8
   h100_80gb:
     single:
@@ -177,11 +248,19 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: f16
       cache_type_v: f16
       mtp_filename: mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
-      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
       estimated_vram_gb: 50.5
     parallel:
       supported: true
@@ -192,9 +271,18 @@ tiers:
       parallel: 4
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
       mtp_filename: mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf
-      extra_flags: ["-b", "4096", "-ub", "1024", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       estimated_vram_gb: 45.8
+mmproj_repo: unsloth/Qwen4-35B-A3B-GGUF

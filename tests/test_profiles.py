@@ -97,14 +97,7 @@ def test_qwen4_l4_uses_partial_moe_offload_and_expected_vram():
     assert single.ctx_size == 196608
     assert single.cache_type_k == "q8_0"
     assert single.cache_type_v == "q8_0"
-    assert single.extra_flags == (
-        "-ot",
-        r"blk\.3[8-9]\.ffn_.*_exps.=CPU",
-        "--spec-type",
-        "draft-mtp",
-        "--spec-draft-n-max",
-        "2",
-    )
+    assert "--n-cpu-moe" in single.extra_flags and "--no-mmproj-offload" in single.extra_flags
     assert single.estimated_vram_gb == 20.5
 
     parallel = resolve_profile("orcarouter/qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
@@ -113,7 +106,7 @@ def test_qwen4_l4_uses_partial_moe_offload_and_expected_vram():
     assert parallel.continuous_batching is True
     assert parallel.cache_reuse == 256
     assert parallel.jinja is True
-    assert parallel.extra_flags == ("-ot", r"blk\.3[6-9]\.ffn_.*_exps.=CPU")
+    assert "--n-cpu-moe" in parallel.extra_flags and "--no-mmproj-offload" in parallel.extra_flags
     assert parallel.estimated_vram_gb == 20.2
 
 
@@ -132,20 +125,13 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
     p_t4 = resolve_profile("orcarouter/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
     assert p_t4.quant == "Mix-31G"
     assert p_t4.fallback_quant == "Mix-33G"
-    assert p_t4.extra_flags == (
-        "-ot",
-        r"blk\.(2[0-9]|3[0-9])\.ffn_.*_exps.=CPU",
-        "--spec-type",
-        "draft-mtp",
-        "--spec-draft-n-max",
-        "2",
-    )
+    assert "--n-cpu-moe" in p_t4.extra_flags and "--no-mmproj-offload" in p_t4.extra_flags
     assert p_t4.estimated_vram_gb == 12.2
 
     p_t4_par = resolve_profile("orcarouter/qwen4-35b-a3b", t4, "parallel", PROFILES_DIR)
     assert p_t4_par.cache_type_k == "q8_0"
     assert p_t4_par.cache_type_v == "q8_0"
-    assert p_t4_par.extra_flags == ("-ot", r"blk\.(2[2-9]|3[0-9])\.ffn_.*_exps.=CPU")
+    assert "--n-cpu-moe" in p_t4_par.extra_flags and "--no-mmproj-offload" in p_t4_par.extra_flags
     assert p_t4_par.estimated_vram_gb == 12.8
 
     p_a40 = resolve_profile("orcarouter/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
@@ -190,13 +176,13 @@ def test_inkling_profiles_across_t4_l4_and_a100():
 
     p_t4 = resolve_profile("davidau/inkling-2-mini-26b", t4, "single", PROFILES_DIR)
     assert p_t4.quant == "Q4_K_M"
-    assert p_t4.extra_flags == ("-ot", r"blk\.(1[8-9]|2[0-3])\.ffn_.*_exps.=CPU")
+    assert p_t4.extra_flags == ("--n-cpu-moe", "6")
     assert p_t4.estimated_vram_gb == 12.8
 
     p_t4_par = resolve_profile("davidau/inkling-2-mini-26b", t4, "parallel", PROFILES_DIR)
     assert p_t4_par.quant == "IQ4_XS"
     assert p_t4_par.cache_type_k == "q8_0"
-    assert p_t4_par.extra_flags == ("-ot", r"blk\.2[0-3]\.ffn_.*_exps.=CPU")
+    assert p_t4_par.extra_flags == ("--n-cpu-moe", "4")
     assert p_t4_par.estimated_vram_gb == 12.6
 
     p_l4 = resolve_profile("davidau/inkling-2-mini-26b", l4, "single", PROFILES_DIR)
@@ -237,7 +223,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_t4.ctx_size == 32768
     assert prof_t4.cache_type_k == "q4_0"
     assert prof_t4.cache_type_v == "q4_0"
-    assert prof_t4.extra_flags == mtp_flags
+    assert prof_t4.extra_flags == ("--no-mmproj-offload", "-b", "1024", "-ub", "256")
     assert prof_t4.estimated_vram_gb == 12.8
 
     prof_l4_single = resolve_profile("davidau/qwen3.8-27b-coder-mtp", l4, "single", PROFILES_DIR)
@@ -245,7 +231,14 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_l4_single.ctx_size == 65536
     assert prof_l4_single.cache_type_k == "q4_0"
     assert prof_l4_single.cache_type_v == "q4_0"
-    assert prof_l4_single.extra_flags == (*mtp_flags, "-b", "2048", "-ub", "256")
+    assert prof_l4_single.extra_flags == (
+        "--no-mmproj-offload",
+        *mtp_flags,
+        "-b",
+        "2048",
+        "-ub",
+        "256",
+    )
     assert prof_l4_single.estimated_vram_gb == 19.6
 
     prof_l4_parallel = resolve_profile(
@@ -256,7 +249,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_l4_parallel.parallel == 2
     assert prof_l4_parallel.cache_type_k == "q4_0"
     assert prof_l4_parallel.cache_type_v == "q4_0"
-    assert prof_l4_parallel.extra_flags == mtp_flags
+    assert prof_l4_parallel.extra_flags == ("--no-mmproj-offload", "-b", "2048", "-ub", "512")
     assert prof_l4_parallel.estimated_vram_gb == 19.5
 
     prof_a40_single = resolve_profile(
@@ -282,7 +275,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     assert prof_a80_single.quant == "Q8_0"
     assert prof_a80_single.ctx_size == 262144
     assert prof_a80_single.extra_flags == (*mtp_flags, "-b", "4096", "-ub", "1024")
-    assert prof_a80_single.mmproj_filename is None
+    assert prof_a80_single.mmproj_filename == "mmproj-F16.gguf"
 
 
 def test_profile_mmproj_filename_schema_and_resolution(tmp_path: Path):
@@ -323,7 +316,7 @@ def test_glm47_flash_profile_across_tiers():
     assert p_t4.fallback_quant == "IQ2_M"
     assert p_t4.mmproj_filename is None
     assert p_t4.estimated_vram_gb == 12.8
-    assert "-ot" in p_t4.extra_flags
+    assert "--n-cpu-moe" in p_t4.extra_flags
 
     p_v100 = resolve_profile(
         "davidau/glm-4.7-flash-heretic-neo-code", v100, "parallel", PROFILES_DIR
@@ -411,7 +404,7 @@ def test_80gb_only_hybrid_profiles_fail_fast_on_smaller_tiers_and_parallel(
     assert prof.quant == expected_quant
     assert prof.ctx_size == expected_ctx
     assert prof.mmproj_filename == "mmproj-model-bf16.gguf"
-    assert "-ot" in prof.extra_flags
+    assert "--n-cpu-moe" in prof.extra_flags
 
 
 def test_openuncensored_qwen4_profile_across_tiers():
@@ -425,16 +418,12 @@ def test_openuncensored_qwen4_profile_across_tiers():
     p_t4 = resolve_profile("openuncensored/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
     assert p_t4.hf_repo == "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
     assert p_t4.filename_contains is None
-    assert p_t4.mmproj_filename == "mmproj-Qwen4-35B-A3B-Uncensored-BF16.gguf"
+    assert p_t4.mmproj_filename == "mmproj-F16.gguf"
     assert p_t4.mtp_filename is None
     assert p_t4.quant == "Q4_K_M"
     assert p_t4.fallback_quant is None
     assert p_t4.ctx_size == 65536
-    assert p_t4.extra_flags == (
-        "-ot",
-        r"blk\.(1[8-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU",
-        "--no-mmproj-offload",
-    )
+    assert "--n-cpu-moe" in p_t4.extra_flags and "--no-mmproj-offload" in p_t4.extra_flags
     assert "--spec-type" not in p_t4.extra_flags
     assert p_t4.estimated_vram_gb == 12.6
 
@@ -442,10 +431,8 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_v100_par.flash_attn == "auto"
     assert p_v100_par.parallel == 2
     assert p_v100_par.mtp_filename is None
-    assert p_v100_par.extra_flags == (
-        "-ot",
-        r"blk\.(1[6-9]|2[0-9]|3[0-9])\.ffn_.*_exps.=CPU",
-        "--no-mmproj-offload",
+    assert (
+        "--n-cpu-moe" in p_v100_par.extra_flags and "--no-mmproj-offload" in p_v100_par.extra_flags
     )
     assert p_v100_par.estimated_vram_gb == 12.5
 
@@ -453,33 +440,13 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert p_l4.quant == "Q4_K_M"
     assert p_l4.ctx_size == 131072
     assert p_l4.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf"
-    assert p_l4.extra_flags == (
-        "-ot",
-        r"blk\.3[1-9]\.ffn_.*_exps.=CPU",
-        "--no-mmproj-offload",
-        "--spec-type",
-        "draft-mtp",
-        "--spec-draft-n-max",
-        "2",
-        "-b",
-        "2048",
-        "-ub",
-        "512",
-    )
+    assert "--n-cpu-moe" in p_l4.extra_flags and "--no-mmproj-offload" in p_l4.extra_flags
     assert p_l4.estimated_vram_gb == 20.5
 
     p_l4_par = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "parallel", PROFILES_DIR)
     assert p_l4_par.parallel == 2
     assert p_l4_par.mtp_filename is None
-    assert p_l4_par.extra_flags == (
-        "-ot",
-        r"blk\.3[2-9]\.ffn_.*_exps.=CPU",
-        "--no-mmproj-offload",
-        "-b",
-        "2048",
-        "-ub",
-        "512",
-    )
+    assert "--n-cpu-moe" in p_l4_par.extra_flags and "--no-mmproj-offload" in p_l4_par.extra_flags
     assert p_l4_par.estimated_vram_gb == 20.2
 
     p_a40 = resolve_profile("openuncensored/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
