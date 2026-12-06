@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import zipfile
 
 import pytest
 
@@ -403,3 +404,97 @@ def test_session_log_manager_records_and_syncs_request_metrics(tmp_path: Path) -
     assert index_row["prompt_eval_tok_s_weighted"] == pytest.approx(800.0, rel=1e-4)
     assert index_row["eval_tok_s_weighted"] == pytest.approx(50.0, rel=1e-4)
     assert index_row["ttft_ms_avg"] == pytest.approx(320.0, rel=1e-4)
+
+
+def test_session_log_manager_none_storage_skips_mirror_and_index(tmp_path: Path) -> None:
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path / "live",
+        storage_logs_dir=None,
+        register_atexit=False,
+    )
+    assert mgr.mirror_dir is None
+    assert mgr.index_path is None
+
+    mgr.record_timing("server_ready", 12.5)
+    mgr.server_log_path.write_text("0.10.000.000 I srv  server_run_i: model loaded\n", encoding="utf-8")
+
+    assert mgr.sync(phase="startup", status="running") is True
+    summary_running = json.loads(mgr.summary_path.read_text(encoding="utf-8"))
+    assert summary_running["status"] == "running"
+    assert summary_running["timings_s"]["server_ready"] == 12.5
+
+    assert mgr.finalize(status="stopped") is True
+    summary_final = json.loads(mgr.summary_path.read_text(encoding="utf-8"))
+    assert summary_final["status"] == "stopped"
+    assert summary_final["ended_at_utc"] is not None
+
+    # No mirror directory or runs_index.jsonl created anywhere under tmp_path
+    assert list(tmp_path.rglob("runs_index.jsonl")) == []
+    assert list(tmp_path.rglob("runs")) == []
+
+
+def test_export_redacted_zip_contains_redacted_files(tmp_path: Path) -> None:
+    secret_key = "sk-zip-secret-12345"
+    hf_token = "hf_ZipSecretToken999"
+    bearer_secret = "unlisted-bearer-token-xyz"
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path / "live",
+        storage_logs_dir=None,
+        secrets_to_redact=[secret_key, hf_token],
+        register_atexit=False,
+    )
+    mgr.set_llama_cmd(["/content/bin/llama-server", "--api-key", secret_key])
+    mgr.record_request_metrics(
+        RequestMetric(
+            ts_utc="2026-12-06T02:00:00Z",
+            endpoint="/v1/chat/completions",
+            model="qwen4-35b-a3b",
+            stream=True,
+            status_code=200,
+            ttft_ms=150.0,
+            total_duration_ms=1150.0,
+            cached_input_tokens=500,
+            prompt_eval_tokens=100,
+            input_tokens_total=600,
+            output_tokens=50,
+            cache_hit_rate_pct=83.33,
+            prompt_eval_ms=125.0,
+            eval_ms=1000.0,
+            prompt_eval_tok_s=800.0,
+            eval_tok_s=50.0,
+            finish_reason="stop",
+            client_disconnected=False,
+        )
+    )
+    mgr.server_log_path.write_text(
+        f"Authorization: Bearer {bearer_secret}\n"
+        f"api_key={secret_key}\n"
+        "0.10.000.000 I srv  server_run_i: model loaded\n",
+        encoding="utf-8",
+    )
+    mgr.cloudflared_log_path.write_text(f"token={hf_token}\n", encoding="utf-8")
+    (mgr.live_dir / "ignore_me.tmp").write_text("temporary\n", encoding="utf-8")
+
+    zip_path = mgr.export_redacted_zip()
+    assert zip_path == mgr.live_dir.parent / f"{mgr.run_id}_logs.zip"
+    assert zip_path.exists()
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = set(zf.namelist())
+        assert "run_summary.json" in names
+        assert "requests_metrics.jsonl" in names
+        assert "llama-server.log" in names
+        assert "cloudflared.log" in names
+        assert "ignore_me.tmp" not in names
+
+        for name in names:
+            content = zf.read(name).decode("utf-8")
+            assert secret_key not in content
+            assert hf_token not in content
+            assert bearer_secret not in content
+
+        summary = json.loads(zf.read("run_summary.json").decode("utf-8"))
+        assert summary["run_id"] == mgr.run_id
+        assert summary["request_metrics"]["requests_total"] == 1

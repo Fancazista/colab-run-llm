@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import threading
 from typing import Any, Literal
+import zipfile
 
 from colab_llm.secrets_mgr import redact
 
@@ -318,14 +319,16 @@ class SessionLogManager:
         self,
         metadata: RunMetadata,
         live_root: Path = Path("/content/logs"),
-        storage_logs_dir: Path = Path("/content/colab-llm/logs"),
+        storage_logs_dir: Path | None = None,
         secrets_to_redact: Sequence[str | None] = (),
         register_atexit: bool = True,
     ) -> None:
         self._metadata = metadata
         self._live_dir = Path(live_root) / metadata.run_id
-        self._storage_logs_dir = Path(storage_logs_dir)
-        self._mirror_dir = self._storage_logs_dir / "runs" / metadata.run_id
+        self._storage_logs_dir: Path | None = Path(storage_logs_dir) if storage_logs_dir is not None else None
+        self._mirror_dir: Path | None = (
+            self._storage_logs_dir / "runs" / metadata.run_id if self._storage_logs_dir is not None else None
+        )
         self._secrets: tuple[str | None, ...] = tuple(secrets_to_redact)
         self._status: RunStatus = "starting"
         self._ended_at_utc: str | None = None
@@ -349,7 +352,7 @@ class SessionLogManager:
         return self._live_dir
 
     @property
-    def mirror_dir(self) -> Path:
+    def mirror_dir(self) -> Path | None:
         return self._mirror_dir
 
     @property
@@ -377,8 +380,8 @@ class SessionLogManager:
         return self._live_dir / "run_summary.json"
 
     @property
-    def index_path(self) -> Path:
-        return self._storage_logs_dir / "runs_index.jsonl"
+    def index_path(self) -> Path | None:
+        return self._storage_logs_dir / "runs_index.jsonl" if self._storage_logs_dir is not None else None
 
     def next_server_log_path(self) -> Path:
         """Rotate an existing llama-server.log to llama-server.restart-N.log and return a clean path."""
@@ -494,6 +497,9 @@ class SessionLogManager:
         summary_json = redact_text(json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets)
         _atomic_write_text(self.summary_path, summary_json)
 
+        if self._mirror_dir is None or self._storage_logs_dir is None:
+            return True
+
         try:
             self._mirror_dir.mkdir(parents=True, exist_ok=True)
             for src in sorted(self._live_dir.iterdir()):
@@ -507,7 +513,7 @@ class SessionLogManager:
                 else:
                     dest.write_text(redacted, encoding="utf-8")
 
-            if phase in ("startup", "final"):
+            if phase in ("startup", "final") and self.index_path is not None:
                 index_row = self._build_index_row(phase=phase, summary=summary)
                 line = redact_text(json.dumps(index_row, separators=(",", ":")) + "\n", self._secrets)
                 self._storage_logs_dir.mkdir(parents=True, exist_ok=True)
@@ -517,6 +523,27 @@ class SessionLogManager:
         except OSError as exc:
             self.record_event("sync_error", phase=phase, details={"error": str(exc)})
             return False
+
+    def export_redacted_zip(
+        self,
+        dest_zip_path: Path | None = None,
+        status: RunStatus | None = None,
+    ) -> Path:
+        """Update run_summary.json in live_dir and write a redacted .zip archive of all live files."""
+        summary = self.build_summary(status=status)
+        summary_json = redact_text(json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets)
+        _atomic_write_text(self.summary_path, summary_json)
+
+        zip_path = Path(dest_zip_path) if dest_zip_path is not None else self._live_dir.parent / f"{self.run_id}_logs.zip"
+        zip_path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for src in sorted(self._live_dir.iterdir()):
+                if not src.is_file() or src.name.endswith(".tmp"):
+                    continue
+                raw = src.read_text(encoding="utf-8", errors="replace")
+                redacted = redact_text(raw, self._secrets)
+                zf.writestr(src.name, redacted.encode("utf-8"))
+        return zip_path
 
     def finalize(self, status: RunStatus = "stopped") -> bool:
         """Idempotently mark the run ended and perform the final redacted sync."""
