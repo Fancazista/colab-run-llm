@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 import json
 import os
 from pathlib import Path
@@ -13,8 +13,8 @@ from typing import Any
 import urllib.error
 import urllib.request
 
+from colab_llm.logging_mgr import redact_text
 from colab_llm.profiles import ResolvedProfile
-from colab_llm.secrets_mgr import redact
 from colab_llm.storage import ModelPathResult
 
 HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
@@ -120,6 +120,7 @@ def start_llama_server(
     log_path: Path | None = None,
     host: str = "127.0.0.1",
     port: int = 18080,
+    truncate_log: bool = False,
 ) -> subprocess.Popen:
     """Launch llama-server as a background subprocess bound to loopback."""
     ensure_port_available(host, port)
@@ -127,7 +128,8 @@ def start_llama_server(
     env = build_llama_server_env(api_key, lib_dir=binary.parent)
     if log_path is not None:
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        with log_path.open("ab") as log_fh:
+        mode = "wb" if truncate_log else "ab"
+        with log_path.open(mode) as log_fh:
             return subprocess.Popen(cmd, env=env, stdout=log_fh, stderr=subprocess.STDOUT)
     return subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
@@ -140,6 +142,7 @@ def wait_for_server_ready(
     http_get: HttpGetFn = _default_http_get,
     process: subprocess.Popen | None = None,
     log_path: Path | None = None,
+    extra_secrets: Sequence[str | None] = (),
 ) -> dict[str, Any]:
     """Poll /health until HTTP 200, then verify authenticated GET /v1/models."""
     root = base_url.rstrip("/")
@@ -153,7 +156,7 @@ def wait_for_server_ready(
                 tail = ""
                 if log_path is not None and log_path.exists():
                     lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-                    tail = redact("\n".join(lines[-20:]), [api_key])
+                    tail = redact_text("\n".join(lines[-20:]), [api_key, *extra_secrets])
                 msg = f"llama-server exited prematurely with code {exit_code}"
                 if tail:
                     msg = f"{msg}\nLast log lines:\n{tail}"

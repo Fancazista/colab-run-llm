@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import threading
 import time
 import urllib.error
@@ -203,3 +204,75 @@ def test_non_streaming_get_models_forwards_auth_status_and_forces_connection_clo
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2)
+
+
+def test_proxy_logs_events_and_never_leaks_authorization(tmp_path: Path) -> None:
+    state = _FakeUpstreamState()
+    state.delay_s = 0.15
+    upstream, upstream_thread = _start_fake_upstream(state)
+    events: list[tuple[str, dict[str, object]]] = []
+    log_file = tmp_path / "proxy.log"
+
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.05,
+        log_path=log_file,
+        on_event=lambda name, details: events.append((name, details)),
+    )
+    proxy.start()
+    try:
+        # 1) Trigger auth_failed (401)
+        body = json.dumps({"model": "test-model", "stream": True, "messages": []}).encode("utf-8")
+        req_401 = urllib.request.Request(
+            f"http://127.0.0.1:{proxy.port}/v1/chat/completions",
+            data=body,
+            headers={"Content-Type": "application/json", "Authorization": "Bearer wrong-secret-xyz"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req_401, timeout=5)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 401
+
+        # 2) Trigger sse_keepalive
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+        )
+        resp = conn.getresponse()
+        _ = resp.read()
+        conn.close()
+
+        # 3) Stop upstream to trigger upstream_error (502)
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+        req_502 = urllib.request.Request(f"http://127.0.0.1:{proxy.port}/v1/models", method="GET")
+        try:
+            urllib.request.urlopen(req_502, timeout=5)
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 502
+
+        event_names = [name for name, _ in events]
+        assert "auth_failed" in event_names
+        assert "sse_keepalive" in event_names
+        assert "upstream_error" in event_names
+
+        log_text = log_file.read_text(encoding="utf-8")
+        assert state.api_key not in log_text
+        assert "wrong-secret-xyz" not in log_text
+        assert "Authorization" not in log_text
+        parsed = [json.loads(line) for line in log_text.splitlines() if line.strip()]
+        assert any(row["event"] == "auth_failed" for row in parsed)
+        assert any(row["event"] == "sse_keepalive" for row in parsed)
+        assert any(row["event"] == "upstream_error" for row in parsed)
+    finally:
+        proxy.stop()

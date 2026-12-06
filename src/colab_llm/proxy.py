@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime, timezone
 import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
 import queue
 import threading
+from typing import Any
 from urllib.parse import urlsplit
+
+from colab_llm.logging_mgr import redact_text
 
 _SSE_STREAM_PATHS = frozenset({"/v1/chat/completions", "/v1/completions"})
 _HOP_BY_HOP_HEADERS = frozenset(
@@ -85,6 +91,8 @@ class KeepaliveProxyServer:
         api_key: str = "",
         keepalive_interval_s: float = 15.0,
         upstream_timeout_s: float = 600.0,
+        log_path: Path | None = None,
+        on_event: Callable[[str, dict[str, Any]], None] | None = None,
     ) -> None:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
@@ -93,8 +101,27 @@ class KeepaliveProxyServer:
         self._api_key = api_key
         self._keepalive_interval_s = keepalive_interval_s
         self._upstream_timeout_s = upstream_timeout_s
+        self._log_path = Path(log_path) if log_path is not None else None
+        self._on_event = on_event
+        self._log_lock = threading.Lock()
         self._server: _ReusableThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+
+    def _emit_event(self, event: str, details: dict[str, Any] | None = None) -> None:
+        payload_details = dict(details) if details else {}
+        if self._log_path is not None:
+            record = {
+                "ts_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "event": event,
+                "details": payload_details,
+            }
+            line = redact_text(json.dumps(record, separators=(",", ":")) + "\n", [self._api_key])
+            with self._log_lock:
+                self._log_path.parent.mkdir(parents=True, exist_ok=True)
+                with self._log_path.open("a", encoding="utf-8") as fh:
+                    fh.write(line)
+        if self._on_event is not None:
+            self._on_event(event, payload_details)
 
     @property
     def port(self) -> int:
@@ -163,6 +190,7 @@ class KeepaliveProxyServer:
 
             def _handle_sse_stream(self, body: bytes) -> None:
                 if not _is_valid_bearer(self.headers.get("Authorization"), proxy._api_key):
+                    proxy._emit_event("auth_failed", {"method": self.command, "path": urlsplit(self.path).path})
                     self._send_json_error(401, "Invalid API key", "authentication_error")
                     return
 
@@ -210,6 +238,7 @@ class KeepaliveProxyServer:
                         try:
                             item = chunk_queue.get(timeout=proxy._keepalive_interval_s)
                         except queue.Empty:
+                            proxy._emit_event("sse_keepalive", {"path": urlsplit(self.path).path})
                             self.wfile.write(b": keepalive\n\n")
                             self.wfile.flush()
                             continue
@@ -217,11 +246,18 @@ class KeepaliveProxyServer:
                         if item is None:
                             break
                         if isinstance(item, Exception):
+                            proxy._emit_event(
+                                "upstream_error",
+                                {"path": urlsplit(self.path).path, "error": str(item)},
+                            )
                             break
                         self.wfile.write(item)
                         self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+                except (BrokenPipeError, ConnectionResetError) as exc:
+                    proxy._emit_event(
+                        "client_disconnect",
+                        {"path": urlsplit(self.path).path, "error": type(exc).__name__},
+                    )
 
             def _handle_transparent(self, body: bytes) -> None:
                 upstream_headers = _build_upstream_headers(
@@ -258,6 +294,10 @@ class KeepaliveProxyServer:
                         self.wfile.write(resp_body)
                         self.wfile.flush()
                 except (OSError, http.client.HTTPException) as exc:
+                    proxy._emit_event(
+                        "upstream_error",
+                        {"method": self.command, "path": urlsplit(self.path).path, "error": str(exc)},
+                    )
                     self._send_json_error(502, f"Upstream error: {exc}", "upstream_error")
                 finally:
                     conn.close()

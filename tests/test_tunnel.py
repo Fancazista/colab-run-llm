@@ -7,6 +7,7 @@ from colab_llm.tunnel import (
     SessionWatchdog,
     build_cloudflared_cmd,
     extract_trycloudflare_url,
+    start_quick_tunnel,
     verify_tunnel_auth,
 )
 
@@ -133,3 +134,73 @@ def test_verify_tunnel_auth_default_poll_interval_is_half_second():
         sleep_fn=sleeps.append,
     )
     assert sleeps == [0.5]
+
+
+def test_start_quick_tunnel_drains_output_to_log_path_after_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import io
+    import time
+
+    log_file = tmp_path / "cloudflared.log"
+    lines = [
+        "2026-12-06 INF Starting tunnel\n",
+        "2026-12-06 INF | https://alpha-beta-gamma.trycloudflare.com |\n",
+        "2026-12-06 INF Registered tunnel connection connIndex=0\n",
+        "2026-12-06 ERR Connection lost, reconnecting\n",
+    ]
+
+    class _FakeProc:
+        def __init__(self) -> None:
+            self.stdout = io.StringIO("".join(lines))
+            self.returncode = 0
+
+        def poll(self):
+            return None
+
+        def terminate(self) -> None:
+            pass
+
+    monkeypatch.setattr("colab_llm.tunnel.subprocess.Popen", lambda *a, **kw: _FakeProc())
+    proc, url = start_quick_tunnel(Path("/bin/cloudflared"), local_port=18081, timeout_s=5.0, log_path=log_file)
+    assert url == "https://alpha-beta-gamma.trycloudflare.com"
+    assert proc is not None
+
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if log_file.exists() and "Connection lost, reconnecting" in log_file.read_text(encoding="utf-8"):
+            break
+        time.sleep(0.02)
+
+    logged = log_file.read_text(encoding="utf-8")
+    assert "Starting tunnel" in logged
+    assert "alpha-beta-gamma.trycloudflare.com" in logged
+    assert "Connection lost, reconnecting" in logged
+
+
+def test_watchdog_invokes_restart_callbacks():
+    dead_server = MagicMock()
+    dead_server.poll.return_value = 1
+    new_server = MagicMock()
+    new_server.poll.return_value = None
+
+    dead_tunnel = MagicMock()
+    dead_tunnel.poll.return_value = 1
+    new_tunnel = MagicMock()
+    new_tunnel.poll.return_value = None
+
+    server_cb = MagicMock()
+    tunnel_cb = MagicMock()
+
+    wd = SessionWatchdog(
+        server_proc=dead_server,
+        tunnel_proc=dead_tunnel,
+        restart_server=MagicMock(return_value=new_server),
+        restart_tunnel=MagicMock(return_value=(new_tunnel, "https://cb-url.trycloudflare.com")),
+        on_server_restart=server_cb,
+        on_tunnel_restart=tunnel_cb,
+    )
+    new_url = wd.check_and_recover()
+    assert new_url == "https://cb-url.trycloudflare.com"
+    server_cb.assert_called_once()
+    tunnel_cb.assert_called_once_with("https://cb-url.trycloudflare.com")

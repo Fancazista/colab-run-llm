@@ -8,6 +8,7 @@ from colab_llm.server import (
     build_llama_server_cmd,
     build_llama_server_env,
     ensure_port_available,
+    start_llama_server,
     wait_for_server_ready,
 )
 from colab_llm.storage import ModelPathResult
@@ -211,3 +212,68 @@ def test_wait_for_server_ready_default_poll_interval_is_half_second():
     import inspect
 
     assert inspect.signature(wait_for_server_ready).parameters["poll_interval_s"].default == 0.5
+
+
+def test_start_llama_server_truncate_log_overwrites_previous_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    log_file = tmp_path / "llama-server.log"
+    log_file.write_text("stale error from previous run\n", encoding="utf-8")
+
+    def _fake_popen(cmd, env=None, stdout=None, stderr=None):
+        stdout.write(b"fresh run output\n")
+        stdout.flush()
+        return object()
+
+    monkeypatch.setattr("colab_llm.server.ensure_port_available", lambda host, port: None)
+    monkeypatch.setattr("colab_llm.server.subprocess.Popen", _fake_popen)
+
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    mres = ModelPathResult(
+        model_path=tmp_path / "m.gguf",
+        shard_paths=(tmp_path / "m.gguf",),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    start_llama_server(
+        binary=tmp_path / "llama-server",
+        profile=prof,
+        model_res=mres,
+        api_key="tok123",
+        log_path=log_file,
+        truncate_log=True,
+    )
+    content = log_file.read_text(encoding="utf-8")
+    assert "stale error" not in content
+    assert "fresh run output" in content
+
+
+def test_wait_for_server_ready_redacts_extra_secrets_and_auth_headers(tmp_path: Path):
+    class _ExitedProc:
+        def poll(self) -> int:
+            return 2
+
+    log_file = tmp_path / "llama-server.log"
+    log_file.write_text(
+        "Authorization: Bearer unlisted-tok\n"
+        "hf_MySecretToken123 extra-secret-val\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        wait_for_server_ready(
+            "http://127.0.0.1:18080",
+            api_key="tok123",
+            timeout_s=5.0,
+            poll_interval_s=0.0,
+            http_get=lambda url, headers, timeout_s: (503, {}),
+            process=_ExitedProc(),  # type: ignore[arg-type]
+            log_path=log_file,
+            extra_secrets=["extra-secret-val"],
+        )
+
+    err = str(exc_info.value)
+    assert "unlisted-tok" not in err
+    assert "hf_MySecretToken123" not in err
+    assert "extra-secret-val" not in err
+    assert "***REDACTED***" in err

@@ -44,7 +44,11 @@ python scripts/update_clients.py \
 - `--client hermes` updates `~/.hermes/config.yaml` (requires `--ctx >= 64000`)
 - `--client all` updates both atomically with `.bak` backups
 
-## 4. Local Tests
+## 4. Session Logging & Cross-Run Analytics
+
+Each Colab session writes live logs to local SSD (`/content/logs/<run_id>/`) and syncs redacted copies to `<storage_root>/logs/runs/<run_id>/` (`llama-server.log`, `cloudflared.log`, `proxy.log`, `session_events.jsonl`, `run_summary.json`) at startup, periodically in the watchdog, and on shutdown (`finally`/`atexit`). All secrets (`LLM_API_KEY`, `HF_TOKEN`, `GITHUB_TOKEN`, `Authorization` headers) are automatically redacted before persistence. A flat append-only index is maintained at `<storage_root>/logs/runs_index.jsonl` for cross-run analysis with `jq` or `pandas`.
+
+## 5. Local Tests
 
 ```bash
 uv run --no-project --with pytest --with pyyaml --with jsonschema pytest -v

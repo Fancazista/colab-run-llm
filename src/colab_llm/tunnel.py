@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+import queue
 import re
 import subprocess
+import threading
 import time
 from typing import Any
 
@@ -35,8 +37,9 @@ def start_quick_tunnel(
     cloudflared_bin: Path,
     local_port: int = 8080,
     timeout_s: float = 45.0,
+    log_path: Path | None = None,
 ) -> tuple[subprocess.Popen, str]:
-    """Start cloudflared Quick Tunnel and wait until its ephemeral trycloudflare URL is printed."""
+    """Start cloudflared Quick Tunnel, drain stdout continuously, and wait for its URL."""
     cmd = build_cloudflared_cmd(cloudflared_bin, local_port=local_port)
     proc = subprocess.Popen(
         cmd,
@@ -45,21 +48,43 @@ def start_quick_tunnel(
         text=True,
         bufsize=1,
     )
-    deadline = time.monotonic() + timeout_s
     assert proc.stdout is not None
-    while time.monotonic() < deadline:
-        line = proc.stdout.readline()
-        if not line:
-            if proc.poll() is not None:
-                raise RuntimeError(f"cloudflared exited early with code {proc.returncode}")
-            time.sleep(0.1)
-            continue
-        url = extract_trycloudflare_url(line)
-        if url:
-            return proc, url
+    url_queue: queue.Queue[str | None] = queue.Queue()
 
-    proc.terminate()
-    raise TimeoutError(f"Timed out waiting for trycloudflare.com URL after {timeout_s}s")
+    def _drain_stdout() -> None:
+        url_sent = False
+        log_fh = None
+        try:
+            if log_path is not None:
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_fh = log_path.open("a", encoding="utf-8")
+            assert proc.stdout is not None
+            for line in iter(proc.stdout.readline, ""):
+                if log_fh is not None:
+                    log_fh.write(line)
+                    log_fh.flush()
+                if not url_sent:
+                    found = extract_trycloudflare_url(line)
+                    if found:
+                        url_sent = True
+                        url_queue.put(found)
+        finally:
+            if not url_sent:
+                url_queue.put(None)
+            if log_fh is not None:
+                log_fh.close()
+
+    threading.Thread(target=_drain_stdout, daemon=True).start()
+
+    try:
+        url = url_queue.get(timeout=timeout_s)
+    except queue.Empty:
+        proc.terminate()
+        raise TimeoutError(f"Timed out waiting for trycloudflare.com URL after {timeout_s}s") from None
+
+    if url is None:
+        raise RuntimeError(f"cloudflared exited early with code {proc.returncode}")
+    return proc, url
 
 
 _TRANSIENT_TUNNEL_STATUSES = frozenset({0, 502, 503, 530})
@@ -122,19 +147,27 @@ class SessionWatchdog:
         tunnel_proc: subprocess.Popen,
         restart_server: Callable[[], subprocess.Popen],
         restart_tunnel: Callable[[], tuple[subprocess.Popen, str]],
+        on_server_restart: Callable[[], None] | None = None,
+        on_tunnel_restart: Callable[[str | None], None] | None = None,
     ) -> None:
         self.server_proc = server_proc
         self.tunnel_proc = tunnel_proc
         self._restart_server = restart_server
         self._restart_tunnel = restart_tunnel
+        self._on_server_restart = on_server_restart
+        self._on_tunnel_restart = on_tunnel_restart
 
     def check_and_recover(self) -> str | None:
         """Check both processes; return the new tunnel URL if cloudflared was restarted."""
         if self.server_proc.poll() is not None:
             self.server_proc = self._restart_server()
+            if self._on_server_restart is not None:
+                self._on_server_restart()
 
         if self.tunnel_proc.poll() is not None:
             self.tunnel_proc, new_url = self._restart_tunnel()
+            if self._on_tunnel_restart is not None:
+                self._on_tunnel_restart(new_url)
             return new_url
 
         return None
