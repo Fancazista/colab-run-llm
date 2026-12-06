@@ -189,7 +189,17 @@ def _metric_to_dict(metric: RequestMetric | Mapping[str, Any]) -> dict[str, Any]
     return dict(metric)
 
 
-def aggregate_request_metrics(metrics: Sequence[RequestMetric | Mapping[str, Any]]) -> dict[str, Any]:
+MIN_EVAL_MS = 50.0
+MIN_PROMPT_MS = 50.0
+MIN_THROUGHPUT_TOKENS = 2
+
+
+def aggregate_request_metrics(
+    metrics: Sequence[RequestMetric | Mapping[str, Any]],
+    *,
+    min_eval_ms: float = MIN_EVAL_MS,
+    min_prompt_ms: float = MIN_PROMPT_MS,
+) -> dict[str, Any]:
     """Aggregate per-request telemetry into token-weighted session statistics."""
     requests_total = len(metrics)
     requests_completed = 0
@@ -242,21 +252,33 @@ def aggregate_request_metrics(metrics: Sequence[RequestMetric | Mapping[str, Any
             output_tokens_total += out_tok
 
         p_ms = rec.get("prompt_eval_ms")
-        if isinstance(p_tok, int) and p_tok > 0 and isinstance(p_ms, (int, float)) and p_ms > 0:
+        prompt_timing_valid = (
+            isinstance(p_tok, int)
+            and p_tok >= MIN_THROUGHPUT_TOKENS
+            and isinstance(p_ms, (int, float))
+            and p_ms >= min_prompt_ms
+        )
+        if prompt_timing_valid:
             weighted_prompt_tokens += p_tok
             weighted_prompt_ms += float(p_ms)
 
         e_ms = rec.get("eval_ms")
-        if isinstance(out_tok, int) and out_tok > 0 and isinstance(e_ms, (int, float)) and e_ms > 0:
+        eval_timing_valid = (
+            isinstance(out_tok, int)
+            and out_tok >= MIN_THROUGHPUT_TOKENS
+            and isinstance(e_ms, (int, float))
+            and e_ms >= min_eval_ms
+        )
+        if eval_timing_valid:
             weighted_eval_tokens += out_tok
             weighted_eval_ms += float(e_ms)
 
         p_tok_s = rec.get("prompt_eval_tok_s")
-        if isinstance(p_tok_s, (int, float)) and p_tok_s > 0:
+        if prompt_timing_valid and isinstance(p_tok_s, (int, float)) and p_tok_s > 0:
             prompt_tok_s_vals.append(float(p_tok_s))
 
         e_tok_s = rec.get("eval_tok_s")
-        if isinstance(e_tok_s, (int, float)) and e_tok_s > 0:
+        if eval_timing_valid and isinstance(e_tok_s, (int, float)) and e_tok_s > 0:
             eval_tok_s_vals.append(float(e_tok_s))
 
         ttft = rec.get("ttft_ms")

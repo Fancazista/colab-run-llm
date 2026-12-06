@@ -498,3 +498,53 @@ def test_export_redacted_zip_contains_redacted_files(tmp_path: Path) -> None:
         summary = json.loads(zf.read("run_summary.json").decode("utf-8"))
         assert summary["run_id"] == mgr.run_id
         assert summary["request_metrics"]["requests_total"] == 1
+
+
+def test_aggregate_request_metrics_guards_near_zero_duration_and_single_token() -> None:
+    metrics = [
+        RequestMetric(
+            ts_utc="2026-12-06T02:10:00Z",
+            endpoint="/v1/chat/completions",
+            model="qwen4-35b-a3b",
+            stream=True,
+            status_code=200,
+            ttft_ms=10.0,
+            total_duration_ms=10.001,
+            cached_input_tokens=0,
+            prompt_eval_tokens=1,
+            input_tokens_total=1,
+            output_tokens=1,
+            prompt_eval_ms=0.001,
+            eval_ms=0.001,
+            prompt_eval_tok_s=1_000_000.0,
+            eval_tok_s=1_000_000.0,
+            finish_reason="stop",
+            client_disconnected=False,
+        ),
+        RequestMetric(
+            ts_utc="2026-12-06T02:11:00Z",
+            endpoint="/v1/chat/completions",
+            model="qwen4-35b-a3b",
+            stream=True,
+            status_code=200,
+            ttft_ms=20.0,
+            total_duration_ms=40.0,
+            cached_input_tokens=0,
+            prompt_eval_tokens=10,
+            input_tokens_total=10,
+            output_tokens=5,
+            prompt_eval_ms=49.9,
+            eval_ms=49.9,
+            prompt_eval_tok_s=200.4,
+            eval_tok_s=100.2,
+            finish_reason="stop",
+            client_disconnected=False,
+        ),
+    ]
+    agg = aggregate_request_metrics(metrics)
+
+    assert agg["prompt_eval_tok_s"] == {"weighted_avg": None, "min": None, "max": None}
+    assert agg["eval_tok_s"] == {"weighted_avg": None, "min": None, "max": None}
+    assert agg["output_tokens_total"] == 6
+    assert agg["prompt_eval_tokens_total"] == 11
+

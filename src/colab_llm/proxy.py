@@ -15,7 +15,12 @@ import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from colab_llm.logging_mgr import redact_text
+from colab_llm.logging_mgr import (
+    MIN_EVAL_MS,
+    MIN_PROMPT_MS,
+    MIN_THROUGHPUT_TOKENS,
+    redact_text,
+)
 
 _SSE_STREAM_PATHS = frozenset({"/v1/chat/completions", "/v1/completions"})
 _HOP_BY_HOP_HEADERS = frozenset(
@@ -117,17 +122,31 @@ def _build_request_metric(
         if est > 0:
             eval_ms = round(est, 3)
 
+    prompt_timing_valid = (
+        prompt_eval_tokens is not None
+        and prompt_eval_tokens >= MIN_THROUGHPUT_TOKENS
+        and prompt_eval_ms is not None
+        and prompt_eval_ms >= MIN_PROMPT_MS
+    )
     prompt_eval_tok_s: float | None = None
-    if isinstance(t.get("prompt_per_second"), (int, float)):
-        prompt_eval_tok_s = round(float(t["prompt_per_second"]), 3)
-    elif prompt_eval_tokens is not None and prompt_eval_tokens > 0 and prompt_eval_ms is not None and prompt_eval_ms > 0:
-        prompt_eval_tok_s = round(prompt_eval_tokens / (prompt_eval_ms / 1_000.0), 3)
+    if prompt_timing_valid:
+        if isinstance(t.get("prompt_per_second"), (int, float)):
+            prompt_eval_tok_s = round(float(t["prompt_per_second"]), 3)
+        else:
+            prompt_eval_tok_s = round(prompt_eval_tokens / (prompt_eval_ms / 1_000.0), 3)
 
+    eval_timing_valid = (
+        output_tokens is not None
+        and output_tokens >= MIN_THROUGHPUT_TOKENS
+        and eval_ms is not None
+        and eval_ms >= MIN_EVAL_MS
+    )
     eval_tok_s: float | None = None
-    if isinstance(t.get("predicted_per_second"), (int, float)):
-        eval_tok_s = round(float(t["predicted_per_second"]), 3)
-    elif output_tokens is not None and output_tokens > 0 and eval_ms is not None and eval_ms > 0:
-        eval_tok_s = round(output_tokens / (eval_ms / 1_000.0), 3)
+    if eval_timing_valid:
+        if isinstance(t.get("predicted_per_second"), (int, float)):
+            eval_tok_s = round(float(t["predicted_per_second"]), 3)
+        else:
+            eval_tok_s = round(output_tokens / (eval_ms / 1_000.0), 3)
 
     return {
         "schema_version": 1,
@@ -282,6 +301,7 @@ class KeepaliveProxyServer:
         on_event: Callable[[str, dict[str, Any]], None] | None = None,
         on_request_metrics: Callable[[dict[str, Any]], None] | None = None,
         inject_include_usage: bool = True,
+        max_input_tokens: int | None = None,
     ) -> None:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
@@ -294,6 +314,7 @@ class KeepaliveProxyServer:
         self._on_event = on_event
         self._on_request_metrics = on_request_metrics
         self._inject_include_usage = inject_include_usage
+        self._max_input_tokens = max_input_tokens
         self._log_lock = threading.Lock()
         self._server: _ReusableThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -378,6 +399,29 @@ class KeepaliveProxyServer:
 
             def _handle(self) -> None:
                 body = self._read_request_body()
+                endpoint = urlsplit(self.path).path
+                if (
+                    proxy._max_input_tokens is not None
+                    and proxy._max_input_tokens > 0
+                    and self.command.upper() == "POST"
+                    and endpoint in _SSE_STREAM_PATHS
+                ):
+                    estimated_tokens = len(body) // 4
+                    if estimated_tokens > proxy._max_input_tokens:
+                        proxy._emit_event(
+                            "input_tokens_exceeded",
+                            {
+                                "path": endpoint,
+                                "estimated_tokens": estimated_tokens,
+                                "max_input_tokens": proxy._max_input_tokens,
+                            },
+                        )
+                        self._send_json_error(
+                            413,
+                            "Input prompt exceeds configured max_input_tokens limit",
+                            "invalid_request_error",
+                        )
+                        return
                 if _is_sse_stream_request(self.command, self.path, body):
                     self._handle_sse_stream(body)
                 else:

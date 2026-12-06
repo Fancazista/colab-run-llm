@@ -678,3 +678,99 @@ def test_proxy_zero_overhead_when_telemetry_disabled(
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2)
+
+
+def test_build_request_metric_guards_near_zero_eval_ms() -> None:
+    from colab_llm.proxy import _build_request_metric
+
+    rec = _build_request_metric(
+        endpoint="/v1/chat/completions",
+        model="qwen4-35b-a3b",
+        stream=True,
+        status_code=200,
+        ttft_ms=15.0,
+        total_duration_ms=15.001,
+        timings={
+            "prompt_n": 1,
+            "prompt_ms": 0.001,
+            "prompt_per_second": 1_000_000.0,
+            "predicted_n": 1,
+            "predicted_ms": 0.001,
+            "predicted_per_second": 1_000_000.0,
+        },
+        usage={"prompt_tokens": 1, "completion_tokens": 1},
+        finish_reason="stop",
+        client_disconnected=False,
+    )
+    assert rec["prompt_eval_tok_s"] is None
+    assert rec["eval_tok_s"] is None
+
+
+def test_proxy_rejects_oversized_prompt_with_413_and_logs_event() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    events: list[tuple[str, dict[str, object]]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        on_event=lambda name, details: events.append((name, details)),
+        max_input_tokens=50,
+    )
+    proxy.start()
+    try:
+        oversized_body = json.dumps(
+            {
+                "model": "test-model",
+                "stream": True,
+                "messages": [{"role": "user", "content": "x" * 400}],
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{proxy.port}/v1/chat/completions",
+            data=oversized_body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {state.api_key}",
+            },
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_info:
+            urllib.request.urlopen(req, timeout=5)
+
+        assert exc_info.value.code == 413
+        err_payload = json.loads(exc_info.value.read().decode("utf-8"))
+        assert err_payload == {
+            "error": {
+                "message": "Input prompt exceeds configured max_input_tokens limit",
+                "type": "invalid_request_error",
+            }
+        }
+        assert state.stream_requests == 0
+        assert len(state.received_post_bodies) == 0
+        assert any(name == "input_tokens_exceeded" for name, _ in events)
+
+        # Small prompt under the limit still succeeds
+        small_body = json.dumps(
+            {"model": "test-model", "stream": False, "messages": [{"role": "user", "content": "hi"}]}
+        ).encode("utf-8")
+        req_ok = urllib.request.Request(
+            f"http://127.0.0.1:{proxy.port}/v1/chat/completions",
+            data=small_body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {state.api_key}",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req_ok, timeout=5) as resp:
+            assert resp.status == 200
+        assert len(state.received_post_bodies) == 1
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
