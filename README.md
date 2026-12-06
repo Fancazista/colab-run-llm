@@ -46,9 +46,10 @@ python scripts/update_clients.py \
 
 ## 4. Session Logging & Cross-Run Analytics
 
-Each Colab session writes live logs to local SSD (`/content/logs/<run_id>/`). Report/log persistence is controlled independently from `USE_DRIVE` via `LOG_STORAGE` in Cell 1:
+Each Colab session writes live logs to local SSD (`/content/logs/<run_id>/`) when `ENABLE_ANALYTICS = True` *(default)*. Report/log persistence is controlled independently from `USE_DRIVE` via `ENABLE_ANALYTICS` and `LOG_STORAGE` in Cell 1:
 
-- `LOG_STORAGE = "drive"` *(default)*: syncs redacted copies (`llama-server.log`, `cloudflared.log`, `proxy.log`, `session_events.jsonl`, `requests_metrics.jsonl`, `run_summary.json`) to `/content/drive/MyDrive/colab-llm/logs/runs/<run_id>/` and appends session rows to `/content/drive/MyDrive/colab-llm/logs/runs_index.jsonl` at startup, periodically in the watchdog, and on shutdown (`finally`/`atexit`).
+- `ENABLE_ANALYTICS = False` *(zero-overhead mode)*: completely disables session logging, token/cache telemetry, Drive log sync, and `.zip` export (`LOG_STORAGE` is ignored). `KeepaliveProxyServer` uses a zero-overhead pass-through fast-path (no JSON payload rewriting or SSE/response parsing), preserving only `: keepalive` and `Connection: close`.
+- `LOG_STORAGE = "drive"` *(default when `ENABLE_ANALYTICS = True`)*: syncs redacted copies (`llama-server.log`, `cloudflared.log`, `proxy.log`, `session_events.jsonl`, `requests_metrics.jsonl`, `run_summary.json`) to `/content/drive/MyDrive/colab-llm/logs/runs/<run_id>/` and appends session rows to `/content/drive/MyDrive/colab-llm/logs/runs_index.jsonl` at startup, periodically in the watchdog, and on shutdown (`finally`/`atexit`).
 - `LOG_STORAGE = "none"`: keeps `run_summary.json` and live logs ephemeral in `/content/logs/<run_id>/` without mounting Drive (when `USE_DRIVE = False`) or writing a Drive mirror/index.
 - **On-demand PC download (Cell 6)**: run Cell 6 at any time (or after stopping Cell 5) to package all live session files into a redacted `.zip` archive (`log_mgr.export_redacted_zip()`) and download it directly to your local machine via `google.colab.files.download`.
 

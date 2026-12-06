@@ -597,3 +597,84 @@ def test_proxy_client_disconnect_marks_aborted() -> None:
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2)
+
+
+def test_proxy_zero_overhead_when_telemetry_disabled(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import colab_llm.proxy as proxy_mod
+
+    def _forbid_collector(*args: object, **kwargs: object) -> object:
+        raise AssertionError("_SseMetricsCollector must not be instantiated in zero-overhead mode")
+
+    def _forbid_metric(*args: object, **kwargs: object) -> object:
+        raise AssertionError("_build_request_metric must not be called in zero-overhead mode")
+
+    monkeypatch.setattr(proxy_mod, "_SseMetricsCollector", _forbid_collector)
+    monkeypatch.setattr(proxy_mod, "_build_request_metric", _forbid_metric)
+
+    state = _FakeUpstreamState()
+    raw_chunks = [
+        b"data: not-json-payload\n\n",
+        b'data: {"choices":[{"delta":{"content":"fast"}}]}\n\n',
+        b'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}\n\n',
+        b"data: [DONE]\n\n",
+    ]
+    state.sse_chunks = raw_chunks
+    state.non_stream_response = {"id": "fast-non-stream", "choices": [{"message": {"content": "ok"}}]}
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.5,
+        log_path=None,
+        on_event=None,
+        on_request_metrics=None,
+        inject_include_usage=False,
+    )
+    proxy.start()
+    try:
+        # 1) Streaming request: body untouched, SSE chunks forwarded byte-for-byte
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        stream_req_body = json.dumps(
+            {"model": "test-model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+        ).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=stream_req_body,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+        )
+        resp = conn.getresponse()
+        raw_out = resp.read()
+        conn.close()
+
+        assert resp.status == 200
+        assert "stream_options" not in state.received_post_bodies[0]
+        assert raw_out == b"".join(raw_chunks)
+
+        # 2) Non-streaming request: response forwarded raw without JSON telemetry parsing
+        non_stream_body = json.dumps(
+            {"model": "test-model", "stream": False, "messages": [{"role": "user", "content": "hi"}]}
+        ).encode("utf-8")
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{proxy.port}/v1/chat/completions",
+            data=non_stream_body,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp2:
+            assert resp2.status == 200
+            assert json.loads(resp2.read().decode("utf-8")) == state.non_stream_response
+
+        # 3) No log files created
+        assert list(tmp_path.iterdir()) == []
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)

@@ -390,23 +390,33 @@ class KeepaliveProxyServer:
                     self._send_json_error(401, "Invalid API key", "authentication_error")
                     return
 
-                req_payload = _parse_json_object(body)
-                model = req_payload.get("model") if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str) else None
+                telemetry_enabled = proxy._on_request_metrics is not None or proxy._inject_include_usage
                 upstream_body = body
-                strip_synthetic_usage = False
-                if proxy._inject_include_usage and isinstance(req_payload, dict):
-                    stream_opts = req_payload.get("stream_options")
-                    client_requested_usage = isinstance(stream_opts, dict) and stream_opts.get("include_usage") is True
-                    if not client_requested_usage:
-                        patched = dict(req_payload)
-                        merged_opts = dict(stream_opts) if isinstance(stream_opts, dict) else {}
-                        merged_opts["include_usage"] = True
-                        patched["stream_options"] = merged_opts
-                        upstream_body = json.dumps(patched, separators=(",", ":")).encode("utf-8")
-                        strip_synthetic_usage = True
+                model: str | None = None
+                t_start = 0.0
+                collector: _SseMetricsCollector | None = None
 
-                t_start = time.monotonic()
-                collector = _SseMetricsCollector(t_start, strip_synthetic_usage=strip_synthetic_usage)
+                if telemetry_enabled:
+                    req_payload = _parse_json_object(body)
+                    model = (
+                        req_payload.get("model")
+                        if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str)
+                        else None
+                    )
+                    strip_synthetic_usage = False
+                    if proxy._inject_include_usage and isinstance(req_payload, dict):
+                        stream_opts = req_payload.get("stream_options")
+                        client_requested_usage = isinstance(stream_opts, dict) and stream_opts.get("include_usage") is True
+                        if not client_requested_usage:
+                            patched = dict(req_payload)
+                            merged_opts = dict(stream_opts) if isinstance(stream_opts, dict) else {}
+                            merged_opts["include_usage"] = True
+                            patched["stream_options"] = merged_opts
+                            upstream_body = json.dumps(patched, separators=(",", ":")).encode("utf-8")
+                            strip_synthetic_usage = True
+
+                    t_start = time.monotonic()
+                    collector = _SseMetricsCollector(t_start, strip_synthetic_usage=strip_synthetic_usage)
                 chunk_queue: queue.Queue[bytes | None | Exception] = queue.Queue()
                 upstream_headers = _build_upstream_headers(
                     self.headers,
@@ -459,10 +469,11 @@ class KeepaliveProxyServer:
                             continue
 
                         if item is None:
-                            tail = collector.flush()
-                            if tail:
-                                self.wfile.write(tail)
-                                self.wfile.flush()
+                            if collector is not None:
+                                tail = collector.flush()
+                                if tail:
+                                    self.wfile.write(tail)
+                                    self.wfile.flush()
                             break
                         if isinstance(item, Exception):
                             upstream_failed = True
@@ -471,7 +482,7 @@ class KeepaliveProxyServer:
                                 {"path": endpoint, "error": str(item)},
                             )
                             break
-                        forwarded = collector.feed(item)
+                        forwarded = collector.feed(item) if collector is not None else item
                         if forwarded:
                             self.wfile.write(forwarded)
                             self.wfile.flush()
@@ -482,33 +493,45 @@ class KeepaliveProxyServer:
                         {"path": endpoint, "error": type(exc).__name__},
                     )
                 finally:
-                    finish_reason = collector.finish_reason
-                    if client_disconnected:
-                        finish_reason = "client_disconnect"
-                    elif upstream_failed:
-                        finish_reason = "upstream_error"
-                    total_ms = (time.monotonic() - t_start) * 1_000.0
-                    proxy._emit_request_metrics(
-                        _build_request_metric(
-                            endpoint=endpoint,
-                            model=model,
-                            stream=True,
-                            status_code=502 if upstream_failed else 200,
-                            ttft_ms=collector.ttft_ms,
-                            total_duration_ms=total_ms,
-                            timings=collector.timings,
-                            usage=collector.usage,
-                            finish_reason=finish_reason,
-                            client_disconnected=client_disconnected,
+                    if proxy._on_request_metrics is not None and collector is not None:
+                        finish_reason = collector.finish_reason
+                        if client_disconnected:
+                            finish_reason = "client_disconnect"
+                        elif upstream_failed:
+                            finish_reason = "upstream_error"
+                        total_ms = (time.monotonic() - t_start) * 1_000.0
+                        proxy._emit_request_metrics(
+                            _build_request_metric(
+                                endpoint=endpoint,
+                                model=model,
+                                stream=True,
+                                status_code=502 if upstream_failed else 200,
+                                ttft_ms=collector.ttft_ms,
+                                total_duration_ms=total_ms,
+                                timings=collector.timings,
+                                usage=collector.usage,
+                                finish_reason=finish_reason,
+                                client_disconnected=client_disconnected,
+                            )
                         )
-                    )
 
             def _handle_transparent(self, body: bytes) -> None:
                 endpoint = urlsplit(self.path).path
-                is_inference_post = self.command.upper() == "POST" and endpoint in _SSE_STREAM_PATHS
-                req_payload = _parse_json_object(body) if is_inference_post else None
-                model = req_payload.get("model") if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str) else None
-                t_start = time.monotonic()
+                collect_metrics = (
+                    proxy._on_request_metrics is not None
+                    and self.command.upper() == "POST"
+                    and endpoint in _SSE_STREAM_PATHS
+                )
+                model: str | None = None
+                t_start = 0.0
+                if collect_metrics:
+                    req_payload = _parse_json_object(body)
+                    model = (
+                        req_payload.get("model")
+                        if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str)
+                        else None
+                    )
+                    t_start = time.monotonic()
 
                 upstream_headers = _build_upstream_headers(
                     self.headers,
@@ -544,7 +567,7 @@ class KeepaliveProxyServer:
                         self.wfile.write(resp_body)
                         self.wfile.flush()
 
-                    if is_inference_post:
+                    if collect_metrics:
                         resp_json = _parse_json_object(resp_body) or {}
                         timings = resp_json.get("timings") if isinstance(resp_json.get("timings"), dict) else None
                         usage = resp_json.get("usage") if isinstance(resp_json.get("usage"), dict) else None
@@ -574,7 +597,7 @@ class KeepaliveProxyServer:
                         "upstream_error",
                         {"method": self.command, "path": endpoint, "error": str(exc)},
                     )
-                    if is_inference_post:
+                    if collect_metrics:
                         proxy._emit_request_metrics(
                             _build_request_metric(
                                 endpoint=endpoint,
