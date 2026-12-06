@@ -243,10 +243,10 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     prof_l4_single = resolve_profile("davidau/qwen3.8-27b-coder-mtp", l4, "single", PROFILES_DIR)
     assert prof_l4_single.quant == "Q4_K_M"
     assert prof_l4_single.ctx_size == 65536
-    assert prof_l4_single.cache_type_k == "q8_0"
-    assert prof_l4_single.cache_type_v == "q8_0"
-    assert prof_l4_single.extra_flags == mtp_flags
-    assert prof_l4_single.estimated_vram_gb == 20.6
+    assert prof_l4_single.cache_type_k == "q4_0"
+    assert prof_l4_single.cache_type_v == "q4_0"
+    assert prof_l4_single.extra_flags == (*mtp_flags, "-b", "2048", "-ub", "256")
+    assert prof_l4_single.estimated_vram_gb == 19.6
 
     prof_l4_parallel = resolve_profile(
         "davidau/qwen3.8-27b-coder-mtp", l4, "parallel", PROFILES_DIR

@@ -79,8 +79,8 @@ tiers:
   l4_24gb:
     single:
       supported: true
-      quant: IQ3_S
-      fallback_quant: IQ3_XXS
+      quant: IQ3_XXS
+      fallback_quant: IQ2_S
       ngl: 99
       ctx_size: 262144
       parallel: 1
@@ -91,12 +91,12 @@ tiers:
       cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
-      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-b", "2048", "-ub", "1024"]
-      estimated_vram_gb: 20.2
+      extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "3", "-b", "2048", "-ub", "512"]
+      estimated_vram_gb: 19.3
     parallel:
       supported: true
-      quant: IQ3_S
-      fallback_quant: IQ3_XXS
+      quant: IQ3_XXS
+      fallback_quant: IQ2_S
       ngl: 99
       ctx_size: 262144
       parallel: 2
@@ -108,7 +108,7 @@ tiers:
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
       extra_flags: ["--load-mode", "mmap", "--lazy-mode", "on", "--cache-ram", "0", "--no-mmproj-offload", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2", "-b", "2048", "-ub", "512"]
-      estimated_vram_gb: 20.5
+      estimated_vram_gb: 19.8
   a100_40gb:
     single:
       supported: true

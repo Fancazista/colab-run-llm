@@ -56,10 +56,10 @@ tiers:
       continuous_batching: false
       cache_reuse: null
       flash_attn: "on"
-      cache_type_k: q8_0
-      cache_type_v: q8_0
-      extra_flags: ["--spec-type", "draft-mtp", "--spec-draft-n-max", "4"]
-      estimated_vram_gb: 20.6
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags: ["--spec-type", "draft-mtp", "--spec-draft-n-max", "4", "-b", "2048", "-ub", "256"]
+      estimated_vram_gb: 19.6
     parallel:
       supported: true
       quant: IQ4_XS
