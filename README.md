@@ -1,62 +1,219 @@
 # colab-run-llm
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Fancazista/colab-run-llm/blob/main/notebooks/colab_serve.ipynb)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-Serve GGUF LLMs on Google Colab with `llama.cpp` (`llama-server`), Google Drive caching, automatic GPU tier detection, mandatory `LLAMA_API_KEY` authentication, and Cloudflare Quick Tunnel (`trycloudflare.com`).
+**Serve large GGUF LLMs on Google Colab behind a secure, keepalive-protected OpenAI-compatible endpoint — with fast local-SSD startup, hardware-calibrated YAML profiles, and zero-overhead telemetry.**
 
-## 1. Colab Secrets Setup
+`colab-run-llm` solves the practical failure modes of running heavy local LLMs (26B–35B) on Google Colab for agentic coding clients (`pi`, Hermes Agent, or any OpenAI-compatible SDK):
 
-Open the **Secrets** (key icon) panel in Google Colab and enable **Notebook access** for:
+- **No `ECONNRESET` during long prefills:** a stdlib HTTP/SSE keepalive proxy flushes `200 text/event-stream` immediately and emits `: keepalive` comments every 15s so Cloudflare Quick Tunnel does not drop idle connections while `llama-server` processes large prompts.
+- **Fast cold startup:** downloads GGUF weights via `hf_xet` directly to Colab's local `/content` SSD (avoiding Google Drive FUSE bottlenecks), fetches `llama-server`, `cloudflared`, and model shards in parallel, pre-starts `cloudflared` to hide DNS propagation, and skips warmup.
+- **VRAM-calibrated profiles:** detects the attached NVIDIA GPU via `nvidia-smi` and resolves a JSON-Schema-validated YAML profile for the exact GPU tier and concurrency mode (`single` or `parallel`).
+- **Mandatory authentication & secret redaction:** every session is protected by a Bearer API key (from Colab Secrets or CSPRNG), passed only via `LLAMA_API_KEY`, and redacted across all logs, summaries, and `.zip` exports.
 
-- `HF_TOKEN` *(recommended)*: Hugging Face access token for faster/authenticated GGUF downloads (`hf_xet` with `HF_XET_HIGH_PERFORMANCE=1`).
-- `LLM_API_KEY` *(optional)*: Static bearer token for `llama-server`. If omitted, an ephemeral key is generated per session (set `MASK_API_KEY = False` in Cell 1 to print it).
+---
 
-### Google Drive Toggle (`USE_DRIVE`) & Binary Caching (`LLAMA_RELEASE_TAG`)
+## Architecture & How It Works
 
-In **Cell 1**:
+```text
++----------------------------------+
+|  Client (pi / Hermes / OpenAI)   |
++----------------+-----------------+
+                 | HTTPS + Authorization: Bearer <API_KEY>
+                 v
++----------------------------------+
+|   Cloudflare Quick Tunnel        |
+|   https://<slug>.trycloudflare   |
++----------------+-----------------+
+                 | http://127.0.0.1:18081
+                 v
++----------------------------------+
+|   KeepaliveProxyServer           |
+|   127.0.0.1:18081 (proxy.py)     |
+|   - Immediate 200 SSE headers    |
+|   - ": keepalive\n\n" every 15s  |
+|   - Connection: close            |
+|   - Optional metrics & token cap |
++----------------+-----------------+
+                 | http://127.0.0.1:18080
+                 v
++----------------------------------+
+|   llama-server (llama.cpp)       |
+|   127.0.0.1:18080 (server.py)    |
+|   - Auth via LLAMA_API_KEY env   |
+|   - Auto-tuned YAML profile      |
++----------------------------------+
+```
 
-- `USE_DRIVE = False` *(default — recommended for fastest startup on models >20 GB)*: zero-permissions `local_only` mode on Colab's ephemeral NVMe SSD (`/content/colab-llm`) — skips `drive.mount()` and downloads directly from Hugging Face via `hf_xet` (typically 2x–3x faster than copying >20 GB from Drive FUSE).
-- `USE_DRIVE = True`: mounts Google Drive (`/content/drive/MyDrive/colab-llm`) for persistent model and binary caching across sessions.
-- `LLAMA_RELEASE_TAG = "cached_or_latest"` *(default)*: reuses the newest validated `llama-server` binary already cached for the current CUDA architecture without querying GitHub Releases API; falls back to `"latest"` when the cache is empty.
+### Key Architectural Decisions
 
-## 2. Supported Models
+- **Keepalive SSE Proxy (`src/colab_llm/proxy.py`):**
+  - On streaming `POST /v1/chat/completions` and `POST /v1/completions` requests, the proxy validates the Bearer token, starts the upstream request to `llama-server` on a background thread, and immediately sends `HTTP/1.1 200` with `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and `Connection: close`.
+  - If `llama-server` is still in prefill after `15s` (`keepalive_interval_s=15.0`), the proxy writes `: keepalive\n\n` to keep the Cloudflare tunnel alive.
+  - **Zero-overhead fast path:** when `ENABLE_ANALYTICS = False`, `on_request_metrics` is `None` and `inject_include_usage` is `False`; the proxy skips JSON body parsing, `stream_options.include_usage` injection, and line-by-line SSE inspection, forwarding raw upstream bytes directly.
+  - Optional `MAX_INPUT_TOKENS` guard rejects oversized prompts (`len(body) // 4 > max_input_tokens`) with HTTP `413` before hitting `llama-server`.
+- **Fast Startup (`src/colab_llm/storage.py`, `src/colab_llm/binaries.py`, `notebooks/colab_serve.ipynb`):**
+  - `storage.py` enables `HF_XET_HIGH_PERFORMANCE=1` for fast Hugging Face downloads, resolves single or multi-shard GGUF files (`-00001-of-0000N.gguf`) with automatic fallback quantizations, and skips Drive staging when `USE_DRIVE = False` (serving directly from `/content`).
+  - Cell 3 runs a 3-worker `ThreadPoolExecutor` to fetch `llama-server`, fetch + pre-start `cloudflared`, and download/stage GGUF shards concurrently. Pre-starting `cloudflared` in Cell 3 masks `trycloudflare.com` DNS propagation behind model download and load time.
+  - `server.py` always passes `--no-warmup`, uses `--load-mode dio` automatically on local SSD when `-ot` / `--override-tensor` is present, and falls back to `--load-mode none` when serving directly from Google Drive FUSE.
+- **Secrets & Security (`src/colab_llm/secrets_mgr.py`, `src/colab_llm/logging_mgr.py`):**
+  - `load_session_secrets()` checks Colab Secrets (`LLM_API_KEY`, `HF_TOKEN`), falls back to the `LLM_API_KEY` environment variable, and otherwise generates a 256-bit ephemeral key via `secrets.token_urlsafe(32)`.
+  - `LLAMA_API_KEY` is injected exclusively through the subprocess environment (never on the command line).
+  - `redact_text()` strips explicit session secrets plus defensive patterns (`Authorization: Bearer|Basic ...`, `LLAMA_API_KEY=...`, `github_pat_...`, `ghp_...`, `hf_...`) before writing logs, `run_summary.json`, `runs_index.jsonl`, or `.zip` exports.
+- **Hardware Auto-Tuning & `--kv-unified` (`src/colab_llm/hardware.py`, `src/colab_llm/profiles.py`, `src/colab_llm/server.py`):**
+  - `detect_gpu()` queries `nvidia-smi` and maps the GPU to one of 6 tiers: `t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb` (plus its CUDA compute capability `sm_XX` for binary caching/CMake fallback).
+  - `resolve_profile()` validates `profiles/<model_slug>.yaml` against `profiles/schema.json` and rejects unsupported GPU/mode combinations with an explicit reason.
+  - `build_llama_server_cmd()` automatically appends `--kv-unified` whenever `parallel > 1` (unless already specified in `extra_flags`).
 
-| Model Slug | Architecture | Hugging Face Repo | Notes |
-| --- | --- | --- | --- |
-| `inkling-2-mini-26b` | MoE | `DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-GGUF` | MoE CPU offload on T4/V100; full GPU on L4/A100/H100 |
-| `qwen4-35b-a3b` | MoE | `orcarouter/Qwen4-35B-A3B-abliterated-GGUF` | `Mix-31G`/`Mix-33G`; requires **Colab High-RAM** on T4/V100/L4 (`-ot ".ffn_.*_exps.=CPU"`), full GPU on A100/H100 |
-| `qwen3.8-27b-coder-mtp` | Dense | `DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF` | `MAX-MTP` variant; `IQ3_M`/`IQ2_M` single-slot on T4/V100, full GPU on L4/A100/H100 |
+---
 
-## 3. Connect Local Clients (`pi` & Hermes Agent)
+## Notebook Structure (`notebooks/colab_serve.ipynb`)
 
-After Cell 4 prints the tunnel URL and session parameters, run on your local machine:
+The notebook is organized into 7 sequential cells (**Cell 0** through **Cell 6**):
+
+| Cell | Title | What It Does |
+| :--- | :--- | :--- |
+| **Cell 0** | Bootstrap Repository & Dependencies | Shallow-clones (or fast-forward pulls) `Fancazista/colab-run-llm` into `/content/colab-run-llm`, installs missing Python packages (`PyYAML`, `jsonschema`, `huggingface_hub`), and adds `src/` to `sys.path`. Optionally reads `GITHUB_TOKEN` from Colab Secrets for private forks. |
+| **Cell 1** | Session Parameters | Declares all runtime knobs: `MODEL_SLUG`, `MODE` (`single` / `parallel`), `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` (`drive` / `none`), `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` (`cached_or_latest` / `latest`), `PORT` (`18080`), `PROXY_PORT` (`18081`), `MAX_INPUT_TOKENS` (`0` = disabled), and `MASK_API_KEY` (`True`). |
+| **Cell 2** | Storage Setup, Detect GPU & Resolve Profile | Conditionally mounts Google Drive **only** when `USE_DRIVE` is `True` or (`ENABLE_ANALYTICS` is `True` and `LOG_STORAGE == "drive"`). Runs `detect_gpu()`, `resolve_profile()`, and `load_session_secrets()`, then initializes `SessionLogManager` (or sets `log_mgr = None` when `ENABLE_ANALYTICS = False`). |
+| **Cell 3** | Prepare Binaries & GGUF Model | Uses `ThreadPoolExecutor(max_workers=3)` to resolve `llama-server` (Drive cache -> official Ubuntu CUDA 12.8 precompiled release -> CMake source build), fetch `cloudflared` and pre-start the Quick Tunnel, and download/stage GGUF shards. |
+| **Cell 4** | Start `llama-server`, Keepalive Proxy & Tunnel | Launches `llama-server` on `127.0.0.1:18080` and `KeepaliveProxyServer` on `127.0.0.1:18081`, reuses the pre-started tunnel, polls `/health` + authenticated `/v1/models`, verifies public tunnel auth (`401` unauthenticated, `200` with Bearer), and prints ready-to-paste `update_clients.py`, `pi`, and `Hermes` config snippets. |
+| **Cell 5** | Watchdog Keep-Alive Loop | Runs `SessionWatchdog` every 15s, independently restarting `llama-server` (with log rotation `llama-server.restart-N.log`), `cloudflared`, or `KeepaliveProxyServer` if any process exits. Syncs logs periodically (every 20 cycles) and runs `log_mgr.finalize(status="stopped")` on interrupt. |
+| **Cell 6** | Download Redacted Reports & Logs (`.zip`) | Optional on-demand export via `log_mgr.export_redacted_zip()` and `google.colab.files.download()`. Automatically skipped with a notice when `ENABLE_ANALYTICS = False`. |
+
+---
+
+## Models & Optimized GPU Profiles
+
+All profiles live in `profiles/*.yaml` and are validated against `profiles/schema.json` across 6 GPU tiers (`t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`) and 2 modes (`single`, `parallel`).
+
+### Included Models
+
+| Model Slug | Architecture & Highlights | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |
+| :--- | :--- | :--- | :--- |
+| `qwen4-35b-a3b` | **MoE (35B total / 3B active)** — hybrid 10 QSA + 30 DeltaNet layers, Mix-31G/33G quants, MTP (`--spec-type draft-mtp --spec-draft-n-max 3` in `single` mode). | `orcarouter/Qwen4-35B-A3B-abliterated-GGUF` | `0.6 / 0.95 / 20 / 0.0` |
+| `inkling-2-mini-26b` | **MoE (26B, Looped MoE)** — compact VRAM footprint, fits entirely in VRAM on L4 24GB and above without CPU expert offload. | `DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-GGUF` | `0.6 / 0.95 / 20 / 0.05` |
+| `qwen3.8-27b-coder-mtp` | **Dense (27B)** — coding-focused with Multi-Token Prediction (`--spec-type draft-mtp --spec-draft-n-max 4`) enabled across all supported tiers. | `DavidAU/Qwen3.8-27B-TURBO-Fable-Cold-Fusion-735-882-Heretic-Uncensored-NEO-CODER-MAX-MTP-GGUF` | `0.4 / 0.90 / 20 / 0.05` |
+
+### Key Tier Configurations (`single` / `parallel`)
+
+> `v100_16gb` mirrors `t4_16gb` with `flash_attn: auto`, and `h100_80gb` mirrors `a100_80gb`. On `t4_16gb`, `v100_16gb`, and `l4_24gb`, `qwen4-35b-a3b` requires Colab High-RAM for partial MoE expert offload (`-ot`).
+
+| Model | `t4_16gb` (16 GB) | `l4_24gb` (24 GB) | `a100_40gb` (40 GB) | `a100_80gb` (80 GB) |
+| :--- | :--- | :--- | :--- | :--- |
+| **`qwen4-35b-a3b`** | **S:** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(20-39)` + MTP, ~12.2 GB<br>**P (2):** `Mix-31G`, 64k, `q8_0` KV, `-ot blk.(22-39)`, ~12.8 GB | **S:** `Mix-31G`, 192k, `q8_0` KV, `-ot blk.(38-39)` + MTP, ~20.5 GB<br>**P (2):** `Mix-31G`, 128k, `q8_0` KV, `-ot blk.(36-39)`, ~20.2 GB | **S:** `Mix-33G`, 256k, `q8_0` KV, full GPU (`ngl=99`) + MTP, ~34.5 GB<br>**P (3):** `Mix-33G`, 256k, `q8_0` KV, full GPU, ~35.0 GB | **S:** `Mix-33G`, 512k, `f16` KV, full GPU + MTP, ~42.0 GB<br>**P (4):** `Mix-33G`, 512k, `q8_0` KV, full GPU, ~40.5 GB |
+| **`inkling-2-mini-26b`** | **S:** `Q4_K_M`, 64k, `q8_0` KV, `-ot blk.(18-23)`, ~12.8 GB<br>**P (2):** `IQ4_XS`, 64k, `q8_0` KV, `-ot blk.(20-23)`, ~12.6 GB | **S:** `Q5_K_M`, 128k, `q8_0` KV, full GPU (`ngl=99`), ~20.5 GB<br>**P (2):** `Q4_K_M`, 128k, `q8_0` KV, full GPU, ~18.5 GB | **S:** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.5 GB<br>**P (3):** `Q8_0`, 256k, `q8_0` KV, full GPU, ~29.8 GB | **S:** `Q8_0`, 512k, `f16` KV, full GPU, ~38.0 GB<br>**P (4):** `Q8_0`, 512k, `q8_0` KV, full GPU, ~35.0 GB |
+| **`qwen3.8-27b-coder-mtp`** | **S:** `IQ3_M`, 32k, `q4_0` KV, `ngl=52` + MTP, ~12.8 GB<br>**P:** *Unsupported* (27B dense + multi-slot KV exceeds 16 GB) | **S:** `Q4_K_M`, 64k, `q8_0` KV, full GPU + MTP, ~20.6 GB<br>**P (2):** `IQ4_XS`, 128k, `q4_0` KV, full GPU + MTP, ~19.5 GB | **S:** `Q8_0`, 128k, `q8_0` KV, full GPU + MTP, ~34.0 GB<br>**P (2):** `Q6_K`, 256k, `q8_0` KV, full GPU + MTP, ~33.0 GB | **S:** `Q8_0`, 256k, `f16` KV, full GPU + MTP, ~48.0 GB<br>**P (4):** `Q8_0`, 256k, `q8_0` KV, full GPU + MTP, ~46.0 GB |
+
+### Adding a New Model
+
+Create a new YAML file in `profiles/<your-model-slug>.yaml` conforming to `profiles/schema.json` (required top-level keys: `model_id`, `hf_repo`, `architecture`, `sampling`, and all 6 GPU tiers under `tiers` with `single` and `parallel` blocks). Add the slug to `MODEL_SLUG` in Cell 1 of `notebooks/colab_serve.ipynb`, and run `pytest` to validate the new profile against the schema automatically.
+
+---
+
+## Quick Start & Client Configuration
+
+### 1. Run on Google Colab
+
+1. Click the **Open In Colab** badge at the top of this README.
+2. Select a GPU runtime (**Runtime → Change runtime type** — L4 or A100 recommended; enable High-RAM on T4/L4 for `qwen4-35b-a3b`).
+3. *(Optional)* Add `LLM_API_KEY` (and `HF_TOKEN` for gated repos) in Colab's **Secrets** sidebar. If `LLM_API_KEY` is omitted, an ephemeral key is generated automatically (set `MASK_API_KEY = False` in Cell 1 to print it).
+4. Pick your storage/telemetry preset in **Cell 1**:
+
+| Preset | `USE_DRIVE` | `ENABLE_ANALYTICS` | `LOG_STORAGE` | Drive OAuth? | Behavior |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **Max Speed / Zero-OAuth** | `False` | `False` | *(ignored)* | No | Direct `hf_xet` to `/content`, zero-overhead proxy fast path, no logs written. |
+| **Benchmark + Drive Logs** | `False` | `True` | `"drive"` | Yes | Fast `/content` model download + persistent redacted logs & `runs_index.jsonl` on Drive. |
+| **Benchmark Zero-OAuth + Zip Download** | `False` | `True` | `"none"` | No | Full telemetry in `/content/logs/<run_id>`; run **Cell 6** to download a redacted `.zip` to your PC. |
+
+5. Run **Cell 0 → Cell 4**, then start **Cell 5** to keep the watchdog active.
+
+### 2. Configure Local Clients (`pi`, Hermes Agent, OpenAI SDK)
+
+Cell 4 prints a ready-to-run command using `scripts/update_clients.py` (which atomically updates configs with `.bak` backups and `0600` permissions on POSIX):
 
 ```bash
-python scripts/update_clients.py \
+uv run scripts/update_clients.py \
   --url "https://<your-tunnel>.trycloudflare.com" \
   --api-key "<YOUR_SESSION_API_KEY>" \
   --model "qwen4-35b-a3b" \
-  --ctx 65536 \
+  --ctx 196608 \
   --client all
 ```
 
-- `--client pi` updates `~/.pi/agent/models.json`
-- `--client hermes` updates `~/.hermes/config.yaml` (requires `--ctx >= 64000`)
-- `--client all` updates both atomically with `.bak` backups
+- `--client pi` updates `~/.pi/agent/models.json` under `providers.colab-llm` (customizable via `--provider-name`).
+- `--client hermes` updates the 5 managed keys (`default`, `provider`, `base_url`, `api_key`, `context_length`) under `model:` in `~/.hermes/config.yaml` and warns if `context_length < 64000`.
+- **Any OpenAI-compatible SDK:** point `base_url` to `https://<your-tunnel>.trycloudflare.com/v1`, set `api_key` to your session key, and use the model alias printed in Cell 4.
 
-## 4. Session Logging & Cross-Run Analytics
+---
 
-Each Colab session writes live logs to local SSD (`/content/logs/<run_id>/`) when `ENABLE_ANALYTICS = True` *(default)*. Report/log persistence is controlled independently from `USE_DRIVE` via `ENABLE_ANALYTICS` and `LOG_STORAGE` in Cell 1:
+## Telemetry, Metrics & Zero-Overhead Mode
 
-- `ENABLE_ANALYTICS = False` *(zero-overhead mode)*: completely disables session logging, token/cache telemetry, Drive log sync, and `.zip` export (`LOG_STORAGE` is ignored). `KeepaliveProxyServer` uses a zero-overhead pass-through fast-path (no JSON payload rewriting or SSE/response parsing), preserving only `: keepalive` and `Connection: close`.
-- `LOG_STORAGE = "drive"` *(default when `ENABLE_ANALYTICS = True`)*: syncs redacted copies (`llama-server.log`, `cloudflared.log`, `proxy.log`, `session_events.jsonl`, `requests_metrics.jsonl`, `run_summary.json`) to `/content/drive/MyDrive/colab-llm/logs/runs/<run_id>/` and appends session rows to `/content/drive/MyDrive/colab-llm/logs/runs_index.jsonl` at startup, periodically in the watchdog, and on shutdown (`finally`/`atexit`).
-- `LOG_STORAGE = "none"`: keeps `run_summary.json` and live logs ephemeral in `/content/logs/<run_id>/` without mounting Drive (when `USE_DRIVE = False`) or writing a Drive mirror/index.
-- **On-demand PC download (Cell 6)**: run Cell 6 at any time (or after stopping Cell 5) to package all live session files into a redacted `.zip` archive (`log_mgr.export_redacted_zip()`) and download it directly to your local machine via `google.colab.files.download`.
+When `ENABLE_ANALYTICS = True`, `SessionLogManager` writes structured, redacted telemetry under `/content/logs/<run_id>/` (and mirrors it to `/content/drive/MyDrive/colab-llm/logs/runs/<run_id>/` when `LOG_STORAGE == "drive"`):
 
-Per-request telemetry (`requests_metrics.jsonl`, zero prompt/response content) records cached vs newly evaluated input tokens, output tokens, KV cache hit rate, TTFT, and prefill/generation throughput; `run_summary.json` and `runs_index.jsonl` aggregate token-weighted averages across sessions for analysis with `jq` or `pandas`. All secrets (`LLM_API_KEY`, `HF_TOKEN`, `GITHUB_TOKEN`, `Authorization` headers) are automatically redacted before persistence or `.zip` export.
+- **`requests_metrics.jsonl`** — one JSON record per inference request (`schema_version: 1`): `endpoint`, `model`, `stream`, `status_code`, `ttft_ms` (triggered on first `content`, `reasoning_content`, `tool_calls`, `function_call`, or `text` chunk), `total_duration_ms`, `cached_input_tokens`, `prompt_eval_tokens`, `input_tokens_total`, `output_tokens`, `cache_hit_rate_pct`, `prompt_eval_ms`, `eval_ms`, `prompt_eval_tok_s`, `eval_tok_s`, `finish_reason`, `client_disconnected`.
+- **`run_summary.json`** — session metadata, redacted `llama_cmd`, per-phase startup timings (`cell0_bootstrap`, `llama_bin`, `cloudflared_bin`, `tunnel_prestart`, `model_download`, `model_stage`, `cell3_total`, `server_ready`, `tunnel_auth`, `cell4_total`), runtime counters (`server_restarts`, `tunnel_restarts`, `proxy_restarts`, `upstream_errors`, `sse_keepalives`, `client_disconnects`), parsed `llama-server` log metrics, and aggregated `request_metrics`.
+- **`runs_index.jsonl`** — append-only cross-run index written at `startup` and `final` sync when `LOG_STORAGE == "drive"`.
+- **`session_events.jsonl`** — timestamped lifecycle and timing events.
 
-## 5. Local Tests
+Throughput aggregation uses token-weighted averages (`sum(tokens) / sum(ms / 1000)`) and filters out ultra-short samples (`MIN_PROMPT_MS = 50.0`, `MIN_EVAL_MS = 50.0`, `MIN_THROUGHPUT_TOKENS = 2`) to prevent skewed tok/s spikes.
+
+> **Privacy & Zero-Overhead Guarantee:** No user prompts, system messages, or model completions are ever logged or stored. Setting `ENABLE_ANALYTICS = False` disables all logging, telemetry parsing, `stream_options.include_usage` injection, Drive log sync, and `.zip` export, activating the zero-overhead proxy fast path.
+
+---
+
+## Repository Structure & Tech Stack
+
+```text
+colab-run-llm/
+├── LICENSE                         # MIT License
+├── pyproject.toml                  # Package metadata, dependencies, pytest config
+├── notebooks/
+│   └── colab_serve.ipynb           # 7-cell Google Colab serving notebook (Cell 0 -> Cell 6)
+├── profiles/
+│   ├── schema.json                 # JSON Schema (Draft 2020-12) for model profiles
+│   ├── qwen4-35b-a3b.yaml          # Qwen4 35B-A3B MoE profile (6 GPU tiers x 2 modes)
+│   ├── inkling-2-mini-26b.yaml     # Inkling-2-Mini 26B Looped MoE profile
+│   └── qwen3.8-27b-coder-mtp.yaml  # Qwen3.8 27B Dense Coder + MTP profile
+├── scripts/
+│   └── update_clients.py           # Cross-platform CLI to update local pi & Hermes configs
+├── src/colab_llm/
+│   ├── binaries.py                 # llama-server & cloudflared resolution, CUDA check, CMake fallback
+│   ├── client_config.py            # Atomic JSON/YAML updaters for pi & Hermes Agent
+│   ├── hardware.py                 # nvidia-smi parser & GPU tier/CUDA arch classifier
+│   ├── logging_mgr.py              # SessionLogManager, secret redaction, metrics aggregation, zip export
+│   ├── profiles.py                 # YAML profile loader, JSON Schema validator, resolver
+│   ├── proxy.py                    # Stdlib HTTP/SSE KeepaliveProxyServer & telemetry collector
+│   ├── secrets_mgr.py              # Colab Secrets / env / CSPRNG secret loader & redactor
+│   ├── server.py                   # llama-server CLI builder, env setup, launcher & healthcheck
+│   ├── storage.py                  # HF GGUF single/split resolver, hf_xet download & SSD staging
+│   └── tunnel.py                   # cloudflared Quick Tunnel launcher, auth verifier & SessionWatchdog
+└── tests/                          # Unit test suite (10 test modules, 1:1 with src/colab_llm/)
+```
+
+**Tech Stack:** Python 3.10+, `llama.cpp` (`llama-server`), `cloudflared`, `huggingface_hub` + `hf_xet`, `PyYAML`, `jsonschema`, `uv`, `pytest`.
+
+---
+
+## Local Development & Testing
+
+Run the full test suite locally with [`uv`](https://docs.astral.sh/uv/):
 
 ```bash
 uv run --no-project --with pytest --with pyyaml --with jsonschema pytest -v
 ```
+
+---
+
+## License & Third-Party Notices
+
+This repository is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
+
+`colab-run-llm` does **not** redistribute any compiled binaries or model weights. Runtime components downloaded during Colab execution remain subject to their respective licenses and terms:
+
+- **[`llama.cpp` / `llama-server`](https://github.com/ggml-org/llama.cpp)** — MIT License
+- **[`cloudflared`](https://github.com/cloudflare/cloudflared)** — Apache-2.0 License
+- **GGUF model weights on Hugging Face** — subject to each model's and author's respective license
+- **Google Colab** — subject to the [Google Colab Terms of Service](https://research.google.com/colaboratory/faq.html)
