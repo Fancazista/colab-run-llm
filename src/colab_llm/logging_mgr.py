@@ -151,25 +151,31 @@ def parse_llama_server_metrics(log_text: str) -> LlamaLogMetrics:
                 model_load_time_s = round(float(ms_match.group(1)) / 1_000.0, 3)
 
     prompt_tokens_total = 0
+    weighted_prompt_tokens = 0
     prompt_ms_total = 0.0
     for match in _PROMPT_EVAL_RE.finditer(log_text):
         ms = float(match.group(1))
         tokens = int(match.group(2))
-        if ms > 0 and tokens > 0:
-            prompt_ms_total += ms
+        if tokens > 0:
             prompt_tokens_total += tokens
+        if ms >= MIN_PROMPT_MS and tokens >= MIN_THROUGHPUT_TOKENS:
+            prompt_ms_total += ms
+            weighted_prompt_tokens += tokens
 
     eval_tokens_total = 0
+    weighted_eval_tokens = 0
     eval_ms_total = 0.0
     for match in _EVAL_RE.finditer(log_text):
         ms = float(match.group(1))
         tokens = int(match.group(2))
-        if ms > 0 and tokens > 0:
-            eval_ms_total += ms
+        if tokens > 0:
             eval_tokens_total += tokens
+        if ms >= MIN_EVAL_MS and tokens >= MIN_THROUGHPUT_TOKENS:
+            eval_ms_total += ms
+            weighted_eval_tokens += tokens
 
-    prompt_avg = round(prompt_tokens_total / (prompt_ms_total / 1_000.0), 3) if prompt_ms_total > 0 else None
-    eval_avg = round(eval_tokens_total / (eval_ms_total / 1_000.0), 3) if eval_ms_total > 0 else None
+    prompt_avg = round(weighted_prompt_tokens / (prompt_ms_total / 1_000.0), 3) if prompt_ms_total > 0 else None
+    eval_avg = round(weighted_eval_tokens / (eval_ms_total / 1_000.0), 3) if eval_ms_total > 0 else None
 
     return LlamaLogMetrics(
         model_load_time_s=model_load_time_s,

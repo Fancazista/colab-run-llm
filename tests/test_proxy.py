@@ -375,6 +375,72 @@ def test_proxy_sse_streaming_collects_timings_and_ttft() -> None:
         upstream_thread.join(timeout=2)
 
 
+def test_proxy_sse_streaming_tracks_ttft_for_tool_calls_only() -> None:
+    state = _FakeUpstreamState()
+    state.delay_s = 0.03
+    state.sse_chunks = [
+        (
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1",'
+            b'"type":"function","function":{"name":"read_file","arguments":"{\\"path\\":\\""}}]}}]}\n\n'
+        ),
+        (
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,'
+            b'"function":{"arguments":"README.md\\"}"}}]},"finish_reason":"tool_calls"}]}\n\n'
+        ),
+        (
+            b'data: {"choices":[],"usage":{"prompt_tokens":35129,"completion_tokens":75,'
+            b'"prompt_tokens_details":{"cached_tokens":35076}},'
+            b'"timings":{"cache_n":35076,"prompt_n":53,"prompt_ms":601.183,'
+            b'"prompt_per_second":88.16,"predicted_n":75,"predicted_ms":2164.534,'
+            b'"predicted_per_second":34.187}}\n\n'
+        ),
+        b"data: [DONE]\n\n",
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.5,
+        on_request_metrics=collected.append,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {
+                "model": "qwen4-35b-a3b",
+                "stream": True,
+                "stream_options": {"include_usage": True},
+                "messages": [{"role": "user", "content": "read README.md"}],
+            }
+        )
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body.encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"},
+        )
+        resp = conn.getresponse()
+        _ = resp.read()
+        conn.close()
+
+        assert len(collected) == 1
+        rec = collected[0]
+        assert rec["finish_reason"] == "tool_calls"
+        assert rec["output_tokens"] == 75
+        assert isinstance(rec["ttft_ms"], float) and rec["ttft_ms"] > 0
+        assert isinstance(rec["total_duration_ms"], float) and rec["total_duration_ms"] >= rec["ttft_ms"]
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
 def test_proxy_injects_and_strips_synthetic_usage_chunk() -> None:
     state = _FakeUpstreamState()
     state.sse_chunks = [

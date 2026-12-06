@@ -99,6 +99,34 @@ def test_parse_llama_server_metrics() -> None:
     assert parse_llama_server_metrics("") == LlamaLogMetrics()
 
 
+def test_parse_llama_server_metrics_guards_short_and_single_token_samples() -> None:
+    only_noise = "\n".join(
+        [
+            "prompt eval time =     0.001 ms /     1 tokens (    0.00 ms per token, 1000000.00 tokens per second)",
+            "       eval time =     0.001 ms /     1 tokens (    0.00 ms per token, 1000000.00 tokens per second)",
+        ]
+    )
+    noise_metrics = parse_llama_server_metrics(only_noise)
+    assert noise_metrics.prompt_eval_tokens_total == 1
+    assert noise_metrics.eval_tokens_total == 1
+    assert noise_metrics.prompt_eval_tok_s_avg is None
+    assert noise_metrics.eval_tok_s_avg is None
+
+    mixed_log = "\n".join(
+        [
+            "prompt eval time =     0.001 ms /     1 tokens (    0.00 ms per token, 1000000.00 tokens per second)",
+            "       eval time =     0.001 ms /     1 tokens (    0.00 ms per token, 1000000.00 tokens per second)",
+            "prompt eval time =   200.00 ms /   100 tokens (    2.00 ms per token,   500.00 tokens per second)",
+            "       eval time =  1000.00 ms /    40 tokens (   25.00 ms per token,    40.00 tokens per second)",
+        ]
+    )
+    mixed_metrics = parse_llama_server_metrics(mixed_log)
+    assert mixed_metrics.prompt_eval_tokens_total == 101
+    assert mixed_metrics.eval_tokens_total == 41
+    assert mixed_metrics.prompt_eval_tok_s_avg == pytest.approx(500.0, rel=1e-4)
+    assert mixed_metrics.eval_tok_s_avg == pytest.approx(40.0, rel=1e-4)
+
+
 def test_next_server_log_path_rotates_on_restart(tmp_path: Path) -> None:
     mgr = SessionLogManager(
         metadata=_sample_metadata(),

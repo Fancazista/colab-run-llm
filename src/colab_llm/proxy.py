@@ -213,7 +213,10 @@ class _SseMetricsCollector:
                 if self.ttft_ms is None:
                     delta = first.get("delta")
                     has_delta = isinstance(delta, dict) and bool(
-                        delta.get("content") or delta.get("reasoning_content")
+                        delta.get("content")
+                        or delta.get("reasoning_content")
+                        or delta.get("tool_calls")
+                        or delta.get("function_call")
                     )
                     has_text = bool(first.get("text"))
                     if has_delta or has_text:
