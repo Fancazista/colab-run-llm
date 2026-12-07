@@ -183,6 +183,10 @@ tiers:
       - '4096'
       - -ub
       - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       estimated_vram_gb: 35.0
       mtp_repo: ggml-org/Qwen4-35B-A3B-GGUF
       mtp_filename: mtp-Qwen4-35B-A3B-Q8_0.gguf
@@ -228,6 +232,10 @@ tiers:
       - '4096'
       - -ub
       - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       estimated_vram_gb: 40.5
       mtp_repo: ggml-org/Qwen4-35B-A3B-GGUF
       mtp_filename: mtp-Qwen4-35B-A3B-Q8_0.gguf
@@ -273,6 +281,10 @@ tiers:
       - '4096'
       - -ub
       - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       estimated_vram_gb: 40.5
       mtp_repo: ggml-org/Qwen4-35B-A3B-GGUF
       mtp_filename: mtp-Qwen4-35B-A3B-Q8_0.gguf

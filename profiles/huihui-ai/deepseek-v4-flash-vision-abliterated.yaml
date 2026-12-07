@@ -62,7 +62,13 @@ tiers:
       extra_flags:
       - --n-cpu-moe
       - '19'
-      estimated_vram_gb: 74.0
+      - --moe-cache-mib
+      - '2048'
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 76.0
     parallel:
       supported: false
       reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent
@@ -83,7 +89,13 @@ tiers:
       extra_flags:
       - --n-cpu-moe
       - '19'
-      estimated_vram_gb: 74.0
+      - --moe-cache-mib
+      - '2048'
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 76.0
     parallel:
       supported: false
       reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent
