@@ -207,6 +207,16 @@ Throughput aggregation uses token-weighted averages (`sum(tokens) / sum(ms / 100
 
 > **Privacy & Zero-Overhead Guarantee:** No user prompts, system messages, or model completions are ever logged or stored. Setting `ENABLE_ANALYTICS = False` disables all logging, telemetry parsing, `stream_options.include_usage` injection, Drive log sync, and `.zip` export, activating the zero-overhead proxy fast path.
 
+### Recommended End-to-End Benchmark Prompt
+
+To test a served model under a realistic, sustained generation load and collect representative steady-state analytics (`eval_tok_s`, `ttft_ms`, MTP acceptance rate, and VRAM/RAM stability) without triggering short-sample filtering, we recommend running Google AI's **Voxel Pagoda** prompt ([source](https://x.com/GoogleAI/status/1951284436739260452)):
+
+```text
+Design and create a very creative, elaborate, and detailed voxel art scene of a pagoda in a beautiful garden with trees, including some cherry blossoms. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file and open it in Chrome.
+```
+
+It reliably produces a long, self-contained HTML/JS output that exercises sustained token generation while also giving you an immediate visual sanity check of model quality in Chrome.
+
 ---
 
 ## Repository Structure & Tech Stack
