@@ -19,6 +19,7 @@ class AutoTuneDecision:
     should_prewarm_ple: bool
     use_warmup: bool = False
     spec_type: str | None = None
+    cache_reuse: int | None = None
     reasons: tuple[str, ...] = ()
 
 
@@ -107,6 +108,10 @@ def compute_autotune_decision(
     if spec_type is not None:
         reasons.append(f"spec_type={spec_type} (0-VRAM draftless)")
 
+    cache_reuse: int | None = 256 if (cache_ram_mb is not None and cache_ram_mb > 0) else None
+    if cache_reuse is not None:
+        reasons.append(f"cache_reuse={cache_reuse} (high-RAM multi-turn KV shift)")
+
     return AutoTuneDecision(
         lazy_mode=lazy_mode,
         cache_ram_mb=cache_ram_mb,
@@ -116,5 +121,6 @@ def compute_autotune_decision(
         should_prewarm_ple=should_prewarm_ple,
         use_warmup=use_warmup,
         spec_type=spec_type,
+        cache_reuse=cache_reuse,
         reasons=tuple(reasons),
     )

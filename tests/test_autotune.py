@@ -140,3 +140,10 @@ def test_autotune_disables_ngram_when_mtp_present():
         system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4, has_mtp_draft=True
     )
     assert decision.spec_type is None
+
+
+def test_autotune_sets_cache_reuse_on_high_ram_only():
+    high = compute_autotune_decision(system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4)
+    assert high.cache_reuse == 256
+    low = compute_autotune_decision(system_ram_gb=12.7, available_ram_gb=10.5, physical_cores=1)
+    assert low.cache_reuse is None

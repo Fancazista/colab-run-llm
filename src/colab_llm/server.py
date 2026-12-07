@@ -190,6 +190,17 @@ def build_llama_server_cmd(
         and decision.cache_ram_mb is not None
     ):
         cmd.extend(["--cache-ram", str(decision.cache_ram_mb)])
+    has_cache_reuse = any(
+        flag == "--cache-reuse" or flag.startswith("--cache-reuse=")
+        for flag in profile.extra_flags
+    )
+    if (
+        profile.cache_reuse is None
+        and not has_cache_reuse
+        and (system_ram_gb is not None or available_ram_gb is not None)
+        and decision.cache_reuse is not None
+    ):
+        cmd.extend(["--cache-reuse", str(decision.cache_reuse)])
     has_threads = any(
         flag in ("-t", "--threads") or flag.startswith("--threads=") for flag in profile.extra_flags
     )

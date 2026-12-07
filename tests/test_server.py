@@ -115,6 +115,27 @@ def test_build_cmd_emits_ngram_mod_when_no_mtp_and_no_explicit_spec():
     assert cmd[cmd.index("--spec-type") + 1] == "ngram-mod"
 
 
+def test_build_cmd_emits_autotune_cache_reuse_on_high_ram_without_duplicating():
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": ()})
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, available_ram_gb=48.0)
+    assert cmd.count("--cache-reuse") == 1
+    assert cmd[cmd.index("--cache-reuse") + 1] == "256"
+
+    prof_explicit = ResolvedProfile(**{**base.__dict__, "extra_flags": ("--cache-reuse=512",)})
+    cmd_explicit = build_llama_server_cmd(
+        Path("/bin/llama-server"), prof_explicit, mres, available_ram_gb=48.0
+    )
+    assert "--cache-reuse" not in cmd_explicit
+    assert "--cache-reuse=512" in cmd_explicit
+
+
 def test_build_llama_server_cmd_does_not_duplicate_no_warmup():
     base = _sample_profile(parallel=1, cache_reuse=None)
     prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, "--no-warmup")})
