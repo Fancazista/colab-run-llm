@@ -75,3 +75,44 @@ def test_notebook_colab_llm_call_signatures() -> None:
             checked += 1
 
     assert checked > 0, "Expected at least one colab_llm.* call in colab_serve.ipynb"
+
+
+def test_notebook_has_no_undefined_names_across_cells() -> None:
+    import builtins
+    import symtable
+
+    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    parts: list[str] = []
+    for cell_idx, cell in enumerate(nb.get("cells", [])):
+        if cell.get("cell_type") != "code":
+            continue
+        raw_src = "".join(cell.get("source", []))
+        parts.append(f"# --- cell {cell_idx} ---\n{_strip_notebook_magics(raw_src)}")
+
+    combined = "\n\n".join(parts)
+    root = symtable.symtable(combined, "colab_serve.ipynb", "exec")
+    allowed = set(dir(builtins)) | {"get_ipython", "display", "__file__", "__name__"}
+
+    defined_globals = {
+        sym.get_name()
+        for sym in root.get_symbols()
+        if sym.is_assigned() or sym.is_imported() or sym.is_namespace()
+    }
+
+    undefined: set[str] = set()
+
+    def _walk(table: symtable.SymbolTable) -> None:
+        for sym in table.get_symbols():
+            name = sym.get_name()
+            if not sym.is_referenced():
+                continue
+            if sym.is_local() or sym.is_parameter() or sym.is_free():
+                continue
+            if name in defined_globals or name in allowed:
+                continue
+            undefined.add(name)
+        for child in table.get_children():
+            _walk(child)
+
+    _walk(root)
+    assert not undefined, f"Undefined names in colab_serve.ipynb: {sorted(undefined)}"
