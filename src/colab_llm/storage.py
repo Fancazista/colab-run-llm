@@ -33,6 +33,7 @@ def ensure_drive_layout(drive_root: Path) -> dict[str, Path]:
         "models": drive_root / "models",
         "bin": drive_root / "bin",
         "logs": drive_root / "logs",
+        "nv_cache": drive_root / "nv-cache",
     }
     for directory in layout.values():
         directory.mkdir(parents=True, exist_ok=True)

@@ -89,3 +89,26 @@ def test_drive_use_no_mmap_forces_load_none_and_lazy_off():
     assert d.load_mode == "none"
     assert d.lazy_mode == "off"
     assert d.should_prewarm_ple is False
+
+
+def test_autotune_enables_warmup_for_ptx_jit_archs():
+    for arch in ("sm_75", "sm_80", "sm_90"):
+        dec = compute_autotune_decision(
+            system_ram_gb=51.0,
+            available_ram_gb=48.0,
+            physical_cores=4,
+            cuda_arch=arch,
+        )
+        assert dec.use_warmup is True
+        assert any("warmup=on" in r for r in dec.reasons)
+
+
+def test_autotune_disables_warmup_for_native_sass_archs_and_unknown():
+    for arch in ("sm_86", "sm_89", None):
+        dec = compute_autotune_decision(
+            system_ram_gb=51.0,
+            available_ram_gb=48.0,
+            physical_cores=4,
+            cuda_arch=arch,
+        )
+        assert dec.use_warmup is False

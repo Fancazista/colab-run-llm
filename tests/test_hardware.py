@@ -137,3 +137,50 @@ def test_collect_resource_snapshot_with_mocks_and_fallback(tmp_path, monkeypatch
     snap_fallback = collect_resource_snapshot(disk_path=tmp_path, meminfo_path=tmp_path / "missing")
     assert snap_fallback["gpu"] is None
     assert snap_fallback["ram"]["total_gb"] >= 0.0
+
+
+def test_collect_resource_snapshot_includes_cached_gb_and_server_rss(tmp_path, monkeypatch) -> None:
+    from colab_llm.hardware import collect_resource_snapshot
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(
+        "MemTotal:       53467000 kB\nMemAvailable:   49020000 kB\nCached:         15728640 kB\n",
+        encoding="utf-8",
+    )
+    proc_root = tmp_path / "proc"
+    (proc_root / "12345").mkdir(parents=True)
+    (proc_root / "12345" / "status").write_text(
+        "Name:\tllama-server\nVmRSS:\t 4194304 kB\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "colab_llm.hardware.subprocess.run", lambda *a, **kw: (_ for _ in ()).throw(OSError())
+    )
+
+    snap = collect_resource_snapshot(
+        disk_path=tmp_path,
+        meminfo_path=meminfo,
+        server_pid=12345,
+        proc_root=proc_root,
+    )
+    assert snap["ram"]["cached_gb"] == 15.0
+    assert snap["ram"]["server_rss_gb"] == 4.0
+
+
+def test_collect_resource_snapshot_handles_missing_pid_gracefully(tmp_path, monkeypatch) -> None:
+    from colab_llm.hardware import collect_resource_snapshot
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal: 1048576 kB\nMemAvailable: 524288 kB\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "colab_llm.hardware.subprocess.run", lambda *a, **kw: (_ for _ in ()).throw(OSError())
+    )
+
+    snap = collect_resource_snapshot(
+        disk_path=tmp_path,
+        meminfo_path=meminfo,
+        server_pid=999999,
+        proc_root=tmp_path / "proc",
+    )
+    assert snap["ram"]["cached_gb"] is None
+    assert snap["ram"]["server_rss_gb"] is None

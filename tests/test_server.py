@@ -604,3 +604,84 @@ def test_build_llama_server_cmd_respects_explicit_extra_flags_over_autotune(
     assert cmd[cmd.index("--cache-ram") + 1] == "1234"
     assert cmd.count("-t") == 1
     assert cmd[cmd.index("-t") + 1] == "2"
+
+
+def test_build_llama_server_cmd_omits_no_warmup_on_ptx_jit_arch(tmp_path):
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    mres = ModelPathResult(
+        model_path=tmp_path / "m.gguf",
+        shard_paths=(tmp_path / "m.gguf",),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(
+        binary=tmp_path / "llama-server",
+        profile=prof,
+        model_res=mres,
+        cuda_arch="sm_75",
+    )
+    assert "--no-warmup" not in cmd
+
+
+def test_build_llama_server_cmd_respects_explicit_no_warmup_in_profile(tmp_path):
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": ("--no-warmup",)})
+    mres = ModelPathResult(
+        model_path=tmp_path / "m.gguf",
+        shard_paths=(tmp_path / "m.gguf",),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(
+        binary=tmp_path / "llama-server",
+        profile=prof,
+        model_res=mres,
+        cuda_arch="sm_75",
+    )
+    assert "--no-warmup" in cmd
+
+
+def test_build_llama_server_env_sets_cuda_cache(tmp_path):
+    cache_dir = tmp_path / "nv-cache"
+    env = build_llama_server_env("sk-test", base_env={}, cuda_cache_dir=cache_dir)
+    assert env["CUDA_CACHE_PATH"] == str(cache_dir)
+    assert env["CUDA_CACHE_MAXSIZE"] == str(2 * 1024**3)
+    assert env["CUDA_CACHE_DISABLE"] == "0"
+    assert cache_dir.is_dir()
+
+
+def test_start_llama_server_forwards_hardware_and_cuda_cache(tmp_path, monkeypatch):
+    from colab_llm.server import start_llama_server
+
+    captured = {}
+
+    def fake_popen(cmd, env, stdout, stderr):
+        captured["cmd"] = cmd
+        captured["env"] = env
+        return object()
+
+    monkeypatch.setattr("colab_llm.server.ensure_port_available", lambda h, p: None)
+    monkeypatch.setattr("colab_llm.server.subprocess.Popen", fake_popen)
+
+    prof = _sample_profile(parallel=1, cache_reuse=None)
+    mres = ModelPathResult(
+        model_path=tmp_path / "m.gguf",
+        shard_paths=(tmp_path / "m.gguf",),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    start_llama_server(
+        binary=tmp_path / "llama-server",
+        profile=prof,
+        model_res=mres,
+        api_key="sk-test",
+        system_ram_gb=51.0,
+        available_ram_gb=48.0,
+        physical_cores=4,
+        cuda_arch="sm_75",
+        cuda_cache_dir=tmp_path / "nv-cache",
+    )
+    assert "--cache-ram" in captured["cmd"]
+    assert "-t" in captured["cmd"]
+    assert "--no-warmup" not in captured["cmd"]
+    assert captured["env"]["CUDA_CACHE_PATH"] == str(tmp_path / "nv-cache")

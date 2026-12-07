@@ -207,17 +207,36 @@ def collect_hardware_profile(
 def collect_resource_snapshot(
     disk_path: str | Path = "/content",
     meminfo_path: Path = Path("/proc/meminfo"),
+    server_pid: int | None = None,
+    proc_root: Path = Path("/proc"),
 ) -> dict[str, Any]:
     """Collect instantaneous RAM, GPU, and disk utilization snapshot."""
     total_gb = round(detect_system_ram_gb(meminfo_path=meminfo_path), 2)
     available_gb: float | None = None
+    cached_gb: float | None = None
     if meminfo_path.exists():
         for line in meminfo_path.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith("MemAvailable:"):
                 parts = line.split()
                 if len(parts) >= 2 and parts[1].isdigit():
                     available_gb = round(int(parts[1]) / (1024.0 * 1024.0), 2)
-                break
+            elif line.startswith("Cached:"):
+                parts = line.split()
+                if len(parts) >= 2 and parts[1].isdigit():
+                    cached_gb = round(int(parts[1]) / (1024.0 * 1024.0), 2)
+
+    server_rss_gb: float | None = None
+    if server_pid is not None:
+        status_path = proc_root / str(server_pid) / "status"
+        try:
+            for line in status_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("VmRSS:"):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].isdigit():
+                        server_rss_gb = round(int(parts[1]) / (1024.0 * 1024.0), 2)
+                    break
+        except OSError:
+            server_rss_gb = None
 
     used_gb = round(max(0.0, total_gb - available_gb), 2) if available_gb is not None else None
     used_pct = (
@@ -271,6 +290,8 @@ def collect_resource_snapshot(
             "available_gb": available_gb,
             "used_gb": used_gb,
             "used_pct": used_pct,
+            "cached_gb": cached_gb,
+            "server_rss_gb": server_rss_gb,
         },
         "gpu": gpu_snap,
         "disk": {

@@ -58,6 +58,7 @@ def build_llama_server_cmd(
     available_ram_gb: float | None = None,
     vram_mb: int | None = None,
     physical_cores: int | None = None,
+    cuda_arch: str | None = None,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -95,8 +96,6 @@ def build_llama_server_cmd(
         cmd.append("--kv-unified")
     if profile.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
-    if "--no-warmup" not in profile.extra_flags:
-        cmd.append("--no-warmup")
     effective_ple = ple_path if ple_path is not None else model_res.ple_path
     ple_size_gb = 0.0
     if effective_ple is not None:
@@ -118,7 +117,14 @@ def build_llama_server_cmd(
         ple_size_gb=ple_size_gb,
         use_no_mmap=model_res.use_no_mmap,
         has_cpu_offload=has_cpu_offload,
+        cuda_arch=cuda_arch,
     )
+    if (
+        not decision.use_warmup
+        and "--no-warmup" not in profile.extra_flags
+        and "--warmup" not in profile.extra_flags
+    ):
+        cmd.append("--no-warmup")
     has_load_mode = any(
         flag == "--load-mode" or flag.startswith("--load-mode=") for flag in profile.extra_flags
     )
@@ -198,8 +204,10 @@ def build_llama_server_env(
     api_key: str,
     base_env: Mapping[str, str] | None = None,
     lib_dir: Path | None = None,
+    cuda_cache_dir: Path | None = None,
+    cuda_cache_maxsize_bytes: int = 2 * 1024**3,
 ) -> dict[str, str]:
-    """Build process environment with LLAMA_API_KEY and optional LD_LIBRARY_PATH."""
+    """Build process environment with LLAMA_API_KEY, LD_LIBRARY_PATH, and optional CUDA JIT cache."""
     if not api_key or not api_key.strip():
         raise ValueError("api_key must be a non-empty string")
     env = dict(os.environ if base_env is None else base_env)
@@ -207,6 +215,11 @@ def build_llama_server_env(
     if lib_dir is not None:
         existing = env.get("LD_LIBRARY_PATH", "")
         env["LD_LIBRARY_PATH"] = f"{lib_dir}:{existing}" if existing else str(lib_dir)
+    if cuda_cache_dir is not None:
+        cuda_cache_dir.mkdir(parents=True, exist_ok=True)
+        env["CUDA_CACHE_PATH"] = str(cuda_cache_dir)
+        env["CUDA_CACHE_MAXSIZE"] = str(cuda_cache_maxsize_bytes)
+        env["CUDA_CACHE_DISABLE"] = "0"
     return env
 
 
@@ -219,11 +232,33 @@ def start_llama_server(
     host: str = "127.0.0.1",
     port: int = 18080,
     truncate_log: bool = False,
+    system_ram_gb: float | None = None,
+    available_ram_gb: float | None = None,
+    vram_mb: int | None = None,
+    physical_cores: int | None = None,
+    cuda_arch: str | None = None,
+    cuda_cache_dir: Path | None = None,
+    cmd_override: Sequence[str] | None = None,
 ) -> subprocess.Popen:
     """Launch llama-server as a background subprocess bound to loopback."""
     ensure_port_available(host, port)
-    cmd = build_llama_server_cmd(binary, profile, model_res, host=host, port=port)
-    env = build_llama_server_env(api_key, lib_dir=binary.parent)
+    cmd = (
+        list(cmd_override)
+        if cmd_override is not None
+        else build_llama_server_cmd(
+            binary,
+            profile,
+            model_res,
+            host=host,
+            port=port,
+            system_ram_gb=system_ram_gb,
+            available_ram_gb=available_ram_gb,
+            vram_mb=vram_mb,
+            physical_cores=physical_cores,
+            cuda_arch=cuda_arch,
+        )
+    )
+    env = build_llama_server_env(api_key, lib_dir=binary.parent, cuda_cache_dir=cuda_cache_dir)
     if log_path is not None:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         mode = "wb" if truncate_log else "ab"

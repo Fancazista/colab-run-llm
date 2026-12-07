@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+PREBUILT_NATIVE_SASS_ARCHS: frozenset[str] = frozenset({"sm_86", "sm_89"})
+
 
 @dataclass(frozen=True)
 class AutoTuneDecision:
@@ -15,6 +17,7 @@ class AutoTuneDecision:
     threads: int | None
     threads_batch: int | None
     should_prewarm_ple: bool
+    use_warmup: bool = False
     reasons: tuple[str, ...] = ()
 
 
@@ -27,6 +30,7 @@ def compute_autotune_decision(
     ple_size_gb: float = 0.0,
     use_no_mmap: bool = False,
     has_cpu_offload: bool = False,
+    cuda_arch: str | None = None,
 ) -> AutoTuneDecision:
     """Compute safe, deterministic runtime flags from detected Colab resources."""
     del vram_mb  # Reserved for future dynamic VRAM-aware tuning.
@@ -95,6 +99,10 @@ def compute_autotune_decision(
     if should_prewarm_ple:
         reasons.append("prewarm_ple=True")
 
+    use_warmup = bool(cuda_arch is not None and cuda_arch not in PREBUILT_NATIVE_SASS_ARCHS)
+    if use_warmup:
+        reasons.append(f"warmup=on (ptx-jit {cuda_arch})")
+
     return AutoTuneDecision(
         lazy_mode=lazy_mode,
         cache_ram_mb=cache_ram_mb,
@@ -102,5 +110,6 @@ def compute_autotune_decision(
         threads=threads,
         threads_batch=threads_batch,
         should_prewarm_ple=should_prewarm_ple,
+        use_warmup=use_warmup,
         reasons=tuple(reasons),
     )

@@ -534,3 +534,10 @@ def test_prewarm_ple_page_cache_respects_ram_budget(tmp_path) -> None:
     assert prewarm_ple_page_cache(ple_file, system_ram_gb=53.0) is True
     assert prewarm_ple_page_cache(ple_file, system_ram_gb=12.7) is False
     assert prewarm_ple_page_cache(None, system_ram_gb=53.0) is False
+
+
+def test_ensure_drive_layout_creates_nv_cache(tmp_path):
+    layout = ensure_drive_layout(tmp_path)
+    assert "nv_cache" in layout
+    assert layout["nv_cache"] == tmp_path / "nv-cache"
+    assert layout["nv_cache"].is_dir()
