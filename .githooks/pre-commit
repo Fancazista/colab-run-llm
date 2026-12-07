@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+set -eu
+
+# Capture currently staged Python files before formatting so we never stage unrelated edits.
+staged_py="$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')"
+
+uv run --no-project --with ruff ruff format .
+uv run --no-project --with ruff ruff check --fix .
+
+if [ -n "$staged_py" ]; then
+    printf '%s\n' "$staged_py" | while IFS= read -r f; do
+        [ -f "$f" ] && git add -- "$f"
+    done
+fi
+
+uv run --no-project --with ruff ruff format --check .
+uv run --no-project --with ruff ruff check .

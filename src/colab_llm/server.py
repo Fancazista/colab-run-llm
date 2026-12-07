@@ -191,8 +191,7 @@ def build_llama_server_cmd(
     ):
         cmd.extend(["--cache-ram", str(decision.cache_ram_mb)])
     has_cache_reuse = any(
-        flag == "--cache-reuse" or flag.startswith("--cache-reuse=")
-        for flag in profile.extra_flags
+        flag == "--cache-reuse" or flag.startswith("--cache-reuse=") for flag in profile.extra_flags
     )
     if (
         profile.cache_reuse is None
