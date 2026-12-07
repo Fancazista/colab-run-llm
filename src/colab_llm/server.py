@@ -128,11 +128,8 @@ def build_llama_server_cmd(
     has_load_mode = any(
         flag == "--load-mode" or flag.startswith("--load-mode=") for flag in profile.extra_flags
     )
-    if not has_load_mode:
-        if decision.load_mode is not None:
-            cmd.extend(["--load-mode", decision.load_mode])
-        elif has_cpu_offload and effective_ple is None:
-            cmd.extend(["--load-mode", "dio"])
+    if not has_load_mode and decision.load_mode is not None:
+        cmd.extend(["--load-mode", decision.load_mode])
     has_lazy_mode = any(
         flag == "--lazy-mode" or flag.startswith("--lazy-mode=") for flag in profile.extra_flags
     )

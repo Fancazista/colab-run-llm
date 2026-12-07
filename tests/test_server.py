@@ -71,6 +71,21 @@ def test_build_llama_server_cmd_uses_dio_for_local_ssd_when_tensor_override_pres
     assert "-ot" in cmd
 
 
+def test_build_cmd_cpu_offload_without_ple_uses_autotune_load_mode_none():
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": ("--n-cpu-moe", "4")})
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+        ple_path=None,
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, available_ram_gb=48.0)
+    assert cmd.count("--load-mode") == 1
+    assert cmd[cmd.index("--load-mode") + 1] == "none"
+
+
 def test_build_llama_server_cmd_does_not_duplicate_no_warmup():
     base = _sample_profile(parallel=1, cache_reuse=None)
     prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, "--no-warmup")})
