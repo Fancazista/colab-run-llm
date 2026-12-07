@@ -93,11 +93,9 @@ def compute_autotune_decision(
         threads_batch = threads
         reasons.append(f"threads={threads} (physical_cores)")
 
-    should_prewarm_ple = bool(
-        ple_size_gb > 0.0 and lazy_mode == "off" and load_mode in (None, "mmap")
-    )
-    if should_prewarm_ple:
-        reasons.append("prewarm_ple=True")
+    # When lazy_mode=="off", llama-server already reads all PLE tensors eagerly into RAM;
+    # prewarming OS page cache beforehand causes redundant double I/O (+67.8s in T4 Run 6).
+    should_prewarm_ple = False
 
     use_warmup = bool(cuda_arch is not None and cuda_arch not in PREBUILT_NATIVE_SASS_ARCHS)
     if use_warmup:

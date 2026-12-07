@@ -40,7 +40,7 @@ def test_t4_high_ram_51gb_with_ple_and_offload_uses_lazy_off_load_none_and_cache
     assert d.threads_batch == 4
 
 
-def test_a100_80gb_167gb_ram_full_gpu_with_ple_prewarms_and_uses_max_cache_ram():
+def test_a100_80gb_167gb_ram_full_gpu_with_ple_skips_prewarm_and_uses_max_cache_ram():
     d = compute_autotune_decision(
         system_ram_gb=167.0,
         available_ram_gb=155.0,
@@ -53,9 +53,23 @@ def test_a100_80gb_167gb_ram_full_gpu_with_ple_prewarms_and_uses_max_cache_ram()
     assert d.lazy_mode == "off"
     assert d.load_mode is None
     assert d.cache_ram_mb == 16384
-    assert d.should_prewarm_ple is True
+    assert d.should_prewarm_ple is False
     assert d.threads == 6
     assert d.threads_batch == 6
+
+
+def test_autotune_skips_prewarm_ple_when_lazy_mode_off():
+    decision = compute_autotune_decision(
+        system_ram_gb=51.0,
+        available_ram_gb=48.0,
+        physical_cores=4,
+        ple_size_gb=20.27,
+        use_no_mmap=False,
+        has_cpu_offload=False,
+        cuda_arch="sm_75",
+    )
+    assert decision.lazy_mode == "off"
+    assert decision.should_prewarm_ple is False
 
 
 def test_missing_ram_and_cores_falls_back_safely():
