@@ -86,6 +86,35 @@ def test_build_cmd_cpu_offload_without_ple_uses_autotune_load_mode_none():
     assert cmd[cmd.index("--load-mode") + 1] == "none"
 
 
+@pytest.mark.parametrize("spec_flag", ["--spec-type", "--spec-type=ngram-simple", "--spec-default"])
+def test_build_cmd_does_not_override_explicit_spec_flags(spec_flag: str):
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    extra = (spec_flag, "ngram-simple") if spec_flag == "--spec-type" else (spec_flag,)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": extra})
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "ngram-mod" not in cmd
+
+
+def test_build_cmd_emits_ngram_mod_when_no_mtp_and_no_explicit_spec():
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": ()})
+    mres = ModelPathResult(
+        model_path=Path("/content/models/m.gguf"),
+        shard_paths=(Path("/content/models/m.gguf"),),
+        use_no_mmap=False,
+        source="local_ssd",
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "--spec-type" in cmd
+    assert cmd[cmd.index("--spec-type") + 1] == "ngram-mod"
+
+
 def test_build_llama_server_cmd_does_not_duplicate_no_warmup():
     base = _sample_profile(parallel=1, cache_reuse=None)
     prof = ResolvedProfile(**{**base.__dict__, "extra_flags": (*base.extra_flags, "--no-warmup")})

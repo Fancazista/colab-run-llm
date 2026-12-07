@@ -18,6 +18,7 @@ class AutoTuneDecision:
     threads_batch: int | None
     should_prewarm_ple: bool
     use_warmup: bool = False
+    spec_type: str | None = None
     reasons: tuple[str, ...] = ()
 
 
@@ -31,6 +32,7 @@ def compute_autotune_decision(
     use_no_mmap: bool = False,
     has_cpu_offload: bool = False,
     cuda_arch: str | None = None,
+    has_mtp_draft: bool = False,
 ) -> AutoTuneDecision:
     """Compute safe, deterministic runtime flags from detected Colab resources."""
     del vram_mb  # Reserved for future dynamic VRAM-aware tuning.
@@ -101,6 +103,10 @@ def compute_autotune_decision(
     if use_warmup:
         reasons.append(f"warmup=on (ptx-jit {cuda_arch})")
 
+    spec_type: str | None = None if has_mtp_draft else "ngram-mod"
+    if spec_type is not None:
+        reasons.append(f"spec_type={spec_type} (0-VRAM draftless)")
+
     return AutoTuneDecision(
         lazy_mode=lazy_mode,
         cache_ram_mb=cache_ram_mb,
@@ -109,5 +115,6 @@ def compute_autotune_decision(
         threads_batch=threads_batch,
         should_prewarm_ple=should_prewarm_ple,
         use_warmup=use_warmup,
+        spec_type=spec_type,
         reasons=tuple(reasons),
     )

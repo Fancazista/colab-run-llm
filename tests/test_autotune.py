@@ -126,3 +126,17 @@ def test_autotune_disables_warmup_for_native_sass_archs_and_unknown():
             cuda_arch=arch,
         )
         assert dec.use_warmup is False
+
+
+def test_autotune_enables_ngram_mod_when_no_mtp():
+    decision = compute_autotune_decision(
+        system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4, has_mtp_draft=False
+    )
+    assert decision.spec_type == "ngram-mod"
+
+
+def test_autotune_disables_ngram_when_mtp_present():
+    decision = compute_autotune_decision(
+        system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4, has_mtp_draft=True
+    )
+    assert decision.spec_type is None

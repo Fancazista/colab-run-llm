@@ -109,6 +109,13 @@ def build_llama_server_cmd(
         or flag.startswith("--n-cpu-moe=")
         for flag in profile.extra_flags
     )
+    effective_mtp = mtp_path if mtp_path is not None else model_res.mtp_path
+    has_mtp = any(
+        flag in ("--spec-draft-model", "-md", "--model-draft")
+        or flag.startswith("--spec-draft-model=")
+        or flag.startswith("--model-draft=")
+        for flag in profile.extra_flags
+    )
     decision = compute_autotune_decision(
         system_ram_gb=system_ram_gb,
         available_ram_gb=available_ram_gb,
@@ -118,6 +125,7 @@ def build_llama_server_cmd(
         use_no_mmap=model_res.use_no_mmap,
         has_cpu_offload=has_cpu_offload,
         cuda_arch=cuda_arch,
+        has_mtp_draft=bool(effective_mtp is not None or has_mtp),
     )
     if (
         not decision.use_warmup
@@ -147,15 +155,14 @@ def build_llama_server_cmd(
     )
     if effective_mmproj is not None and not has_mmproj:
         cmd.extend(["--mmproj", str(effective_mmproj)])
-    effective_mtp = mtp_path if mtp_path is not None else model_res.mtp_path
-    has_mtp = any(
-        flag in ("--spec-draft-model", "-md", "--model-draft")
-        or flag.startswith("--spec-draft-model=")
-        or flag.startswith("--model-draft=")
-        for flag in profile.extra_flags
-    )
     if effective_mtp is not None and not has_mtp:
         cmd.extend(["--spec-draft-model", str(effective_mtp)])
+    has_spec_flag = any(
+        flag in ("--spec-type", "--spec-default") or flag.startswith("--spec-type=")
+        for flag in profile.extra_flags
+    )
+    if decision.spec_type is not None and not has_spec_flag:
+        cmd.extend(["--spec-type", decision.spec_type])
     sampling_flag_map = (
         ("temp", "--temp"),
         ("top_p", "--top-p"),
