@@ -1,9 +1,10 @@
-"""Config generators and atomic updaters for pi (~/.pi/agent/models.json) and Hermes Agent."""
+"""Config generators and atomic updaters for pi, Hermes Agent, and DeepSeek Harness."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -12,6 +13,32 @@ from typing import Any
 import yaml
 
 HERMES_MIN_CONTEXT = 64000
+DSH_DEFAULT_PROFILES: tuple[str, ...] = ("web", "desktop")
+_CORDIS_JS_TAG = "tag:yaml.org,2002:js"
+
+
+class _JsExpr(str):
+    """Marker string to round-trip Cordis !!js YAML scalar tags verbatim."""
+
+
+class _CordisSafeLoader(yaml.SafeLoader):
+    pass
+
+
+class _CordisSafeDumper(yaml.SafeDumper):
+    pass
+
+
+_CordisSafeLoader.add_constructor(
+    _CORDIS_JS_TAG,
+    lambda loader, node: _JsExpr(loader.construct_scalar(node)),
+)
+_CordisSafeDumper.add_representer(
+    _JsExpr,
+    lambda dumper, data: dumper.represent_scalar(
+        _CORDIS_JS_TAG, str(data), style='"' if "'" in str(data) else None
+    ),
+)
 
 
 def normalize_v1_base_url(url: str) -> str:
@@ -196,3 +223,199 @@ def update_hermes_config_yaml(
     rendered = yaml.safe_dump(data, sort_keys=False)
     _atomic_write_text(config_path, rendered)
     return config_path, warnings
+
+
+def resolve_dsh_home(dsh_home: Path | str | None = None) -> Path:
+    """Resolve the DeepSeek Harness home directory (explicit arg -> DSH_HOME -> ~/.dsh)."""
+    if dsh_home is not None:
+        return Path(dsh_home).expanduser()
+    env_home = os.environ.get("DSH_HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser()
+    return Path.home() / ".dsh"
+
+
+def derive_dsh_api_key_env(provider_name: str) -> str:
+    """Derive a valid uppercase credential ref name from a provider slug."""
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", provider_name).strip("_").upper()
+    return f"{cleaned or 'COLAB_LLM'}_API_KEY"
+
+
+def build_dsh_provider_entry(
+    base_url: str,
+    api_key_env: str,
+    model_id: str,
+    context_window: int,
+    max_tokens: int | None = None,
+    *,
+    display_name: str = "Colab LLM",
+    vision: bool = False,
+    reasoning: bool = True,
+    thinking_format: str = "openai",
+    thinking_budget_field: str | None = "thinking_budget_tokens",
+) -> dict[str, Any]:
+    """Build a DeepSeek Harness dsh-llm-pi-ai provider entry compatible with llama-server."""
+    ctx_int = int(context_window)
+    effective_max_tokens = (
+        int(max_tokens) if max_tokens is not None else min(16384, max(1024, ctx_int // 2))
+    )
+    compat: dict[str, Any] = {
+        "maxTokensField": "max_tokens",
+        "supportsDeveloperRole": False,
+    }
+    if reasoning:
+        compat["thinkingFormat"] = thinking_format
+        if thinking_budget_field:
+            compat["thinkingTokenBudgetField"] = thinking_budget_field
+
+    model_entry: dict[str, Any] = {
+        "id": model_id,
+        "name": f"{model_id} (Colab)",
+        "contextWindow": ctx_int,
+        "maxTokens": effective_max_tokens,
+        "input": ["text", "image"] if vision else ["text"],
+    }
+    if reasoning:
+        model_entry["reasoningEfforts"] = {
+            "off": None,
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+        }
+
+    return {
+        "displayName": display_name,
+        "apiKeyEnv": api_key_env,
+        "api": "openai-completions",
+        "baseURL": normalize_v1_base_url(base_url),
+        "compat": compat,
+        "models": [model_entry],
+    }
+
+
+def update_dsh_credentials_yaml(
+    credentials_path: Path,
+    api_key_env: str,
+    api_key: str,
+) -> Path:
+    """Atomically upsert a credential ref in $DSH_HOME/.credentials.yaml."""
+    if not api_key or not api_key.strip():
+        raise ValueError("DSH .credentials.yaml does not accept an empty api_key.")
+
+    if credentials_path.exists():
+        loaded = yaml.safe_load(credentials_path.read_text(encoding="utf-8"))
+        data = loaded if isinstance(loaded, dict) else {}
+    else:
+        data = {}
+
+    data.setdefault("version", 1)
+    refs = data.get("refs")
+    if not isinstance(refs, dict):
+        refs = {}
+        data["refs"] = refs
+    refs[api_key_env] = api_key
+
+    rendered = yaml.safe_dump(data, sort_keys=False)
+    _atomic_write_text(credentials_path, rendered)
+    return credentials_path
+
+
+def update_dsh_profile_patch(
+    patch_path: Path,
+    base_url: str,
+    api_key_env: str,
+    model_id: str,
+    context_window: int,
+    provider_name: str = "colab-llm",
+    max_tokens: int | None = None,
+    *,
+    display_name: str = "Colab LLM",
+    vision: bool = False,
+    reasoning: bool = True,
+    thinking_format: str = "openai",
+    thinking_budget_field: str | None = "thinking_budget_tokens",
+) -> Path:
+    """Atomically upsert providers.<provider_name> under llm-pi-ai in a DSH profile patch."""
+    if patch_path.exists():
+        loaded = yaml.load(patch_path.read_text(encoding="utf-8"), Loader=_CordisSafeLoader)
+        entries = loaded if isinstance(loaded, list) else []
+    else:
+        entries = []
+
+    target_entry: dict[str, Any] | None = None
+    for item in entries:
+        if isinstance(item, dict) and item.get("id") == "llm-pi-ai":
+            target_entry = item
+            break
+
+    if target_entry is None:
+        target_entry = {"id": "llm-pi-ai", "config": {"providers": {}}}
+        entries.append(target_entry)
+
+    cfg = target_entry.get("config")
+    if not isinstance(cfg, dict):
+        cfg = {}
+        target_entry["config"] = cfg
+
+    providers = cfg.get("providers")
+    if not isinstance(providers, dict):
+        providers = {}
+        cfg["providers"] = providers
+
+    providers[provider_name] = build_dsh_provider_entry(
+        base_url=base_url,
+        api_key_env=api_key_env,
+        model_id=model_id,
+        context_window=context_window,
+        max_tokens=max_tokens,
+        display_name=display_name,
+        vision=vision,
+        reasoning=reasoning,
+        thinking_format=thinking_format,
+        thinking_budget_field=thinking_budget_field,
+    )
+
+    rendered = yaml.dump(entries, Dumper=_CordisSafeDumper, sort_keys=False)
+    _atomic_write_text(patch_path, rendered)
+    return patch_path
+
+
+def update_dsh_config(
+    dsh_home: Path | str | None,
+    base_url: str,
+    api_key: str,
+    model_id: str,
+    context_window: int,
+    provider_name: str = "colab-llm",
+    max_tokens: int | None = None,
+    *,
+    profiles: tuple[str, ...] = DSH_DEFAULT_PROFILES,
+    display_name: str = "Colab LLM",
+    vision: bool = False,
+    reasoning: bool = True,
+    thinking_format: str = "openai",
+    thinking_budget_field: str | None = "thinking_budget_tokens",
+) -> tuple[Path, list[Path]]:
+    """Atomically update DSH .credentials.yaml and profile cordis.patch.yml files."""
+    home_dir = resolve_dsh_home(dsh_home)
+    api_key_env = derive_dsh_api_key_env(provider_name)
+    creds_path = update_dsh_credentials_yaml(home_dir / ".credentials.yaml", api_key_env, api_key)
+    patch_paths: list[Path] = []
+    for profile_name in profiles:
+        patch_path = home_dir / "profiles" / profile_name / "cordis.patch.yml"
+        update_dsh_profile_patch(
+            patch_path=patch_path,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            model_id=model_id,
+            context_window=context_window,
+            provider_name=provider_name,
+            max_tokens=max_tokens,
+            display_name=display_name,
+            vision=vision,
+            reasoning=reasoning,
+            thinking_format=thinking_format,
+            thinking_budget_field=thinking_budget_field,
+        )
+        patch_paths.append(patch_path)
+    return creds_path, patch_paths

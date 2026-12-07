@@ -2,9 +2,18 @@ import json
 import subprocess
 import sys
 
+import pytest
+import yaml
+
 from colab_llm.client_config import (
     HERMES_MIN_CONTEXT,
+    build_dsh_provider_entry,
     build_pi_provider_entry,
+    derive_dsh_api_key_env,
+    resolve_dsh_home,
+    update_dsh_config,
+    update_dsh_credentials_yaml,
+    update_dsh_profile_patch,
     update_hermes_config_yaml,
     update_pi_models_json,
 )
@@ -165,3 +174,218 @@ def test_update_clients_cli_profile_loads_vision_and_reasoning(tmp_path):
     assert model["input"] == ["text", "image"]
     assert model["reasoning"] is True
     assert model["maxTokens"] == 16384
+
+
+def test_derive_dsh_api_key_env():
+    assert derive_dsh_api_key_env("colab-llm") == "COLAB_LLM_API_KEY"
+    assert derive_dsh_api_key_env("my.custom/gw") == "MY_CUSTOM_GW_API_KEY"
+
+
+def test_resolve_dsh_home(tmp_path, monkeypatch):
+    explicit = tmp_path / "explicit-dsh"
+    env_home = tmp_path / "env-dsh"
+    monkeypatch.setenv("DSH_HOME", str(env_home))
+    assert resolve_dsh_home(explicit) == explicit
+    assert resolve_dsh_home(None) == env_home
+    monkeypatch.delenv("DSH_HOME", raising=False)
+    assert resolve_dsh_home(None) == __import__("pathlib").Path.home() / ".dsh"
+
+
+def test_build_dsh_provider_entry_vision_and_reasoning():
+    entry = build_dsh_provider_entry(
+        base_url="https://abc.trycloudflare.com",
+        api_key_env="COLAB_LLM_API_KEY",
+        model_id="openuncensored/qwen4-35b-a3b",
+        context_window=131072,
+        vision=True,
+        reasoning=True,
+    )
+    assert entry["displayName"] == "Colab LLM"
+    assert entry["api"] == "openai-completions"
+    assert entry["baseURL"] == "https://abc.trycloudflare.com/v1"
+    assert entry["apiKeyEnv"] == "COLAB_LLM_API_KEY"
+    assert entry["compat"] == {
+        "maxTokensField": "max_tokens",
+        "supportsDeveloperRole": False,
+        "thinkingFormat": "openai",
+        "thinkingTokenBudgetField": "thinking_budget_tokens",
+    }
+    model = entry["models"][0]
+    assert model["id"] == "openuncensored/qwen4-35b-a3b"
+    assert model["name"] == "openuncensored/qwen4-35b-a3b (Colab)"
+    assert model["contextWindow"] == 131072
+    assert model["maxTokens"] == 16384
+    assert model["input"] == ["text", "image"]
+    assert model["reasoningEfforts"] == {
+        "off": None,
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+    }
+
+
+def test_build_dsh_provider_entry_plain_non_reasoning():
+    entry = build_dsh_provider_entry(
+        base_url="https://abc.trycloudflare.com/v1",
+        api_key_env="COLAB_LLM_API_KEY",
+        model_id="plain/chat-model",
+        context_window=16384,
+        vision=False,
+        reasoning=False,
+    )
+    assert entry["compat"] == {
+        "maxTokensField": "max_tokens",
+        "supportsDeveloperRole": False,
+    }
+    model = entry["models"][0]
+    assert model["input"] == ["text"]
+    assert model["maxTokens"] == 8192
+    assert "reasoningEfforts" not in model
+
+
+def test_update_dsh_credentials_yaml_preserves_records_and_refs(tmp_path):
+    creds = tmp_path / ".credentials.yaml"
+    creds.write_text(
+        "version: 1\n"
+        "refs:\n"
+        "  DEEPSEEK_API_KEY: ds-1\n"
+        "records:\n"
+        "  llm-pi-ai/openai-codex:\n"
+        "    kind: grant\n"
+        "    payload:\n"
+        "      type: oauth\n",
+        encoding="utf-8",
+    )
+
+    out = update_dsh_credentials_yaml(creds, "COLAB_LLM_API_KEY", "sk-session-123")
+    assert out == creds
+    assert creds.with_suffix(".yaml.bak").exists()
+
+    data = yaml.safe_load(creds.read_text(encoding="utf-8"))
+    assert data["version"] == 1
+    assert data["refs"]["DEEPSEEK_API_KEY"] == "ds-1"
+    assert data["refs"]["COLAB_LLM_API_KEY"] == "sk-session-123"
+    assert data["records"]["llm-pi-ai/openai-codex"]["payload"]["type"] == "oauth"
+
+
+def test_update_dsh_credentials_yaml_rejects_empty_key(tmp_path):
+    creds = tmp_path / ".credentials.yaml"
+    with pytest.raises(ValueError):
+        update_dsh_credentials_yaml(creds, "COLAB_LLM_API_KEY", "")
+    with pytest.raises(ValueError):
+        update_dsh_credentials_yaml(creds, "COLAB_LLM_API_KEY", "   ")
+    assert not creds.exists()
+
+
+def test_update_dsh_profile_patch_preserves_other_entries_providers_and_js_tags(tmp_path):
+    patch = tmp_path / "cordis.patch.yml"
+    patch.write_text(
+        "- id: plugin-manager\n"
+        "  disabled: !!js \"!ctx.get('profileContext')\"\n"
+        "- id: llm-pi-ai\n"
+        "  config:\n"
+        "    providers:\n"
+        "      openai:\n"
+        "        apiKeyEnv: OPENAI_API_KEY\n",
+        encoding="utf-8",
+    )
+
+    out = update_dsh_profile_patch(
+        patch,
+        base_url="https://abc.trycloudflare.com",
+        api_key_env="COLAB_LLM_API_KEY",
+        model_id="openuncensored/qwen4-35b-a3b",
+        context_window=131072,
+        vision=True,
+        reasoning=True,
+    )
+    assert out == patch
+    assert patch.with_suffix(".yml.bak").exists()
+
+    raw = patch.read_text(encoding="utf-8")
+    assert "!!js" in raw
+    assert "!ctx.get('profileContext')" in raw
+    assert "OPENAI_API_KEY" in raw
+    assert "https://abc.trycloudflare.com/v1" in raw
+    assert "COLAB_LLM_API_KEY" in raw
+
+
+def test_update_dsh_config_creates_web_desktop_and_credentials(tmp_path):
+    dsh_home = tmp_path / ".dsh"
+    creds_path, patch_paths = update_dsh_config(
+        dsh_home=dsh_home,
+        base_url="https://demo.trycloudflare.com",
+        api_key="secret-key",
+        model_id="openuncensored/qwen4-35b-a3b",
+        context_window=131072,
+        vision=True,
+        reasoning=True,
+    )
+    assert creds_path == dsh_home / ".credentials.yaml"
+    assert creds_path.exists()
+    assert patch_paths == [
+        dsh_home / "profiles" / "web" / "cordis.patch.yml",
+        dsh_home / "profiles" / "desktop" / "cordis.patch.yml",
+    ]
+    for p in patch_paths:
+        assert p.exists()
+        assert "https://demo.trycloudflare.com/v1" in p.read_text(encoding="utf-8")
+
+
+def test_update_clients_cli_updates_dsh_on_all_and_dsh_only(tmp_path):
+    env = dict(**__import__("os").environ)
+    env["HOME"] = str(tmp_path)
+    env["USERPROFILE"] = str(tmp_path)
+    env.pop("DSH_HOME", None)
+
+    proc_all = subprocess.run(
+        [
+            sys.executable,
+            "scripts/update_clients.py",
+            "--url",
+            "https://demo.trycloudflare.com",
+            "--api-key",
+            "secret-key",
+            "--model",
+            "openuncensored/qwen4-35b-a3b",
+            "--ctx",
+            "131072",
+            "--client",
+            "all",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc_all.returncode == 0, proc_all.stderr
+    assert (tmp_path / ".dsh" / ".credentials.yaml").exists()
+    assert (tmp_path / ".dsh" / "profiles" / "web" / "cordis.patch.yml").exists()
+    assert (tmp_path / ".dsh" / "profiles" / "desktop" / "cordis.patch.yml").exists()
+
+    custom_dsh = tmp_path / "custom-dsh"
+    proc_dsh = subprocess.run(
+        [
+            sys.executable,
+            "scripts/update_clients.py",
+            "--url",
+            "https://other.trycloudflare.com",
+            "--api-key",
+            "other-key",
+            "--model",
+            "openuncensored/qwen4-35b-a3b",
+            "--ctx",
+            "65536",
+            "--client",
+            "dsh",
+            "--dsh-home",
+            str(custom_dsh),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc_dsh.returncode == 0, proc_dsh.stderr
+    assert (custom_dsh / ".credentials.yaml").exists()
+    assert "https://other.trycloudflare.com/v1" in (
+        custom_dsh / "profiles" / "web" / "cordis.patch.yml"
+    ).read_text(encoding="utf-8")

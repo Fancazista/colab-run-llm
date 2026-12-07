@@ -172,7 +172,7 @@ This repository ships a reusable agent skill compatible with Antigravity, Claude
 
 5. Run **Cell 0 → Cell 4**, then start **Cell 5** to keep the watchdog active.
 
-### 2. Configure Local Clients (`pi`, Hermes Agent, OpenAI SDK)
+### 2. Configure Local Clients (`pi`, Hermes Agent, DeepSeek Harness, OpenAI SDK)
 
 Cell 4 prints a ready-to-run command using `scripts/update_clients.py` (which atomically updates configs with `.bak` backups and `0600` permissions on POSIX):
 
@@ -189,6 +189,7 @@ uv run scripts/update_clients.py \
 - `--client pi` updates `~/.pi/agent/models.json` under `providers.colab-llm` (customizable via `--provider-name`) with full `llama-server` compatibility (`supportsStore: false`, `supportsDeveloperRole: false`, `supportsReasoningEffort`, `maxTokensField: "max_tokens"`, `thinkingFormat`, `thinkingTokenBudgetField: "thinking_budget_tokens"`), `reasoning`, `thinkingLevelMap`, `input` (`["text", "image"]` for Vision profiles), `maxTokens` (default `min(16384, ctx // 2)`), and optional `samplingParamsByThinkingLevel`.
 - `--profile <owner>/<model>` automatically loads Vision, reasoning, and per-level sampling metadata from the local profile YAML; explicit `--vision`, `--no-reasoning`, and `--max-tokens` flags override the profile defaults.
 - `--client hermes` updates the 5 managed keys (`default`, `provider`, `base_url`, `api_key`, `context_length`) under `model:` in `~/.hermes/config.yaml` and warns if `context_length < 64000`.
+- `--client dsh` (also included in `--client all`) atomically updates `~/.dsh/.credentials.yaml` (`version: 1`, `refs.<PROVIDER>_API_KEY`, preserving existing `records` and `refs`) and `~/.dsh/profiles/{web,desktop}/cordis.patch.yml` (under `llm-pi-ai.config.providers.<provider_name>`, preserving other providers and `!!js` tags; override `$DSH_HOME` with `--dsh-home`).
 - **Any OpenAI-compatible SDK:** point `base_url` to `https://<your-tunnel>.trycloudflare.com/v1`, set `api_key` to your session key, and use the model alias printed in Cell 4.
 
 ---

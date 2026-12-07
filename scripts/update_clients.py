@@ -5,7 +5,7 @@
 #   "pyyaml",
 # ]
 # ///
-"""Cross-platform CLI to update local pi and Hermes Agent configs with a new tunnel URL."""
+"""Cross-platform CLI to update local pi, Hermes Agent, and DeepSeek Harness configs."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ if str(_REPO_SRC) not in sys.path:
 
 from colab_llm.client_config import (  # noqa: E402
     DEFAULT_THINKING_LEVEL_MAP,
+    update_dsh_config,
     update_hermes_config_yaml,
     update_pi_models_json,
 )
@@ -68,7 +69,10 @@ def _load_profile_capabilities(profile_slug: str | None) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Update local pi (~/.pi/agent/models.json) and Hermes (~/.hermes/config.yaml)."
+        description=(
+            "Update local pi (~/.pi/agent/models.json), Hermes (~/.hermes/config.yaml), "
+            "and DeepSeek Harness (~/.dsh/)."
+        )
     )
     parser.add_argument(
         "--url", required=True, help="Cloudflare Quick Tunnel URL (with or without /v1)"
@@ -92,14 +96,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--client",
-        choices=("pi", "hermes", "all"),
+        choices=("pi", "hermes", "dsh", "all"),
         default="all",
         help="Target client config to update (default: all)",
     )
     parser.add_argument(
         "--provider-name",
         default="colab-llm",
-        help="Provider slug inside pi models.json (default: colab-llm)",
+        help="Provider slug inside pi models.json and DSH cordis.patch.yml (default: colab-llm)",
+    )
+    parser.add_argument(
+        "--dsh-home",
+        default=None,
+        help="Override DeepSeek Harness home directory (default: $DSH_HOME or ~/.dsh)",
     )
     args = parser.parse_args(argv)
 
@@ -143,6 +152,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Updated Hermes config: {hermes_path}")
         for warning in warnings:
             print(f"WARNING: {warning}", file=sys.stderr)
+
+    if args.client in ("dsh", "all"):
+        creds_path, patch_paths = update_dsh_config(
+            dsh_home=args.dsh_home,
+            base_url=args.url,
+            api_key=args.api_key,
+            model_id=args.model,
+            context_window=args.ctx,
+            provider_name=args.provider_name,
+            max_tokens=args.max_tokens,
+            vision=vision,
+            reasoning=reasoning,
+            thinking_format=thinking_format,
+            thinking_budget_field=thinking_budget_field,
+        )
+        print(f"Updated DeepSeek Harness credentials: {creds_path}")
+        for patch_path in patch_paths:
+            print(f"Updated DeepSeek Harness profile patch: {patch_path}")
 
     return 0
 
