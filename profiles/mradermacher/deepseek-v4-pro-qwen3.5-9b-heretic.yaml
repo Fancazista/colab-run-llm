@@ -1,5 +1,3 @@
-# DeepSeek-V4-Pro-Qwen3.5-9B (9.2B dense, 24 Gated DeltaNet + 8 full-attention GQA layers, 262144 native context).
-# l4_24gb uses Q8_0 at full 262K context for ~2x decode bandwidth and 4x context vs f16.
 model_id: mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic
 hf_repo: mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF
 architecture: dense
@@ -18,58 +16,78 @@ tiers:
       quant: Q8_0
       fallback_quant: Q6_K
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 262144
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["--no-mmproj-offload", "-b", "2048", "-ub", "512"]
-      estimated_vram_gb: 12.0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 13.0
     parallel:
       supported: true
       quant: Q8_0
       fallback_quant: Q6_K
       ngl: 99
-      ctx_size: 65536
+      ctx_size: 131072
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["--no-mmproj-offload", "-b", "2048", "-ub", "512"]
-      estimated_vram_gb: 11.4
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 12.4
   v100_16gb:
     single:
       supported: true
       quant: Q8_0
       fallback_quant: Q6_K
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 262144
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: auto
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["--no-mmproj-offload", "-b", "2048", "-ub", "512"]
-      estimated_vram_gb: 12.0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 13.2
     parallel:
       supported: true
       quant: Q8_0
       fallback_quant: Q6_K
       ngl: 99
-      ctx_size: 65536
+      ctx_size: 131072
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: auto
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["--no-mmproj-offload", "-b", "2048", "-ub", "512"]
-      estimated_vram_gb: 11.4
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 12.4
   l4_24gb:
     single:
       supported: true
@@ -80,10 +98,14 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-b", "4096", "-ub", "1024"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
       estimated_vram_gb: 16.0
     parallel:
       supported: true
@@ -94,11 +116,15 @@ tiers:
       parallel: 4
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-b", "2048", "-ub", "512"]
-      estimated_vram_gb: 16.8
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 17.2
   a100_40gb:
     single:
       supported: true
@@ -109,10 +135,14 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-b", "4096", "-ub", "1024"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
       estimated_vram_gb: 24.0
     parallel:
       supported: true
@@ -123,10 +153,14 @@ tiers:
       parallel: 4
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
-      extra_flags: ["-b", "4096", "-ub", "1024"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
       estimated_vram_gb: 24.6
   a100_80gb:
     single:
@@ -138,10 +172,14 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: f16
       cache_type_v: f16
-      extra_flags: ["-b", "4096", "-ub", "1024"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
       estimated_vram_gb: 28.0
     parallel:
       supported: true
@@ -152,10 +190,14 @@ tiers:
       parallel: 4
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: f16
       cache_type_v: f16
-      extra_flags: ["-b", "4096", "-ub", "1024"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
       estimated_vram_gb: 28.6
   h100_80gb:
     single:
@@ -167,10 +209,14 @@ tiers:
       parallel: 1
       continuous_batching: false
       cache_reuse: null
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: f16
       cache_type_v: f16
-      extra_flags: ["-b", "4096", "-ub", "1024"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
       estimated_vram_gb: 28.0
     parallel:
       supported: true
@@ -181,8 +227,12 @@ tiers:
       parallel: 4
       continuous_batching: true
       cache_reuse: 256
-      flash_attn: "on"
+      flash_attn: 'on'
       cache_type_k: f16
       cache_type_v: f16
-      extra_flags: ["-b", "4096", "-ub", "1024"]
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
       estimated_vram_gb: 28.6

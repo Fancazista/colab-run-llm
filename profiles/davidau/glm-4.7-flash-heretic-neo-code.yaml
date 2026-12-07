@@ -16,122 +16,124 @@ tiers:
       quant: IQ3_M
       fallback_quant: IQ2_M
       ngl: 99
-      ctx_size: 32768
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: q4_0
+      cache_type_v: q4_0
       extra_flags:
       - -b
       - '1024'
       - -ub
-      - '512'
+      - '256'
       - --n-cpu-moe
       - '8'
-      estimated_vram_gb: 12.8
+      estimated_vram_gb: 12.5
     parallel:
       supported: true
       quant: IQ2_M
       fallback_quant: null
       ngl: 99
-      ctx_size: 32768
+      ctx_size: 65536
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: q4_0
+      cache_type_v: q4_0
       extra_flags:
       - -b
       - '1024'
       - -ub
-      - '512'
-      estimated_vram_gb: 12.1
+      - '256'
+      estimated_vram_gb: 11.8
   v100_16gb:
     single:
       supported: true
       quant: IQ3_M
       fallback_quant: IQ2_M
       ngl: 99
-      ctx_size: 32768
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: auto
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: q4_0
+      cache_type_v: q4_0
       extra_flags:
       - -b
       - '1024'
       - -ub
-      - '512'
+      - '256'
       - --n-cpu-moe
       - '8'
-      estimated_vram_gb: 12.8
+      - --moe-cache-mib
+      - '1024'
+      estimated_vram_gb: 13.5
     parallel:
       supported: true
       quant: IQ2_M
       fallback_quant: null
       ngl: 99
-      ctx_size: 32768
+      ctx_size: 131072
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: auto
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: q4_0
+      cache_type_v: q4_0
       extra_flags:
       - -b
       - '1024'
       - -ub
-      - '512'
-      estimated_vram_gb: 12.1
+      - '256'
+      estimated_vram_gb: 12.7
   l4_24gb:
     single:
       supported: true
       quant: Q4_K_M
       fallback_quant: IQ4_NL
       ngl: 99
-      ctx_size: 65536
+      ctx_size: 131072
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: q4_0
+      cache_type_v: q4_0
       extra_flags:
       - -b
       - '2048'
       - -ub
-      - '512'
-      estimated_vram_gb: 20.2
+      - '256'
+      estimated_vram_gb: 19.9
     parallel:
       supported: true
       quant: IQ4_NL
       fallback_quant: IQ4_XS
       ngl: 99
-      ctx_size: 65536
+      ctx_size: 131072
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: q4_0
+      cache_type_v: q4_0
       extra_flags:
       - -b
       - '2048'
       - -ub
-      - '512'
-      estimated_vram_gb: 19.6
+      - '256'
+      estimated_vram_gb: 19.3
   a100_40gb:
     single:
       supported: true
       quant: Q8_0
       fallback_quant: Q6_K
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 202752
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -140,16 +142,16 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - -b
-      - '2048'
+      - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 35.6
+      estimated_vram_gb: 37.0
     parallel:
       supported: true
       quant: Q8_0
       fallback_quant: Q6_K
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 202752
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
@@ -158,10 +160,10 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - -b
-      - '2048'
+      - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 35.6
+      estimated_vram_gb: 37.0
   a100_80gb:
     single:
       supported: true
@@ -173,14 +175,14 @@ tiers:
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: f16
-      cache_type_v: f16
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 42.5
+      estimated_vram_gb: 37.3
     parallel:
       supported: true
       quant: Q8_0
@@ -210,14 +212,14 @@ tiers:
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: f16
-      cache_type_v: f16
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 42.5
+      estimated_vram_gb: 37.3
     parallel:
       supported: true
       quant: Q8_0

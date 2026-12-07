@@ -52,7 +52,7 @@ tiers:
       quant: Q3_K
       fallback_quant: null
       ngl: 99
-      ctx_size: 16384
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -61,14 +61,14 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
-      - '19'
+      - '20'
       - --moe-cache-mib
       - '2048'
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 76.0
+      estimated_vram_gb: 75.7
     parallel:
       supported: false
       reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent
@@ -79,7 +79,7 @@ tiers:
       quant: Q3_K
       fallback_quant: null
       ngl: 99
-      ctx_size: 16384
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -88,14 +88,14 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
-      - '19'
+      - '20'
       - --moe-cache-mib
       - '2048'
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 76.0
+      estimated_vram_gb: 75.7
     parallel:
       supported: false
       reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent

@@ -52,7 +52,7 @@ tiers:
       quant: UD-IQ1_S
       fallback_quant: null
       ngl: 99
-      ctx_size: 32768
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -62,7 +62,13 @@ tiers:
       extra_flags:
       - --n-cpu-moe
       - '10'
-      estimated_vram_gb: 73.5
+      - --moe-cache-mib
+      - '2048'
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 76.5
     parallel:
       supported: false
       reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent
@@ -73,7 +79,7 @@ tiers:
       quant: UD-IQ1_S
       fallback_quant: null
       ngl: 99
-      ctx_size: 32768
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -83,7 +89,13 @@ tiers:
       extra_flags:
       - --n-cpu-moe
       - '10'
-      estimated_vram_gb: 73.5
+      - --moe-cache-mib
+      - '2048'
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 76.5
     parallel:
       supported: false
       reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent
