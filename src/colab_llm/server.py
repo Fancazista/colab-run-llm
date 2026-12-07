@@ -222,6 +222,24 @@ def build_llama_server_cmd(
     )
     if not has_threads_batch and decision.threads_batch is not None:
         cmd.extend(["-tb", str(decision.threads_batch)])
+    has_batch = any(
+        flag in ("-b", "--batch-size") or flag.startswith("--batch-size=")
+        for flag in profile.extra_flags
+    )
+    if not has_batch and decision.batch_size is not None:
+        cmd.extend(["-b", str(decision.batch_size)])
+    has_ubatch = any(
+        flag in ("-ub", "--ubatch-size") or flag.startswith("--ubatch-size=")
+        for flag in profile.extra_flags
+    )
+    if not has_ubatch and decision.ubatch_size is not None:
+        cmd.extend(["-ub", str(decision.ubatch_size)])
+    has_moe_cache = any(
+        flag == "--moe-cache-mib" or flag.startswith("--moe-cache-mib=")
+        for flag in profile.extra_flags
+    )
+    if not has_moe_cache and decision.moe_cache_mib is not None:
+        cmd.extend(["--moe-cache-mib", str(decision.moe_cache_mib)])
     return cmd
 
 

@@ -150,11 +150,31 @@ def test_autotune_sets_cache_reuse_on_high_and_low_ram():
 
 
 def test_autotune_sets_moe_ngram_mod_args():
-    moe = compute_autotune_decision(
-        system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4, architecture="moe"
+    moe_gpu = compute_autotune_decision(
+        system_ram_gb=51.0,
+        available_ram_gb=48.0,
+        physical_cores=4,
+        architecture="moe",
+        has_cpu_offload=False,
     )
-    assert moe.spec_type == "ngram-mod"
-    assert moe.spec_ngram_mod_args == (
+    assert moe_gpu.spec_type == "ngram-mod"
+    assert moe_gpu.spec_ngram_mod_args == (
+        "--spec-ngram-mod-n-match",
+        "12",
+        "--spec-ngram-mod-n-min",
+        "16",
+        "--spec-ngram-mod-n-max",
+        "64",
+    )
+    moe_cpu = compute_autotune_decision(
+        system_ram_gb=51.0,
+        available_ram_gb=48.0,
+        physical_cores=4,
+        architecture="moe",
+        has_cpu_offload=True,
+    )
+    assert moe_cpu.spec_type == "ngram-mod"
+    assert moe_cpu.spec_ngram_mod_args == (
         "--spec-ngram-mod-n-match",
         "24",
         "--spec-ngram-mod-n-min",
@@ -176,3 +196,19 @@ def test_autotune_sets_moe_ngram_mod_args():
     )
     assert mtp.spec_type is None
     assert mtp.spec_ngram_mod_args == ()
+
+
+def test_autotune_sets_batch_and_80gb_moe_cache_from_vram():
+    t4 = compute_autotune_decision(
+        system_ram_gb=12.7, vram_mb=15360, architecture="moe", has_cpu_offload=True
+    )
+    assert t4.batch_size == 2048
+    assert t4.ubatch_size == 512
+    assert t4.moe_cache_mib is None
+
+    a100_80 = compute_autotune_decision(
+        system_ram_gb=167.0, vram_mb=81920, architecture="moe", has_cpu_offload=True
+    )
+    assert a100_80.batch_size == 4096
+    assert a100_80.ubatch_size == 1024
+    assert a100_80.moe_cache_mib == 2048

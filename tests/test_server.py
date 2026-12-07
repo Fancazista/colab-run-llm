@@ -796,9 +796,9 @@ def test_build_llama_server_cmd_emits_moe_ngram_mod_tuning(tmp_path) -> None:
     cmd = build_llama_server_cmd(tmp_path / "llama-server", prof, mres, system_ram_gb=12.7)
     assert "--spec-type" in cmd and cmd[cmd.index("--spec-type") + 1] == "ngram-mod"
     assert (
-        "--spec-ngram-mod-n-match" in cmd and cmd[cmd.index("--spec-ngram-mod-n-match") + 1] == "24"
+        "--spec-ngram-mod-n-match" in cmd and cmd[cmd.index("--spec-ngram-mod-n-match") + 1] == "12"
     )
-    assert "--spec-ngram-mod-n-min" in cmd and cmd[cmd.index("--spec-ngram-mod-n-min") + 1] == "32"
+    assert "--spec-ngram-mod-n-min" in cmd and cmd[cmd.index("--spec-ngram-mod-n-min") + 1] == "16"
     assert "--spec-ngram-mod-n-max" in cmd and cmd[cmd.index("--spec-ngram-mod-n-max") + 1] == "64"
     assert "--cache-reuse" in cmd and cmd[cmd.index("--cache-reuse") + 1] == "256"
 
