@@ -4,10 +4,10 @@
 .agents/skills/*
 !.agents/skills/hf-gguf-colab-audit/
 !.agents/skills/llama-cpp/
-docs/
-docs/plans/
-docs/audits/
-docs/logs/
+/docs/
+/docs/plans/
+/docs/audits/
+/docs/logs/
 
 # Python & virtual environments
 __pycache__/
