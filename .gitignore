@@ -1,8 +1,9 @@
-# Local agent & planning workspace (expose only the public hf-gguf-colab-audit skill)
+# Local agent & planning workspace (expose only public skills)
 .agents/*
 !.agents/skills/
 .agents/skills/*
 !.agents/skills/hf-gguf-colab-audit/
+!.agents/skills/llama-cpp/
 docs/
 docs/plans/
 docs/audits/
