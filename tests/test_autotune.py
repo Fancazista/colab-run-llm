@@ -142,8 +142,37 @@ def test_autotune_disables_ngram_when_mtp_present():
     assert decision.spec_type is None
 
 
-def test_autotune_sets_cache_reuse_on_high_ram_only():
+def test_autotune_sets_cache_reuse_on_high_and_low_ram():
     high = compute_autotune_decision(system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4)
     assert high.cache_reuse == 256
     low = compute_autotune_decision(system_ram_gb=12.7, available_ram_gb=10.5, physical_cores=1)
-    assert low.cache_reuse is None
+    assert low.cache_reuse == 256
+
+
+def test_autotune_sets_moe_ngram_mod_args():
+    moe = compute_autotune_decision(
+        system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4, architecture="moe"
+    )
+    assert moe.spec_type == "ngram-mod"
+    assert moe.spec_ngram_mod_args == (
+        "--spec-ngram-mod-n-match",
+        "24",
+        "--spec-ngram-mod-n-min",
+        "32",
+        "--spec-ngram-mod-n-max",
+        "64",
+    )
+    dense = compute_autotune_decision(
+        system_ram_gb=51.0, available_ram_gb=48.0, physical_cores=4, architecture="dense"
+    )
+    assert dense.spec_type == "ngram-mod"
+    assert dense.spec_ngram_mod_args == ()
+    mtp = compute_autotune_decision(
+        system_ram_gb=51.0,
+        available_ram_gb=48.0,
+        physical_cores=4,
+        architecture="moe",
+        has_mtp_draft=True,
+    )
+    assert mtp.spec_type is None
+    assert mtp.spec_ngram_mod_args == ()

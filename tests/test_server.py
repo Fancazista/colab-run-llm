@@ -750,3 +750,68 @@ def test_start_llama_server_forwards_hardware_and_cuda_cache(tmp_path, monkeypat
     assert "-t" in captured["cmd"]
     assert "--no-warmup" not in captured["cmd"]
     assert captured["env"]["CUDA_CACHE_PATH"] == str(tmp_path / "nv-cache")
+
+
+def test_build_llama_server_cmd_enable_vision_false_omits_mmproj(tmp_path) -> None:
+    prof = _sample_profile(parallel=1)
+    mres = ModelPathResult(
+        model_path=tmp_path / "model.gguf",
+        shard_paths=(tmp_path / "model.gguf",),
+        source="local_ssd",
+        use_no_mmap=False,
+        mmproj_path=tmp_path / "mmproj-F16.gguf",
+    )
+    cmd_on = build_llama_server_cmd(tmp_path / "llama-server", prof, mres, enable_vision=True)
+    cmd_off = build_llama_server_cmd(tmp_path / "llama-server", prof, mres, enable_vision=False)
+    assert "--mmproj" in cmd_on
+    assert "--mmproj" not in cmd_off
+
+
+def test_build_llama_server_cmd_emits_moe_ngram_mod_tuning(tmp_path) -> None:
+    prof = ResolvedProfile(
+        model_id="test/moe",
+        hf_repo="test/moe",
+        quant="IQ2_S",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=65536,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=(),
+        sampling={},
+        estimated_vram_gb=12.0,
+        architecture="moe",
+    )
+    mres = ModelPathResult(
+        model_path=tmp_path / "model.gguf",
+        shard_paths=(tmp_path / "model.gguf",),
+        source="local_ssd",
+        use_no_mmap=False,
+    )
+    cmd = build_llama_server_cmd(tmp_path / "llama-server", prof, mres, system_ram_gb=12.7)
+    assert "--spec-type" in cmd and cmd[cmd.index("--spec-type") + 1] == "ngram-mod"
+    assert (
+        "--spec-ngram-mod-n-match" in cmd and cmd[cmd.index("--spec-ngram-mod-n-match") + 1] == "24"
+    )
+    assert "--spec-ngram-mod-n-min" in cmd and cmd[cmd.index("--spec-ngram-mod-n-min") + 1] == "32"
+    assert "--spec-ngram-mod-n-max" in cmd and cmd[cmd.index("--spec-ngram-mod-n-max") + 1] == "64"
+    assert "--cache-reuse" in cmd and cmd[cmd.index("--cache-reuse") + 1] == "256"
+
+
+def test_build_llama_server_cmd_backend_sampling_opt_in(tmp_path) -> None:
+    prof = _sample_profile(parallel=1)
+    mres = ModelPathResult(
+        model_path=tmp_path / "model.gguf",
+        shard_paths=(tmp_path / "model.gguf",),
+        source="local_ssd",
+        use_no_mmap=False,
+    )
+    cmd_default = build_llama_server_cmd(tmp_path / "llama-server", prof, mres)
+    cmd_off = build_llama_server_cmd(tmp_path / "llama-server", prof, mres, backend_sampling=False)
+    assert "--backend-sampling" in cmd_default
+    assert "--backend-sampling" not in cmd_off

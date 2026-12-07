@@ -46,6 +46,7 @@ class ResolvedProfile:
     mtp_repo: str | None = None
     ple_filename: str | None = None
     ple_repo: str | None = None
+    architecture: str | None = None
     reasoning_supported: bool = True
     reasoning_thinking_format: str = "openai"
     reasoning_level_map: dict[str, str | None] = field(
@@ -186,6 +187,7 @@ def resolve_profile(
         mtp_repo=mode_cfg.get("mtp_repo"),
         ple_filename=mode_cfg.get("ple_filename") or data.get("ple_filename"),
         ple_repo=mode_cfg.get("ple_repo") or data.get("ple_repo"),
+        architecture=data.get("architecture"),
         reasoning_supported=bool(reasoning_cfg.get("supported", True)),
         reasoning_thinking_format=str(reasoning_cfg.get("thinking_format", "openai")),
         reasoning_level_map=reasoning_level_map,

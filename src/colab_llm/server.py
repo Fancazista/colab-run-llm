@@ -59,6 +59,8 @@ def build_llama_server_cmd(
     vram_mb: int | None = None,
     physical_cores: int | None = None,
     cuda_arch: str | None = None,
+    enable_vision: bool = True,
+    backend_sampling: bool = True,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
     cmd = [
@@ -126,6 +128,7 @@ def build_llama_server_cmd(
         has_cpu_offload=has_cpu_offload,
         cuda_arch=cuda_arch,
         has_mtp_draft=bool(effective_mtp is not None or has_mtp),
+        architecture=profile.architecture,
     )
     if (
         not decision.use_warmup
@@ -149,7 +152,11 @@ def build_llama_server_cmd(
     )
     if effective_ple is not None and not has_ple:
         cmd.extend(["--ple", str(effective_ple)])
-    effective_mmproj = mmproj_path if mmproj_path is not None else model_res.mmproj_path
+    effective_mmproj = (
+        (mmproj_path if mmproj_path is not None else model_res.mmproj_path)
+        if enable_vision
+        else None
+    )
     has_mmproj = any(
         flag == "--mmproj" or flag.startswith("--mmproj=") for flag in profile.extra_flags
     )
@@ -161,8 +168,11 @@ def build_llama_server_cmd(
         flag in ("--spec-type", "--spec-default") or flag.startswith("--spec-type=")
         for flag in profile.extra_flags
     )
+    has_ngram_mod_flag = any(flag.startswith("--spec-ngram-mod-") for flag in profile.extra_flags)
     if decision.spec_type is not None and not has_spec_flag:
         cmd.extend(["--spec-type", decision.spec_type])
+        if decision.spec_ngram_mod_args and not has_ngram_mod_flag:
+            cmd.extend(decision.spec_ngram_mod_args)
     sampling_flag_map = (
         ("temp", "--temp"),
         ("top_p", "--top-p"),
@@ -179,6 +189,12 @@ def build_llama_server_cmd(
             val = profile.sampling[key]
             formatted = str(int(val)) if key == "top_k" else str(val)
             cmd.extend([cli_flag, formatted])
+    if (
+        backend_sampling
+        and "--backend-sampling" not in profile.extra_flags
+        and "-bs" not in profile.extra_flags
+    ):
+        cmd.append("--backend-sampling")
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
     has_cache_ram = any(
@@ -193,12 +209,7 @@ def build_llama_server_cmd(
     has_cache_reuse = any(
         flag == "--cache-reuse" or flag.startswith("--cache-reuse=") for flag in profile.extra_flags
     )
-    if (
-        profile.cache_reuse is None
-        and not has_cache_reuse
-        and (system_ram_gb is not None or available_ram_gb is not None)
-        and decision.cache_reuse is not None
-    ):
+    if profile.cache_reuse is None and not has_cache_reuse and decision.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(decision.cache_reuse)])
     has_threads = any(
         flag in ("-t", "--threads") or flag.startswith("--threads=") for flag in profile.extra_flags
@@ -253,6 +264,8 @@ def start_llama_server(
     cuda_arch: str | None = None,
     cuda_cache_dir: Path | None = None,
     cmd_override: Sequence[str] | None = None,
+    enable_vision: bool = True,
+    backend_sampling: bool = True,
 ) -> subprocess.Popen:
     """Launch llama-server as a background subprocess bound to loopback."""
     ensure_port_available(host, port)
@@ -270,6 +283,8 @@ def start_llama_server(
             vram_mb=vram_mb,
             physical_cores=physical_cores,
             cuda_arch=cuda_arch,
+            enable_vision=enable_vision,
+            backend_sampling=backend_sampling,
         )
     )
     env = build_llama_server_env(api_key, lib_dir=binary.parent, cuda_cache_dir=cuda_cache_dir)

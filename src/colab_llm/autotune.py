@@ -19,6 +19,7 @@ class AutoTuneDecision:
     should_prewarm_ple: bool
     use_warmup: bool = False
     spec_type: str | None = None
+    spec_ngram_mod_args: tuple[str, ...] = ()
     cache_reuse: int | None = None
     reasons: tuple[str, ...] = ()
 
@@ -34,6 +35,7 @@ def compute_autotune_decision(
     has_cpu_offload: bool = False,
     cuda_arch: str | None = None,
     has_mtp_draft: bool = False,
+    architecture: str | None = None,
 ) -> AutoTuneDecision:
     """Compute safe, deterministic runtime flags from detected Colab resources."""
     del vram_mb  # Reserved for future dynamic VRAM-aware tuning.
@@ -105,12 +107,22 @@ def compute_autotune_decision(
         reasons.append(f"warmup=on (ptx-jit {cuda_arch})")
 
     spec_type: str | None = None if has_mtp_draft else "ngram-mod"
+    spec_ngram_mod_args: tuple[str, ...] = ()
     if spec_type is not None:
         reasons.append(f"spec_type={spec_type} (0-VRAM draftless)")
+        if architecture == "moe":
+            spec_ngram_mod_args = (
+                "--spec-ngram-mod-n-match",
+                "24",
+                "--spec-ngram-mod-n-min",
+                "32",
+                "--spec-ngram-mod-n-max",
+                "64",
+            )
+            reasons.append("spec_ngram_mod=moe (match=24,min=32,max=64)")
 
-    cache_reuse: int | None = 256 if (cache_ram_mb is not None and cache_ram_mb > 0) else None
-    if cache_reuse is not None:
-        reasons.append(f"cache_reuse={cache_reuse} (high-RAM multi-turn KV shift)")
+    cache_reuse: int | None = 256
+    reasons.append(f"cache_reuse={cache_reuse} (VRAM multi-turn KV shift)")
 
     return AutoTuneDecision(
         lazy_mode=lazy_mode,
@@ -121,6 +133,7 @@ def compute_autotune_decision(
         should_prewarm_ple=should_prewarm_ple,
         use_warmup=use_warmup,
         spec_type=spec_type,
+        spec_ngram_mod_args=spec_ngram_mod_args,
         cache_reuse=cache_reuse,
         reasons=tuple(reasons),
     )
