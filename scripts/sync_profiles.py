@@ -109,7 +109,7 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         arch = f"**{p['architecture'].upper()}**"
         tiers_str = _tier_summary(p["tiers"])
         vision = f"Yes (`{p['mmproj_filename']}`)" if p.get("mmproj_filename") else "No"
-        hf_repo = f"`{p['hf_repo']}`"
+        hf_repo = f"[`{p['hf_repo']}`](https://huggingface.co/{p['hf_repo']})"
         s = p["sampling"]
         sampling = f"`{s['temp']} / {s['top_p']} / {s['top_k']} / {s['min_p']}`"
         lines.append(
