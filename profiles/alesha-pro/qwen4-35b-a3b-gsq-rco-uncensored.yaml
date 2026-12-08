@@ -1,0 +1,282 @@
+model_id: alesha-pro/qwen4-35b-a3b-gsq-rco-uncensored
+hf_repo: alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF
+architecture: moe
+variant: cvec-uncensored
+filename_contains: null
+mmproj_filename: mmproj-F16.gguf
+ple_filename: ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf
+jinja: true
+sampling:
+  temp: 0.7
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+tiers:
+  t4_16gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --n-cpu-moe
+      - '12'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 12.9
+    parallel:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 131072
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --n-cpu-moe
+      - '13'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 12.2
+  v100_16gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: auto
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --n-cpu-moe
+      - '9'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 13.8
+    parallel:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 262144
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: auto
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --n-cpu-moe
+      - '10'
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 13.8
+  l4_24gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
+      estimated_vram_gb: 18.3
+    parallel:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 262144
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
+      estimated_vram_gb: 18.4
+  a100_40gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
+      estimated_vram_gb: 27.5
+    parallel:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
+      estimated_vram_gb: 27.8
+  a100_80gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
+      estimated_vram_gb: 37.6
+    parallel:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
+      estimated_vram_gb: 38.0
+  h100_80gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
+      estimated_vram_gb: 37.6
+    parallel:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
+      estimated_vram_gb: 38.0

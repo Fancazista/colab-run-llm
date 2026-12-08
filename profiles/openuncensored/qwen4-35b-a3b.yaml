@@ -1,6 +1,7 @@
 model_id: openuncensored/qwen4-35b-a3b
 hf_repo: OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF
 architecture: moe
+variant: abliterated
 filename_contains: null
 mmproj_filename: mmproj-F16.gguf
 jinja: true

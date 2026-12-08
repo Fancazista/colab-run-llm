@@ -1,6 +1,7 @@
 model_id: davidau/inkling-2-mini-26b
 hf_repo: DavidAU/Inkling-2-Mini-26B-Heretic-Uncensored-Turbo-Brilliance-50X-V2-AGI-NEO-GGUF
 architecture: moe
+variant: heretic
 jinja: true
 sampling:
   temp: 0.6

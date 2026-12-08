@@ -1,6 +1,7 @@
 model_id: huihui-ai/deepseek-v4-flash-vision-abliterated
 hf_repo: huihui-ai/Huihui-DeepSeek-V4-Flash-Vision-Exp-abliterated-GGUF
 architecture: moe
+variant: abliterated
 filename_contains: null
 mmproj_filename: mmproj-model-bf16.gguf
 jinja: true

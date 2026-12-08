@@ -1,6 +1,7 @@
 model_id: huihui-ai/glm-5.3-flash-abliterated
 hf_repo: huihui-ai/Huihui-GLM-5.3-Flash-abliterated-GGUF
 architecture: moe
+variant: abliterated
 filename_contains: null
 mmproj_filename: mmproj-model-bf16.gguf
 jinja: true

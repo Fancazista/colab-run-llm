@@ -1,6 +1,7 @@
 model_id: davidau/glm-4.7-flash-heretic-neo-code
 hf_repo: DavidAU/GLM-4.7-Flash-Uncensored-Heretic-NEO-CODE-Imatrix-MAX-GGUF
 architecture: moe
+variant: heretic
 filename_contains: null
 mmproj_filename: null
 jinja: true

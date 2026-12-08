@@ -1,6 +1,7 @@
 model_id: mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic
 hf_repo: mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF
 architecture: dense
+variant: heretic
 filename_contains: null
 mmproj_filename: mmproj-Q8_0.gguf
 jinja: true

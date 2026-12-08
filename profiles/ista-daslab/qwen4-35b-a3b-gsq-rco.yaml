@@ -1,6 +1,7 @@
 model_id: ista-daslab/qwen4-35b-a3b-gsq-rco
 hf_repo: ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF
 architecture: moe
+variant: base
 filename_contains: null
 mmproj_filename: mmproj-F16.gguf
 mmproj_repo: unsloth/Qwen4-35B-A3B-GGUF

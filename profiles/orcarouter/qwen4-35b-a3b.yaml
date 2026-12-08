@@ -1,6 +1,7 @@
 model_id: orcarouter/qwen4-35b-a3b
 hf_repo: orcarouter/Qwen4-35B-A3B-abliterated-GGUF
 architecture: moe
+variant: abliterated
 jinja: true
 sampling:
   temp: 0.6

@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.10"
+# dependencies = [
+#   "pyyaml",
+# ]
+# ///
+"""Synchronize notebooks/colab_serve.ipynb and README.md from profiles/*/*.yaml."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+PROFILES_DIR = REPO_ROOT / "profiles"
+NOTEBOOK_PATH = REPO_ROOT / "notebooks" / "colab_serve.ipynb"
+README_PATH = REPO_ROOT / "README.md"
+
+START_MARKER = "<!-- PROFILES_TABLE_START -->"
+END_MARKER = "<!-- PROFILES_TABLE_END -->"
+
+VARIANT_LABELS = {
+    "abliterated": "`abliterated`",
+    "uncensored": "`uncensored`",
+    "heretic": "`heretic`",
+    "cvec-uncensored": "`cvec-uncensored`",
+    "finetune": "`finetune`",
+    "base": "`base`",
+}
+
+
+def load_all_profiles(profiles_dir: Path = PROFILES_DIR) -> list[dict[str, Any]]:
+    profiles: list[dict[str, Any]] = []
+    for path in sorted(profiles_dir.rglob("*.yaml")):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and "model_id" in data:
+            profiles.append(data)
+    return sorted(profiles, key=lambda p: p["model_id"])
+
+
+def _fmt_ctx(ctx: int) -> str:
+    if ctx >= 1048576:
+        return "1M"
+    if ctx % 1024 == 0:
+        return f"{ctx // 1024}k"
+    return str(ctx)
+
+
+def _fmt_mode(cfg: dict[str, Any], label: str) -> str:
+    if not cfg.get("supported"):
+        return f"**{label}:** *Unsupported*"
+    quant = cfg["quant"]
+    ctx = _fmt_ctx(int(cfg["ctx_size"]))
+    kv = cfg["cache_type_k"]
+    vram = cfg["estimated_vram_gb"]
+    flags = cfg.get("extra_flags") or []
+    extras: list[str] = []
+    if "--n-cpu-moe" in flags:
+        idx = flags.index("--n-cpu-moe")
+        extras.append(f"`--n-cpu-moe {flags[idx + 1]}`")
+    elif cfg.get("ngl", 99) < 99:
+        extras.append(f"`ngl={cfg['ngl']}`")
+    else:
+        extras.append("full GPU")
+    if cfg.get("mtp_filename") or ("--spec-type" in flags and "draft-mtp" in flags):
+        extras.append("MTP")
+    extra_str = ", ".join(extras)
+    return f"**{label}:** `{quant}`, {ctx}, `{kv}` KV, {extra_str}, ~{vram:.1f} GB"
+
+
+def _fmt_tier_cell(tier_cfg: dict[str, Any]) -> str:
+    s_cfg = tier_cfg["single"]
+    p_cfg = tier_cfg["parallel"]
+    if not s_cfg.get("supported") and not p_cfg.get("supported"):
+        return "*Unsupported*"
+    p_label = f"P ({p_cfg['parallel']})" if p_cfg.get("supported") else "P"
+    return f"{_fmt_mode(s_cfg, 'S')}<br>{_fmt_mode(p_cfg, p_label)}"
+
+
+def _tier_summary(tiers: dict[str, Any]) -> str:
+    supported = [
+        t
+        for t, m in tiers.items()
+        if m["single"].get("supported") or m["parallel"].get("supported")
+    ]
+    if len(supported) == 6:
+        return "All 6 tiers (`t4_16gb` → `h100_80gb`)"
+    return ", ".join(f"`{t}`" for t in supported)
+
+
+def render_readme_section(profiles: list[dict[str, Any]]) -> str:
+    lines: list[str] = [
+        START_MARKER,
+        f"### Included Models ({len(profiles)})",
+        "",
+        "| Model Slug (`<owner>/<model>`) | Variant | Arch | Tier Support | Vision | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |",
+        "| :--- | :---: | :---: | :--- | :---: | :--- | :--- |",
+    ]
+    for p in profiles:
+        slug = p["model_id"]
+        variant = VARIANT_LABELS.get(p.get("variant", ""), f"`{p.get('variant', 'unknown')}`")
+        arch = f"**{p['architecture'].upper()}**"
+        tiers_str = _tier_summary(p["tiers"])
+        vision = f"Yes (`{p['mmproj_filename']}`)" if p.get("mmproj_filename") else "No"
+        hf_repo = f"`{p['hf_repo']}`"
+        s = p["sampling"]
+        sampling = f"`{s['temp']} / {s['top_p']} / {s['top_k']} / {s['min_p']}`"
+        lines.append(
+            f"| `{slug}` | {variant} | {arch} | {tiers_str} | {vision} | {hf_repo} | {sampling} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "### Key Tier Configurations (`single` / `parallel`)",
+            "",
+            "> `v100_16gb` mirrors `t4_16gb` with `flash_attn: auto`, and `h100_80gb` mirrors `a100_80gb`.",
+            "",
+            "| Model (`<owner>/<model>`) | `t4_16gb` (16 GB) | `l4_24gb` (24 GB) | `a100_40gb` (40 GB) | `a100_80gb` (80 GB) |",
+            "| :--- | :--- | :--- | :--- | :--- |",
+        ]
+    )
+    for p in profiles:
+        slug = p["model_id"]
+        t = p["tiers"]
+        lines.append(
+            f"| **`{slug}`** | {_fmt_tier_cell(t['t4_16gb'])} | {_fmt_tier_cell(t['l4_24gb'])} "
+            f"| {_fmt_tier_cell(t['a100_40gb'])} | {_fmt_tier_cell(t['a100_80gb'])} |"
+        )
+    lines.append(END_MARKER)
+    return "\n".join(lines)
+
+
+def sync_notebook_text(nb_text: str, slugs: list[str]) -> str:
+    nb = json.loads(nb_text)
+    param_list = json.dumps(slugs)
+    pattern = re.compile(r'^(MODEL_SLUG\s*=\s*"[^"]*"\s*#@param\s*)\[.*\](\s*)$')
+    replaced = False
+    for cell in nb.get("cells", []):
+        source = cell.get("source", [])
+        for i, line in enumerate(source):
+            m = pattern.match(line.rstrip("\n"))
+            if m:
+                newline = "\n" if line.endswith("\n") else ""
+                source[i] = f"{m.group(1)}{param_list}{m.group(2)}{newline}"
+                replaced = True
+                break
+        if replaced:
+            break
+    if not replaced:
+        raise RuntimeError("Could not find MODEL_SLUG #@param line in notebooks/colab_serve.ipynb")
+    return json.dumps(nb, indent=1, ensure_ascii=False) + "\n"
+
+
+def sync_readme_text(readme_text: str, profiles: list[dict[str, Any]]) -> str:
+    if START_MARKER not in readme_text or END_MARKER not in readme_text:
+        raise RuntimeError(f"Missing {START_MARKER} / {END_MARKER} markers in README.md")
+    new_block = render_readme_section(profiles)
+    pattern = re.compile(
+        rf"{re.escape(START_MARKER)}.*?{re.escape(END_MARKER)}",
+        re.DOTALL,
+    )
+    return pattern.sub(new_block, readme_text, count=1)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Sync notebook & README from profiles/*/*.yaml")
+    parser.add_argument(
+        "--check", action="store_true", help="Exit non-zero if files are out of sync"
+    )
+    args = parser.parse_args(argv)
+
+    profiles = load_all_profiles()
+    slugs = [p["model_id"] for p in profiles]
+
+    nb_old = NOTEBOOK_PATH.read_text(encoding="utf-8")
+    nb_new = sync_notebook_text(nb_old, slugs)
+
+    readme_old = README_PATH.read_text(encoding="utf-8")
+    readme_new = sync_readme_text(readme_old, profiles)
+
+    out_of_sync: list[str] = []
+    if nb_old != nb_new:
+        out_of_sync.append(str(NOTEBOOK_PATH.relative_to(REPO_ROOT)))
+    if readme_old != readme_new:
+        out_of_sync.append(str(README_PATH.relative_to(REPO_ROOT)))
+
+    if args.check:
+        if out_of_sync:
+            print("Out of sync:", ", ".join(out_of_sync), file=sys.stderr)
+            print("Run: uv run scripts/sync_profiles.py", file=sys.stderr)
+            return 1
+        print(f"OK: {len(profiles)} profiles in sync.")
+        return 0
+
+    if nb_old != nb_new:
+        NOTEBOOK_PATH.write_text(nb_new, encoding="utf-8")
+    if readme_old != readme_new:
+        README_PATH.write_text(readme_new, encoding="utf-8")
+    print(f"Synced {len(profiles)} profiles -> updated: {out_of_sync or ['(no changes)']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

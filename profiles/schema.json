@@ -12,6 +12,11 @@
     },
     "hf_repo": { "type": "string", "pattern": "^[^/]+/[^/]+$" },
     "architecture": { "type": "string", "enum": ["moe", "dense"] },
+    "variant": {
+      "type": "string",
+      "enum": ["base", "abliterated", "uncensored", "heretic", "cvec-uncensored", "finetune"]
+    },
+    "notes": { "type": ["string", "null"] },
     "filename_contains": { "type": ["string", "null"] },
     "mmproj_filename": { "type": ["string", "null"] },
     "mmproj_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
