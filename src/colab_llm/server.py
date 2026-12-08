@@ -54,12 +54,14 @@ def build_llama_server_cmd(
     mmproj_path: Path | None = None,
     mtp_path: Path | None = None,
     ple_path: Path | None = None,
+    control_vector_path: Path | None = None,
     system_ram_gb: float | None = None,
     available_ram_gb: float | None = None,
     vram_mb: int | None = None,
     physical_cores: int | None = None,
     cuda_arch: str | None = None,
     enable_vision: bool = True,
+    enable_control_vector: bool = True,
     backend_sampling: bool = True,
 ) -> list[str]:
     """Build llama-server CLI arguments without exposing secrets on the command line."""
@@ -164,6 +166,32 @@ def build_llama_server_cmd(
         cmd.extend(["--mmproj", str(effective_mmproj)])
     if effective_mtp is not None and not has_mtp:
         cmd.extend(["--spec-draft-model", str(effective_mtp)])
+    effective_cvec = (
+        (control_vector_path if control_vector_path is not None else model_res.control_vector_path)
+        if enable_control_vector
+        else None
+    )
+    has_cvec = any(
+        flag in ("--control-vector", "--control-vector-scaled")
+        or flag.startswith("--control-vector=")
+        or flag.startswith("--control-vector-scaled=")
+        for flag in profile.extra_flags
+    )
+    has_cvec_range = any(
+        flag == "--control-vector-layer-range" or flag.startswith("--control-vector-layer-range=")
+        for flag in profile.extra_flags
+    )
+    if effective_cvec is not None:
+        if not has_cvec:
+            if profile.control_vector_scale is not None:
+                cmd.extend(
+                    ["--control-vector-scaled", f"{effective_cvec}:{profile.control_vector_scale}"]
+                )
+            else:
+                cmd.extend(["--control-vector", str(effective_cvec)])
+        if profile.control_vector_layer_range is not None and not has_cvec_range:
+            start_layer, end_layer = profile.control_vector_layer_range
+            cmd.extend(["--control-vector-layer-range", str(start_layer), str(end_layer)])
     has_spec_flag = any(
         flag in ("--spec-type", "--spec-default") or flag.startswith("--spec-type=")
         for flag in profile.extra_flags
@@ -283,6 +311,7 @@ def start_llama_server(
     cuda_cache_dir: Path | None = None,
     cmd_override: Sequence[str] | None = None,
     enable_vision: bool = True,
+    enable_control_vector: bool = True,
     backend_sampling: bool = True,
 ) -> subprocess.Popen:
     """Launch llama-server as a background subprocess bound to loopback."""
@@ -302,6 +331,7 @@ def start_llama_server(
             physical_cores=physical_cores,
             cuda_arch=cuda_arch,
             enable_vision=enable_vision,
+            enable_control_vector=enable_control_vector,
             backend_sampling=backend_sampling,
         )
     )

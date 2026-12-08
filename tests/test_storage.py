@@ -541,3 +541,96 @@ def test_ensure_drive_layout_creates_nv_cache(tmp_path):
     assert "nv_cache" in layout
     assert layout["nv_cache"] == tmp_path / "nv-cache"
     assert layout["nv_cache"].is_dir()
+
+
+def test_resolve_gguf_files_ignores_control_vector():
+    repo_files = [
+        "a-cvec-IQ3_XXS.gguf",
+        "a-control-vector-IQ3_XXS.gguf",
+        "a-control_vector-IQ3_XXS.gguf",
+        "z-model-IQ3_XXS.gguf",
+    ]
+    assert resolve_gguf_files(repo_files, quant="IQ3_XXS") == ("z-model-IQ3_XXS.gguf",)
+
+
+def test_resolve_control_vector_file_exact_and_missing():
+    from colab_llm.storage import resolve_control_vector_file
+
+    repo_files = [
+        "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+        "qwen4-35b-a3b-cvec-nht.gguf",
+    ]
+    assert (
+        resolve_control_vector_file(repo_files, "qwen4-35b-a3b-cvec-nht.gguf")
+        == "qwen4-35b-a3b-cvec-nht.gguf"
+    )
+    with pytest.raises(FileNotFoundError, match="missing-cvec.gguf"):
+        resolve_control_vector_file(repo_files, "missing-cvec.gguf")
+
+
+def test_download_control_vector_to_drive_cached(tmp_path, monkeypatch):
+    from colab_llm.storage import download_control_vector_to_drive
+
+    repo_dir = tmp_path / "alesha-pro--Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF"
+    repo_dir.mkdir(parents=True)
+    cached = repo_dir / "qwen4-35b-a3b-cvec-nht.gguf"
+    cached.write_bytes(b"CVEC_DATA")
+
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FailHfApi:
+        def __init__(self, token=None):
+            raise AssertionError("HfApi should not be called on local cache hit")
+
+    def _fail_download(*args, **kwargs):
+        raise AssertionError("hf_hub_download should not be called on local cache hit")
+
+    fake_hub.HfApi = _FailHfApi
+    fake_hub.hf_hub_download = _fail_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    path = download_control_vector_to_drive(
+        hf_repo="alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF",
+        control_vector_filename="qwen4-35b-a3b-cvec-nht.gguf",
+        drive_models_dir=tmp_path,
+    )
+    assert path == cached
+
+
+def test_prepare_model_for_serving_stages_control_vector(tmp_path, monkeypatch):
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard = drive_dir / "model-IQ3_XXS.gguf"
+    cvec = drive_dir / "qwen4-35b-a3b-cvec-nht.gguf"
+    shard.write_bytes(b"123456")
+    cvec.write_bytes(b"cvec_payload")
+
+    ssd_dir = tmp_path / "ssd"
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (100_000, 1_000, 99_000))
+    res = prepare_model_for_serving(
+        drive_gguf_paths=[shard],
+        local_ssd_dir=ssd_dir,
+        prefer_local_ssd=True,
+        control_vector_path=cvec,
+    )
+    assert res.source == "local_ssd"
+    assert res.control_vector_path == ssd_dir / "qwen4-35b-a3b-cvec-nht.gguf"
+    assert res.control_vector_path.exists()
+
+    res_direct = prepare_model_for_serving(
+        drive_gguf_paths=[shard],
+        local_ssd_dir=ssd_dir,
+        prefer_local_ssd=False,
+        control_vector_path=cvec,
+    )
+    assert res_direct.source == "drive_direct"
+    assert res_direct.control_vector_path == cvec
+
+    res_already = prepare_model_for_serving(
+        drive_gguf_paths=[shard],
+        local_ssd_dir=ssd_dir,
+        already_on_local_ssd=True,
+        control_vector_path=cvec,
+    )
+    assert res_already.source == "local_ssd"
+    assert res_already.control_vector_path == cvec

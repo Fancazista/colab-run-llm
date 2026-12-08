@@ -815,3 +815,202 @@ def test_build_llama_server_cmd_backend_sampling_opt_in(tmp_path) -> None:
     cmd_off = build_llama_server_cmd(tmp_path / "llama-server", prof, mres, backend_sampling=False)
     assert "--backend-sampling" in cmd_default
     assert "--backend-sampling" not in cmd_off
+
+
+def test_build_cmd_control_vector_unscaled() -> None:
+    cvec = Path("/models/cvec.gguf")
+    prof = ResolvedProfile(
+        model_id="test/cvec",
+        hf_repo="test/cvec",
+        quant="IQ3_XXS",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=32768,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=(),
+        sampling={},
+        estimated_vram_gb=12.0,
+        control_vector_filename="cvec.gguf",
+    )
+    mres = ModelPathResult(
+        model_path=Path("/models/model.gguf"),
+        shard_paths=(Path("/models/model.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+        control_vector_path=cvec,
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "--control-vector" in cmd and cmd[cmd.index("--control-vector") + 1] == str(cvec)
+    assert "--control-vector-scaled" not in cmd
+    assert "--control-vector-layer-range" not in cmd
+
+
+def test_build_cmd_control_vector_scaled_and_layer_range() -> None:
+    cvec = Path("/models/qwen4-35b-a3b-cvec-nht.gguf")
+    prof = ResolvedProfile(
+        model_id="alesha-pro/qwen4-35b-a3b-gsq-rco-uncensored",
+        hf_repo="alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF",
+        quant="IQ3_XXS",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=131072,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=(),
+        sampling={},
+        estimated_vram_gb=12.9,
+        control_vector_filename="qwen4-35b-a3b-cvec-nht.gguf",
+        control_vector_scale=1.0,
+        control_vector_layer_range=(1, 39),
+    )
+    mres = ModelPathResult(
+        model_path=Path("/models/model.gguf"),
+        shard_paths=(Path("/models/model.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+        control_vector_path=cvec,
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "--control-vector" not in cmd
+    assert "--control-vector-scaled" in cmd
+    assert cmd[cmd.index("--control-vector-scaled") + 1] == f"{cvec}:1.0"
+    idx = cmd.index("--control-vector-layer-range")
+    assert cmd[idx + 1 : idx + 3] == ["1", "39"]
+
+
+def test_build_cmd_control_vector_disabled() -> None:
+    cvec = Path("/models/cvec.gguf")
+    prof = ResolvedProfile(
+        model_id="test/cvec",
+        hf_repo="test/cvec",
+        quant="IQ3_XXS",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=32768,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=(),
+        sampling={},
+        estimated_vram_gb=12.0,
+        control_vector_filename="cvec.gguf",
+        control_vector_scale=1.0,
+        control_vector_layer_range=(1, 39),
+    )
+    mres = ModelPathResult(
+        model_path=Path("/models/model.gguf"),
+        shard_paths=(Path("/models/model.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+        control_vector_path=cvec,
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, enable_control_vector=False)
+    assert "--control-vector" not in cmd
+    assert "--control-vector-scaled" not in cmd
+    assert "--control-vector-layer-range" not in cmd
+
+
+def test_build_cmd_control_vector_extra_flags_override() -> None:
+    cvec = Path("/models/cvec.gguf")
+    prof = ResolvedProfile(
+        model_id="test/cvec",
+        hf_repo="test/cvec",
+        quant="IQ3_XXS",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=32768,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=(
+            "--control-vector-scaled",
+            "/custom/cvec.gguf:0.5",
+            "--control-vector-layer-range",
+            "5",
+            "20",
+        ),
+        sampling={},
+        estimated_vram_gb=12.0,
+        control_vector_filename="cvec.gguf",
+        control_vector_scale=1.0,
+        control_vector_layer_range=(1, 39),
+    )
+    mres = ModelPathResult(
+        model_path=Path("/models/model.gguf"),
+        shard_paths=(Path("/models/model.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+        control_vector_path=cvec,
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert cmd.count("--control-vector-scaled") == 1
+    assert cmd[cmd.index("--control-vector-scaled") + 1] == "/custom/cvec.gguf:0.5"
+    assert cmd.count("--control-vector-layer-range") == 1
+    idx = cmd.index("--control-vector-layer-range")
+    assert cmd[idx + 1 : idx + 3] == ["5", "20"]
+
+
+def test_build_cmd_control_vector_coexists_with_ple_mmproj_mtp() -> None:
+    cvec = Path("/models/cvec.gguf")
+    ple = Path("/models/ngram.gguf")
+    mmproj = Path("/models/mmproj.gguf")
+    mtp = Path("/models/mtp.gguf")
+    prof = ResolvedProfile(
+        model_id="test/all-aux",
+        hf_repo="test/all-aux",
+        quant="IQ3_XXS",
+        fallback_quant=None,
+        ngl=99,
+        ctx_size=131072,
+        parallel=1,
+        continuous_batching=False,
+        cache_reuse=None,
+        flash_attn="on",
+        cache_type_k="q8_0",
+        cache_type_v="q8_0",
+        jinja=True,
+        extra_flags=("--spec-type", "draft-mtp"),
+        sampling={},
+        estimated_vram_gb=18.0,
+        control_vector_filename="cvec.gguf",
+        control_vector_scale=1.0,
+        control_vector_layer_range=(1, 39),
+    )
+    mres = ModelPathResult(
+        model_path=Path("/models/model.gguf"),
+        shard_paths=(Path("/models/model.gguf"),),
+        source="local_ssd",
+        use_no_mmap=False,
+        mmproj_path=mmproj,
+        mtp_path=mtp,
+        ple_path=ple,
+        control_vector_path=cvec,
+    )
+    cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
+    assert "--ple" in cmd and cmd[cmd.index("--ple") + 1] == str(ple)
+    assert "--mmproj" in cmd and cmd[cmd.index("--mmproj") + 1] == str(mmproj)
+    assert "--spec-draft-model" in cmd and cmd[cmd.index("--spec-draft-model") + 1] == str(mtp)
+    assert "--spec-type" in cmd and cmd[cmd.index("--spec-type") + 1] == "draft-mtp"
+    assert "--control-vector-scaled" in cmd
+    assert cmd[cmd.index("--control-vector-scaled") + 1] == f"{cvec}:1.0"
+    idx = cmd.index("--control-vector-layer-range")
+    assert cmd[idx + 1 : idx + 3] == ["1", "39"]

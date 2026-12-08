@@ -665,3 +665,112 @@ def test_profiles_do_not_hardcode_autotuned_flags():
                     f for f in flags if any(f == x or f.startswith(f"{x}=") for x in forbidden)
                 ]
                 assert not found, f"{path} {tier}.{mode_name} hardcodes {found}"
+
+
+def test_resolve_profile_with_control_vector(tmp_path: Path) -> None:
+    import shutil
+
+    import yaml
+
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    base_data = yaml.safe_load(
+        (PROFILES_DIR / "davidau" / "glm-4.7-flash-heretic-neo-code.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    base_data["model_id"] = "test/cvec-model"
+    base_data["control_vector_filename"] = "qwen4-35b-a3b-cvec-nht.gguf"
+    base_data["control_vector_scale"] = 1.0
+    base_data["control_vector_layer_range"] = [1, 39]
+
+    target = tmp_path / "test" / "cvec-model.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(base_data, sort_keys=False), encoding="utf-8")
+
+    l4 = GpuInfo(name="NVIDIA L4", vram_mb=23034, tier="l4_24gb", compute_cap="8.9", cuda_arch="89")
+    resolved = resolve_profile("test/cvec-model", l4, "single", tmp_path)
+    assert resolved.has_control_vector is True
+    assert resolved.control_vector_filename == "qwen4-35b-a3b-cvec-nht.gguf"
+    assert resolved.effective_control_vector_repo == resolved.hf_repo
+    assert resolved.control_vector_scale == 1.0
+    assert resolved.control_vector_layer_range == (1, 39)
+
+
+def test_resolve_profile_control_vector_cross_repo(tmp_path: Path) -> None:
+    import shutil
+
+    import yaml
+
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    base_data = yaml.safe_load(
+        (PROFILES_DIR / "davidau" / "glm-4.7-flash-heretic-neo-code.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    base_data["model_id"] = "test/cvec-cross-repo"
+    base_data["control_vector_filename"] = "custom-cvec.gguf"
+    base_data["control_vector_repo"] = "alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF"
+
+    target = tmp_path / "test" / "cvec-cross-repo.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(base_data, sort_keys=False), encoding="utf-8")
+
+    l4 = GpuInfo(name="NVIDIA L4", vram_mb=23034, tier="l4_24gb", compute_cap="8.9", cuda_arch="89")
+    resolved = resolve_profile("test/cvec-cross-repo", l4, "single", tmp_path)
+    assert resolved.has_control_vector is True
+    assert (
+        resolved.effective_control_vector_repo == "alesha-pro/Qwen4-35B-A3B-GSQ-RCO-Uncensored-GGUF"
+    )
+    assert resolved.control_vector_scale is None
+    assert resolved.control_vector_layer_range is None
+
+
+def test_resolve_profile_invalid_control_vector_layer_range_order(tmp_path: Path) -> None:
+    import shutil
+
+    import yaml
+
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    base_data = yaml.safe_load(
+        (PROFILES_DIR / "davidau" / "glm-4.7-flash-heretic-neo-code.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    base_data["model_id"] = "test/cvec-bad-range"
+    base_data["control_vector_filename"] = "cvec.gguf"
+    base_data["control_vector_layer_range"] = [39, 1]
+
+    target = tmp_path / "test" / "cvec-bad-range.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(base_data, sort_keys=False), encoding="utf-8")
+
+    l4 = GpuInfo(name="NVIDIA L4", vram_mb=23034, tier="l4_24gb", compute_cap="8.9", cuda_arch="89")
+    with pytest.raises(ValueError, match="control_vector_layer_range"):
+        resolve_profile("test/cvec-bad-range", l4, "single", tmp_path)
+
+
+@pytest.mark.parametrize("bad_range", [[0, 39], [1], [1, 2, 3]])
+def test_schema_rejects_invalid_control_vector_layer_range(
+    tmp_path: Path, bad_range: list[int]
+) -> None:
+    import shutil
+
+    import jsonschema
+    import yaml
+
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    base_data = yaml.safe_load(
+        (PROFILES_DIR / "davidau" / "glm-4.7-flash-heretic-neo-code.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    base_data["model_id"] = "test/cvec-schema-err"
+    base_data["control_vector_filename"] = "cvec.gguf"
+    base_data["control_vector_layer_range"] = bad_range
+
+    target = tmp_path / "test" / "cvec-schema-err.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(base_data, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(jsonschema.ValidationError):
+        load_and_validate_profile(target, tmp_path / "schema.json")

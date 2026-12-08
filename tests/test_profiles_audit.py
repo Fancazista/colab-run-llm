@@ -36,6 +36,17 @@ def test_profile_schema_and_guardrails(profile_path: str) -> None:
     data = yaml.safe_load(Path(profile_path).read_text(encoding="utf-8"))
     jsonschema.validate(instance=data, schema=SCHEMA)
 
+    if data.get("variant") == "cvec-uncensored":
+        assert data.get("control_vector_filename"), (
+            f"{profile_path}: variant 'cvec-uncensored' must declare control_vector_filename"
+        )
+
+    cvec_range = data.get("control_vector_layer_range")
+    if cvec_range is not None:
+        assert cvec_range[0] <= cvec_range[1], (
+            f"{profile_path}: control_vector_layer_range {cvec_range} must have start <= end"
+        )
+
     for tier, modes in data["tiers"].items():
         for mode, cfg in modes.items():
             if not cfg.get("supported"):
@@ -51,6 +62,12 @@ def test_profile_schema_and_guardrails(profile_path: str) -> None:
                 assert flag not in extra_flags, (
                     f"{profile_path} {tier}.{mode}: hardcoded dynamic flag {flag} (managed by autotune.py)"
                 )
+
+            assert not any(
+                f == "--cvec-mode" or f.startswith("--cvec-mode=") for f in extra_flags
+            ), (
+                f"{profile_path} {tier}.{mode}: Strata-only --cvec-mode is not supported by upstream llama-server"
+            )
 
             assert "-ot" not in extra_flags, (
                 f"{profile_path} {tier}.{mode}: fragile -ot regex found; use --n-cpu-moe"

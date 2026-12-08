@@ -25,6 +25,7 @@ class ModelPathResult:
     mmproj_path: Path | None = None
     mtp_path: Path | None = None
     ple_path: Path | None = None
+    control_vector_path: Path | None = None
 
 
 def ensure_drive_layout(drive_root: Path) -> dict[str, Path]:
@@ -59,6 +60,9 @@ def _match_quant_files(
             or "ngram" in name_lower
             or "-ple-" in name_lower
             or name_lower.startswith("ple-")
+            or "cvec" in name_lower
+            or "control-vector" in name_lower
+            or "control_vector" in name_lower
         ):
             continue
         if needle and needle not in name_lower:
@@ -124,6 +128,11 @@ def resolve_mtp_file(repo_files: Sequence[str], mtp_filename: str) -> str:
 def resolve_ple_file(repo_files: Sequence[str], ple_filename: str) -> str:
     """Resolve a PLE/n-gram sidecar GGUF file (exact match first, then filename suffix fallback)."""
     return _resolve_aux_gguf_file(repo_files, ple_filename, label="PLE sidecar")
+
+
+def resolve_control_vector_file(repo_files: Sequence[str], control_vector_filename: str) -> str:
+    """Resolve a Control Vector GGUF file (exact match first, then filename suffix fallback)."""
+    return _resolve_aux_gguf_file(repo_files, control_vector_filename, label="Control vector")
 
 
 def _sha256_file(path: Path) -> str:
@@ -354,6 +363,28 @@ def download_ple_to_drive(
     )
 
 
+def download_control_vector_to_drive(
+    hf_repo: str,
+    control_vector_filename: str,
+    drive_models_dir: Path,
+    hf_token: str | None = None,
+    repo_files: Sequence[str] | None = None,
+    verify_sha256: bool = False,
+    skip_hub_check_if_cached: bool = True,
+) -> Path:
+    """Download a Control Vector GGUF file from Hugging Face into the model directory."""
+    return _download_aux_gguf_to_drive(
+        hf_repo=hf_repo,
+        filename=control_vector_filename,
+        label="Control vector",
+        drive_models_dir=drive_models_dir,
+        hf_token=hf_token,
+        repo_files=repo_files,
+        verify_sha256=verify_sha256,
+        skip_hub_check_if_cached=skip_hub_check_if_cached,
+    )
+
+
 def prepare_model_for_serving(
     drive_gguf_paths: Sequence[Path],
     local_ssd_dir: Path,
@@ -363,8 +394,9 @@ def prepare_model_for_serving(
     mmproj_path: Path | None = None,
     mtp_path: Path | None = None,
     ple_path: Path | None = None,
+    control_vector_path: Path | None = None,
 ) -> ModelPathResult:
-    """Stage GGUF shards (and optional mmproj/MTP/PLE sidecars) to local SSD when space suffices, else serve from Drive."""
+    """Stage GGUF shards (and optional mmproj/MTP/PLE/control-vector sidecars) to local SSD when space suffices, else serve from Drive."""
     if not drive_gguf_paths:
         raise ValueError("drive_gguf_paths must contain at least one GGUF file")
 
@@ -372,6 +404,7 @@ def prepare_model_for_serving(
     mmproj = Path(mmproj_path) if mmproj_path is not None else None
     mtp = Path(mtp_path) if mtp_path is not None else None
     ple = Path(ple_path) if ple_path is not None else None
+    cvec = Path(control_vector_path) if control_vector_path is not None else None
     if already_on_local_ssd:
         return ModelPathResult(
             model_path=paths[0],
@@ -381,6 +414,7 @@ def prepare_model_for_serving(
             mmproj_path=mmproj,
             mtp_path=mtp,
             ple_path=ple,
+            control_vector_path=cvec,
         )
 
     if not prefer_local_ssd:
@@ -392,6 +426,7 @@ def prepare_model_for_serving(
             mmproj_path=mmproj,
             mtp_path=mtp,
             ple_path=ple,
+            control_vector_path=cvec,
         )
 
     total_bytes = sum(p.stat().st_size for p in paths)
@@ -401,6 +436,8 @@ def prepare_model_for_serving(
         total_bytes += mtp.stat().st_size
     if ple is not None:
         total_bytes += ple.stat().st_size
+    if cvec is not None:
+        total_bytes += cvec.stat().st_size
     local_ssd_dir.mkdir(parents=True, exist_ok=True)
     _, _, free_bytes = shutil.disk_usage(local_ssd_dir)
 
@@ -429,6 +466,12 @@ def prepare_model_for_serving(
             if not dst_ple.exists() or dst_ple.stat().st_size != ple.stat().st_size:
                 shutil.copy2(ple, dst_ple)
             staged_ple = dst_ple
+        staged_cvec: Path | None = None
+        if cvec is not None:
+            dst_cvec = local_ssd_dir / cvec.name
+            if not dst_cvec.exists() or dst_cvec.stat().st_size != cvec.stat().st_size:
+                shutil.copy2(cvec, dst_cvec)
+            staged_cvec = dst_cvec
         return ModelPathResult(
             model_path=staged[0],
             shard_paths=tuple(staged),
@@ -437,6 +480,7 @@ def prepare_model_for_serving(
             mmproj_path=staged_mmproj,
             mtp_path=staged_mtp,
             ple_path=staged_ple,
+            control_vector_path=staged_cvec,
         )
 
     return ModelPathResult(
@@ -447,6 +491,7 @@ def prepare_model_for_serving(
         mmproj_path=mmproj,
         mtp_path=mtp,
         ple_path=ple,
+        control_vector_path=cvec,
     )
 
 

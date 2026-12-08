@@ -22,6 +22,15 @@
     "mmproj_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
     "ple_filename": { "type": ["string", "null"] },
     "ple_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
+    "control_vector_filename": { "type": ["string", "null"] },
+    "control_vector_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
+    "control_vector_scale": { "type": ["number", "null"] },
+    "control_vector_layer_range": {
+      "type": ["array", "null"],
+      "items": { "type": "integer", "minimum": 1 },
+      "minItems": 2,
+      "maxItems": 2
+    },
     "jinja": { "type": "boolean", "default": true },
     "reasoning": {
       "type": "object",

@@ -46,6 +46,10 @@ class ResolvedProfile:
     mtp_repo: str | None = None
     ple_filename: str | None = None
     ple_repo: str | None = None
+    control_vector_filename: str | None = None
+    control_vector_repo: str | None = None
+    control_vector_scale: float | None = None
+    control_vector_layer_range: tuple[int, int] | None = None
     architecture: str | None = None
     reasoning_supported: bool = True
     reasoning_thinking_format: str = "openai"
@@ -74,6 +78,14 @@ class ResolvedProfile:
     @property
     def effective_ple_repo(self) -> str:
         return self.ple_repo or self.hf_repo
+
+    @property
+    def has_control_vector(self) -> bool:
+        return self.control_vector_filename is not None
+
+    @property
+    def effective_control_vector_repo(self) -> str:
+        return self.control_vector_repo or self.hf_repo
 
 
 def load_and_validate_profile(profile_path: Path, schema_path: Path) -> dict[str, Any]:
@@ -163,6 +175,20 @@ def resolve_profile(
         else {}
     )
 
+    raw_cvec_range = data.get("control_vector_layer_range")
+    control_vector_layer_range: tuple[int, int] | None = None
+    if raw_cvec_range is not None:
+        start_layer, end_layer = int(raw_cvec_range[0]), int(raw_cvec_range[1])
+        if start_layer > end_layer:
+            raise ValueError(
+                f"Invalid control_vector_layer_range {[start_layer, end_layer]} in "
+                f"profile {model_slug!r}: start must be <= end"
+            )
+        control_vector_layer_range = (start_layer, end_layer)
+
+    raw_cvec_scale = data.get("control_vector_scale")
+    control_vector_scale = float(raw_cvec_scale) if raw_cvec_scale is not None else None
+
     return ResolvedProfile(
         model_id=data["model_id"],
         hf_repo=data["hf_repo"],
@@ -187,6 +213,10 @@ def resolve_profile(
         mtp_repo=mode_cfg.get("mtp_repo"),
         ple_filename=mode_cfg.get("ple_filename") or data.get("ple_filename"),
         ple_repo=mode_cfg.get("ple_repo") or data.get("ple_repo"),
+        control_vector_filename=data.get("control_vector_filename"),
+        control_vector_repo=data.get("control_vector_repo"),
+        control_vector_scale=control_vector_scale,
+        control_vector_layer_range=control_vector_layer_range,
         architecture=data.get("architecture"),
         reasoning_supported=bool(reasoning_cfg.get("supported", True)),
         reasoning_thinking_format=str(reasoning_cfg.get("thinking_format", "openai")),

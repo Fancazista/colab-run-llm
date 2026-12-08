@@ -100,8 +100,8 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         START_MARKER,
         f"### Included Models ({len(profiles)})",
         "",
-        "| Model Slug (`<owner>/<model>`) | Variant | Arch | Tier Support | Vision | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |",
-        "| :--- | :---: | :---: | :--- | :---: | :--- | :--- |",
+        "| Model Slug (`<owner>/<model>`) | Variant | Arch | Tier Support | Vision | Control Vector | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |",
+        "| :--- | :---: | :---: | :--- | :---: | :---: | :--- | :--- |",
     ]
     for p in profiles:
         slug = p["model_id"]
@@ -109,11 +109,21 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         arch = f"**{p['architecture'].upper()}**"
         tiers_str = _tier_summary(p["tiers"])
         vision = f"Yes (`{p['mmproj_filename']}`)" if p.get("mmproj_filename") else "No"
+        if p.get("control_vector_filename"):
+            cvec_parts = [f"`{p['control_vector_filename']}`"]
+            if p.get("control_vector_scale") is not None:
+                cvec_parts.append(f"`scale={p['control_vector_scale']}`")
+            if p.get("control_vector_layer_range"):
+                s_l, e_l = p["control_vector_layer_range"]
+                cvec_parts.append(f"`L{s_l}-{e_l}`")
+            cvec = f"Yes ({', '.join(cvec_parts)})"
+        else:
+            cvec = "No"
         hf_repo = f"[`{p['hf_repo']}`](https://huggingface.co/{p['hf_repo']})"
         s = p["sampling"]
         sampling = f"`{s['temp']} / {s['top_p']} / {s['top_k']} / {s['min_p']}`"
         lines.append(
-            f"| `{slug}` | {variant} | {arch} | {tiers_str} | {vision} | {hf_repo} | {sampling} |"
+            f"| `{slug}` | {variant} | {arch} | {tiers_str} | {vision} | {cvec} | {hf_repo} | {sampling} |"
         )
 
     lines.extend(

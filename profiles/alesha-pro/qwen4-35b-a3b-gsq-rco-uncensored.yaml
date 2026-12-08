@@ -5,6 +5,9 @@ variant: cvec-uncensored
 filename_contains: null
 mmproj_filename: mmproj-F16.gguf
 ple_filename: ngram/Qwen4-35B-A3B-ngram-IQ4_NL.gguf
+control_vector_filename: qwen4-35b-a3b-cvec-nht.gguf
+control_vector_scale: 1.0
+control_vector_layer_range: [1, 39]
 jinja: true
 sampling:
   temp: 0.7
