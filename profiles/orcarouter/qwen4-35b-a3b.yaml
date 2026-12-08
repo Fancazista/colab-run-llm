@@ -14,34 +14,34 @@ tiers:
       quant: Mix-31G
       fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 262144
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '20'
       - --no-mmproj-offload
       - -b
-      - '2048'
+      - '1024'
       - -ub
       - '256'
-      estimated_vram_gb: 13.0
+      estimated_vram_gb: 12.2
     parallel:
       supported: true
       quant: Mix-31G
       fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 196608
+      ctx_size: 65536
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '18'
@@ -50,41 +50,41 @@ tiers:
       - '1024'
       - -ub
       - '256'
-      estimated_vram_gb: 13.0
+      estimated_vram_gb: 12.8
   v100_16gb:
     single:
       supported: true
       quant: Mix-31G
       fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 393216
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: auto
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '20'
       - --no-mmproj-offload
       - -b
-      - '2048'
+      - '1024'
       - -ub
       - '256'
-      estimated_vram_gb: 14.0
+      estimated_vram_gb: 12.2
     parallel:
       supported: true
       quant: Mix-31G
       fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 393216
+      ctx_size: 65536
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: auto
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '18'
@@ -93,20 +93,20 @@ tiers:
       - '1024'
       - -ub
       - '256'
-      estimated_vram_gb: 14.0
+      estimated_vram_gb: 12.8
   l4_24gb:
     single:
       supported: true
       quant: Mix-31G
       fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 393216
+      ctx_size: 196608
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '2'
@@ -127,13 +127,13 @@ tiers:
       quant: Mix-31G
       fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 262144
+      ctx_size: 131072
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '4'
@@ -142,30 +142,30 @@ tiers:
       - '2048'
       - -ub
       - '256'
-      estimated_vram_gb: 20.4
+      estimated_vram_gb: 20.2
   a100_40gb:
     single:
       supported: true
       quant: Mix-33G
       fallback_quant: Mix-31G
       ngl: 99
-      ctx_size: 1048576
+      ctx_size: 262144
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - -b
       - '4096'
       - -ub
-      - '256'
+      - '1024'
       - --spec-type
       - draft-mtp
       - --spec-draft-n-max
       - '2'
-      estimated_vram_gb: 36.7
+      estimated_vram_gb: 34.5
       mtp_repo: ggml-org/Qwen4-35B-A3B-GGUF
       mtp_filename: mtp-Qwen4-35B-A3B-Q8_0.gguf
     parallel:
@@ -173,23 +173,23 @@ tiers:
       quant: Mix-33G
       fallback_quant: Mix-31G
       ngl: 99
-      ctx_size: 1048576
+      ctx_size: 262144
       parallel: 3
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - -b
       - '4096'
       - -ub
-      - '256'
+      - '1024'
       - --spec-type
       - draft-mtp
       - --spec-draft-n-max
       - '2'
-      estimated_vram_gb: 37.0
+      estimated_vram_gb: 35.0
       mtp_repo: ggml-org/Qwen4-35B-A3B-GGUF
       mtp_filename: mtp-Qwen4-35B-A3B-Q8_0.gguf
   a100_80gb:

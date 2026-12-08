@@ -18,95 +18,79 @@ tiers:
       quant: IQ2_S
       fallback_quant: Q2_K_XL
       ngl: 99
-      ctx_size: 262144
+      ctx_size: 131072
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --no-mmproj-offload
-      - -b
-      - '2048'
-      - -ub
-      - '256'
-      estimated_vram_gb: 13.0
+      estimated_vram_gb: 12.5
     parallel:
       supported: true
       quant: IQ2_S
       fallback_quant: Q2_K_XL
       ngl: 99
-      ctx_size: 262144
+      ctx_size: 65536
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --no-mmproj-offload
       - --n-cpu-moe
       - '6'
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      estimated_vram_gb: 13.0
+      estimated_vram_gb: 12.6
   v100_16gb:
     single:
       supported: true
       quant: IQ2_S
       fallback_quant: Q2_K_XL
       ngl: 99
-      ctx_size: 393216
+      ctx_size: 131072
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: auto
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --no-mmproj-offload
-      - -b
-      - '2048'
-      - -ub
-      - '256'
-      estimated_vram_gb: 13.8
+      estimated_vram_gb: 12.5
     parallel:
       supported: true
       quant: IQ2_S
       fallback_quant: Q2_K_XL
       ngl: 99
-      ctx_size: 393216
+      ctx_size: 65536
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: auto
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --no-mmproj-offload
       - --n-cpu-moe
       - '6'
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      estimated_vram_gb: 13.7
+      estimated_vram_gb: 12.6
   l4_24gb:
     single:
       supported: true
       quant: IQ3_XXS
       fallback_quant: IQ2_S
       ngl: 99
-      ctx_size: 786432
+      ctx_size: 262144
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
       extra_flags:
@@ -118,20 +102,20 @@ tiers:
       - -b
       - '2048'
       - -ub
-      - '256'
-      estimated_vram_gb: 20.5
+      - '512'
+      estimated_vram_gb: 19.3
     parallel:
       supported: true
       quant: IQ3_XXS
       fallback_quant: IQ2_S
       ngl: 99
-      ctx_size: 655360
+      ctx_size: 262144
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       mtp_filename: MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf
       mtp_repo: unsloth/Qwen4-35B-A3B-GGUF
       extra_flags:
@@ -143,8 +127,8 @@ tiers:
       - -b
       - '2048'
       - -ub
-      - '256'
-      estimated_vram_gb: 20.3
+      - '512'
+      estimated_vram_gb: 19.8
   a100_40gb:
     single:
       supported: true

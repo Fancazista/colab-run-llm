@@ -14,99 +14,79 @@ tiers:
       quant: Q4_K_M
       fallback_quant: IQ4_XS
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '6'
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      estimated_vram_gb: 12.5
+      estimated_vram_gb: 12.8
     parallel:
       supported: true
       quant: IQ4_XS
       fallback_quant: Q3_K_M
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 65536
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '4'
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      estimated_vram_gb: 12.3
+      estimated_vram_gb: 12.6
   v100_16gb:
     single:
       supported: true
       quant: Q4_K_M
       fallback_quant: IQ4_XS
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 65536
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: auto
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '6'
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      - --moe-cache-mib
-      - '1024'
-      estimated_vram_gb: 13.5
+      estimated_vram_gb: 12.8
     parallel:
       supported: true
       quant: IQ4_XS
       fallback_quant: Q3_K_M
       ngl: 99
-      ctx_size: 131072
+      ctx_size: 65536
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: auto
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
       - '4'
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      - --moe-cache-mib
-      - '1024'
-      estimated_vram_gb: 13.3
+      estimated_vram_gb: 12.6
   l4_24gb:
     single:
       supported: true
       quant: Q5_K_M
       fallback_quant: Q4_K_M
       ngl: 99
-      ctx_size: 262144
+      ctx_size: 131072
       parallel: 1
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - -b
       - '2048'
@@ -118,19 +98,19 @@ tiers:
       quant: Q4_K_M
       fallback_quant: IQ4_XS
       ngl: 99
-      ctx_size: 524288
+      ctx_size: 131072
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
       flash_attn: 'on'
-      cache_type_k: q4_0
-      cache_type_v: q4_0
+      cache_type_k: q8_0
+      cache_type_v: q8_0
       extra_flags:
       - -b
       - '2048'
       - -ub
-      - '256'
-      estimated_vram_gb: 18.9
+      - '512'
+      estimated_vram_gb: 18.5
   a100_40gb:
     single:
       supported: true
