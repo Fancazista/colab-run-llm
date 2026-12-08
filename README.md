@@ -88,7 +88,7 @@ The notebook is organized into 7 sequential cells (**Cell 0** through **Cell 6**
 | Cell | Title | What It Does |
 | :--- | :--- | :--- |
 | **Cell 0** | Bootstrap Repository & Dependencies | Shallow-clones (or fast-forward pulls) `Fancazista/colab-run-llm` into `/content/colab-run-llm`, installs missing Python packages (`PyYAML`, `jsonschema`, `huggingface_hub`), and adds `src/` to `sys.path`. Optionally reads `GITHUB_TOKEN` from Colab Secrets for private forks. |
-| **Cell 1** | Session Parameters | Declares all runtime knobs: `MODEL_SLUG`, `MODE` (`single` / `parallel`), `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` (`drive` / `none`), `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` (`cached_or_latest` / `latest`), `PORT` (`18080`), `PROXY_PORT` (`18081`), `MAX_INPUT_TOKENS` (`0` = disabled), `MASK_API_KEY` (`True`), `ENABLE_VISION` (`True`; set `False` to skip `mmproj` download/load on text/coding workloads), and `ENABLE_BACKEND_SAMPLING` (`True`; `--backend-sampling` GPU sampling, auto-falls back to CPU when unsupported). |
+| **Cell 1** | Session Parameters | Declares all runtime knobs: `MODEL_SLUG`, `MODE` (`single` / `parallel`), `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` (`drive` / `none`), `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` (`cached_or_latest` / `latest`), `PORT` (`18080`), `PROXY_PORT` (`18081`), `MAX_INPUT_TOKENS` (`0` = disabled), `MASK_API_KEY` (`True`), `ENABLE_VISION` (`True`; set `False` to skip `mmproj` download/load on text/coding workloads), `ENABLE_CONTROL_VECTOR` (`True`; set `False` to skip control vector download/load), and `ENABLE_BACKEND_SAMPLING` (`True`; `--backend-sampling` GPU sampling, auto-falls back to CPU when unsupported). |
 | **Cell 2** | Storage Setup, Detect GPU & Resolve Profile | Conditionally mounts Google Drive **only** when `USE_DRIVE` is `True` or (`ENABLE_ANALYTICS` is `True` and `LOG_STORAGE == "drive"`). Runs `detect_gpu()`, `resolve_profile()`, and `load_session_secrets()`, then initializes `SessionLogManager` (or sets `log_mgr = None` when `ENABLE_ANALYTICS = False`). |
 | **Cell 3** | Prepare Binaries & GGUF Model | Uses `ThreadPoolExecutor(max_workers=3)` to resolve `llama-server` (Drive cache -> official Ubuntu CUDA 12.8 precompiled release -> CMake source build), fetch `cloudflared` and pre-start the Quick Tunnel, and download/stage GGUF shards. |
 | **Cell 4** | Start `llama-server`, Keepalive Proxy & Tunnel | Launches `llama-server` on `127.0.0.1:18080` and `KeepaliveProxyServer` on `127.0.0.1:18081`, reuses the pre-started tunnel, polls `/health` + authenticated `/v1/models`, verifies public tunnel auth (`401` unauthenticated, `200` with Bearer), and prints ready-to-paste `update_clients.py`, `pi`, and `Hermes` config snippets. |
@@ -147,20 +147,80 @@ All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging
 
 ### Adding a New Model
 
-Create a new YAML file in `profiles/<owner>/<model>.yaml` (where `<owner>` is the lowercase Hugging Face repo owner, e.g. `openuncensored/qwen4-35b-a3b`) conforming to `profiles/schema.json` (`model_id` must match `<owner>/<model>`; required top-level keys: `model_id`, `hf_repo`, `architecture`, `sampling`, and all 6 GPU tiers under `tiers` with `single` and `parallel` blocks). Optional declarative keys include:
-- `filename_contains` — substring filter for multi-variant Hugging Face repos.
-- `mmproj_filename` / `mmproj_repo` — enables Vision `--mmproj` auto-download/staging (from `hf_repo` or a cross-repo source) and automatically sets `input: ["text", "image"]` in `pi`.
-- `ple_filename` / `ple_repo` — enables split PLE/n-gram sidecars (`--ple`, e.g. `ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf`) from `hf_repo` or a cross-repo source, preserving `mmap` loading for `--lazy-mode`.
-- `reasoning` — optional object (`supported`, `thinking_format`, `level_map`, `budget_field`; defaults to `supported: true`, `thinking_format: "openai"`, `level_map: {"off": "none", "minimal": null}`, `budget_field: "thinking_budget_tokens"`).
-- `sampling_by_thinking_level` — optional per-level sampling overrides mapped to `samplingParamsByThinkingLevel` in `pi`.
-- `mtp_filename` / `mtp_repo` (per-mode in `modeConfig`) — enables external MTP sidecar auto-download/staging (same-repo or cross-repo) and `--spec-draft-model`.
+Create a YAML file at `profiles/<owner>/<model>.yaml` (lowercase `<owner>` matching the Hugging Face repo owner, e.g. `profiles/openuncensored/qwen4-35b-a3b.yaml`) conforming to [`profiles/schema.json`](profiles/schema.json) (`additionalProperties: false` everywhere).
 
-Add the `<owner>/<model>` slug to `MODEL_SLUG` in Cell 1 of `notebooks/colab_serve.ipynb`, and run `pytest` to validate all profiles against the schema automatically.
+#### 1. Top-Level Fields
 
-#### Automated Model Auditing Skill (`.agents/skills/hf-gguf-colab-audit/`)
-This repository ships a reusable agent skill compatible with Antigravity, Claude Code, and `pi` (`SKILL.md` + editable `references/trusted_owners.yaml` + CLI scripts):
-- `scripts/discover_hf_ecosystem.py`: queries trusted HF GGUF owners in parallel and ranks `weights`, `mmproj`, `mtp`, and `ple` artifacts with user overrides (`--variant base|uncensored|any`, `--goal balanced|max_speed|max_quality|max_context`, `--extra-owners`, `--extra-repos`, `--prefer-owners`, `--prefer-repos`, `--exclude-owners`, `--strict-owners`).
-- `scripts/inspect_gguf_header.py`: parses GGUF v3 headers via HTTP Range requests for exact Resident VRAM vs lazy PLE breakdowns, plus `--check-compat <mmproj|mtp|ple>` to validate cross-repo compositions.
+| Key | Required | Type / Values | Description |
+| :--- | :---: | :--- | :--- |
+| `model_id` | **Yes** | `string` (`^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`) | Must match the file path `<owner>/<model>` exactly. |
+| `hf_repo` | **Yes** | `string` (`<Owner>/<Repo>`) | Hugging Face repository hosting the base GGUF weights. |
+| `architecture` | **Yes** | `"moe"` \| `"dense"` | Model architecture (used by `autotune.py` and README sync). |
+| `sampling` | **Yes** | `object` (`temp`, `top_p`, `top_k`, `min_p`) | Default generation sampling parameters passed to `llama-server`. |
+| `tiers` | **Yes** | `object` | Must define **all 6** GPU tiers: `t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`, each with `single` and `parallel` blocks. |
+| `variant` | Optional | `"base"` \| `"abliterated"` \| `"uncensored"` \| `"heretic"` \| `"cvec-uncensored"` \| `"finetune"` | Model variant badge shown in the README table. If `"cvec-uncensored"`, `control_vector_filename` is required by `test_profiles_audit.py`. |
+| `notes` | Optional | `string \| null` | Free-form maintainer notes. |
+| `jinja` | Optional | `boolean` (default `true`) | Passes `--jinja` to `llama-server` for tool calling / chat templates. |
+| `filename_contains` | Optional | `string \| null` | Case-insensitive substring filter for multi-variant HF repos. |
+| `mmproj_filename` / `mmproj_repo` | Optional | `string \| null` | Vision projector GGUF (`--mmproj`, same-repo or cross-repo). Enables auto-download/staging and sets `input: ["text", "image"]` in `pi`. Toggleable via `ENABLE_VISION` in Cell 1. |
+| `ple_filename` / `ple_repo` | Optional | `string \| null` | Split PLE / n-gram sidecar GGUF (`--ple`, same-repo or cross-repo). Preserves `mmap` loading for `--lazy-mode`. Can also be overridden per-mode. |
+| `control_vector_filename` / `control_vector_repo` | Optional | `string \| null` | Control vector GGUF (`--control-vector` / `--control-vector-scaled`, same-repo or cross-repo). Toggleable via `ENABLE_CONTROL_VECTOR` in Cell 1. |
+| `control_vector_scale` | Optional | `number \| null` | Optional scale factor; when set, emits `--control-vector-scaled <path>:<scale>`, otherwise `--control-vector <path>`. |
+| `control_vector_layer_range` | Optional | `[int, int] \| null` (`min: 1`, `start <= end`) | Optional 1-indexed inclusive layer range emitted as `--control-vector-layer-range <start> <end>`. |
+| `reasoning` | Optional | `object` | `{ supported: true, thinking_format: "openai" \| "qwen-chat-template" \| "chat-template", level_map: {"off": "none", "minimal": null}, budget_field: "thinking_budget_tokens" }`. |
+| `sampling_by_thinking_level` | Optional | `object` | Per-thinking-level sampling overrides mapped to `samplingParamsByThinkingLevel` in `pi`. |
+
+#### 2. Per-Tier Mode Config (`tiers.<tier>.single` / `tiers.<tier>.parallel`)
+
+Each mode block is **either**:
+- **Unsupported:** `{ supported: false, reason: "<why>" }` (both keys required), **or**
+- **Supported:**
+
+| Key | Required | Type / Values | Description |
+| :--- | :---: | :--- | :--- |
+| `supported` | **Yes** | `true` | Marks this tier × mode combination as runnable. |
+| `quant` | **Yes** | `string` | Primary quantization token matched against HF GGUF filenames (e.g. `Q4_K_M`, `IQ3_XXS`). |
+| `ngl` | **Yes** | `integer >= 0` | GPU layer offload count (`99` for full GPU). |
+| `ctx_size` | **Yes** | `integer >= 1024` | Total context window across all slots (`-c`). |
+| `parallel` | **Yes** | `integer >= 1` | Concurrent request slots (`-np`). `> 1` automatically adds `--kv-unified`. |
+| `continuous_batching` | **Yes** | `boolean` | Enables `-cb`. |
+| `flash_attn` | **Yes** | `"on"` \| `"off"` \| `"auto"` | Flash Attention mode (`-fa`; use `"auto"` on `v100_16gb`). |
+| `cache_type_k` / `cache_type_v` | **Yes** | `"f16"` \| `"q8_0"` \| `"q4_0"` | KV cache quantization (`-ctk` / `-ctv`). |
+| `estimated_vram_gb` | **Yes** | `number >= 0.1` | Estimated peak VRAM in GiB (checked against anti-OOM margins). |
+| `fallback_quant` | Optional | `string \| null` | Secondary quantization if `quant` is missing in the HF repo. |
+| `cache_reuse` | Optional | `integer >= 0 \| null` | Prefix cache reuse threshold (`--cache-reuse`); auto-tuned if omitted. |
+| `mtp_filename` / `mtp_repo` | Optional | `string \| null` | External MTP draft sidecar GGUF (`--spec-draft-model`, same-repo or cross-repo). |
+| `ple_filename` / `ple_repo` | Optional | `string \| null` | Per-mode override of top-level `ple_filename` / `ple_repo`. |
+| `extra_flags` | Optional | `string[]` | Additional `llama-server` CLI flags (e.g. `--n-cpu-moe`, `--no-mmproj-offload`, `-b`, `-ub`, `--spec-type`, `draft-mtp`). Takes precedence over auto-generated flags. |
+
+#### 3. Validation Guardrails (`tests/test_profiles_audit.py`)
+
+Every profile is automatically audited against these hard rules:
+- **Anti-OOM VRAM margins:** `estimated_vram_gb` must leave at least `2.0 GiB` free on `t4_16gb` (15.0 GiB usable), `v100_16gb` (16.0 GiB), `l4_24gb` (22.5 GiB); `2.5 GiB` on `a100_40gb` (39.5 GiB); `3.0 GiB` on `a100_80gb` / `h100_80gb` (79.5 GiB).
+- **Never hardcode dynamic flags** in `extra_flags`: `--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb` are computed at runtime by `src/colab_llm/autotune.py`.
+- **No `-ot` regexes:** use `--n-cpu-moe <N>` for MoE CPU offloading.
+- **No Strata-only flags:** `--cvec-mode` is rejected (unsupported by upstream `llama-server`).
+- **L4 batch sizing:** supported `l4_24gb` modes must explicitly set `-b` and `-ub` in `extra_flags`.
+
+#### 4. Sync & Verify
+
+After creating `profiles/<owner>/<model>.yaml`, run:
+
+```bash
+uv run scripts/sync_profiles.py          # updates MODEL_SLUG in notebooks/colab_serve.ipynb and tables in README.md
+uv run scripts/sync_profiles.py --check  # verifies notebook and README are in sync
+uv run --extra dev pytest                # validates schema, guardrails, storage, and server CLI generation
+```
+
+#### Bundled Agent Skills (`.agents/skills/`)
+
+This repository ships two reusable agent skills compatible with Antigravity, Claude Code, and `pi`:
+
+- **`.agents/skills/hf-gguf-colab-audit/`** (`SKILL.md` + editable `references/trusted_owners.yaml` + CLI scripts):
+  - `scripts/discover_hf_ecosystem.py`: queries trusted HF GGUF owners in parallel and ranks `weights`, `mmproj`, `mtp`, and `ple` artifacts with user overrides (`--variant base|uncensored|any`, `--goal balanced|max_speed|max_quality|max_context`, `--extra-owners`, `--extra-repos`, `--prefer-owners`, `--prefer-repos`, `--exclude-owners`, `--strict-owners`).
+  - `scripts/inspect_gguf_header.py`: parses GGUF v3 headers via HTTP Range requests for exact Resident VRAM vs lazy PLE breakdowns, plus `--check-compat <mmproj|mtp|ple>` to validate cross-repo compositions.
+- **`.agents/skills/llama-cpp/`** (`SKILL.md` + `references/`):
+  - Complete offline mirror of `ggml-org/llama.cpp` documentation: `references/cli-flags-complete.md` (all 368 CLI flags and 164 `LLAMA_ARG_*` env vars extracted directly from `common/arg.cpp`), `references/server.md`, `references/docs/` (MoE cache, speculative decoding, multimodal, function calling, build/backends), and `references/tools/` (`cvector-generator`, `fit-params`, `quantize`, `llama-bench`, etc.). Used to verify exact `llama-server` flags without guessing from memory.
 
 ---
 
@@ -233,7 +293,11 @@ It reliably produces a long, self-contained HTML/JS output that exercises sustai
 
 ```text
 colab-run-llm/
-├── .agents/skills/hf-gguf-colab-audit/ # Public agent skill for cross-repo HF GGUF & Colab tier audits
+├── .agents/skills/
+│   ├── hf-gguf-colab-audit/        # Agent skill for cross-repo HF GGUF & Colab tier audits
+│   └── llama-cpp/                  # Offline llama.cpp reference skill (368 CLI flags, server/tool docs)
+├── .githooks/
+│   └── pre-commit                  # Local ruff format/lint pre-commit hook
 ├── .github/workflows/test.yml      # GitHub Actions CI (pytest, notebook AST/outputs, skill CLI checks)
 ├── LICENSE                         # MIT License
 ├── pyproject.toml                  # Package metadata, dependencies, pytest config
@@ -241,27 +305,33 @@ colab-run-llm/
 │   └── colab_serve.ipynb           # 7-cell Google Colab serving notebook (Cell 0 -> Cell 6)
 ├── profiles/
 │   ├── schema.json                 # JSON Schema (Draft 2020-12) for model profiles
+│   ├── abiray/                     # Abiray HF owner profiles (qwen4-35b-a3b-uncensored-i1)
+│   ├── alesha-pro/                 # alesha-pro HF owner profiles (qwen4-35b-a3b-gsq-rco-uncensored)
+│   ├── atomicchat/                 # AtomicChat HF owner profiles (qwen4-35b-a3b-uncensored)
+│   ├── bartowski/                  # bartowski HF owner profiles (openuncensored-qwen4-35b-a3b)
+│   ├── davidau/                    # DavidAU HF owner profiles (4 models: glm-4.7-flash, inkling-2-mini, qwen3.8-27b, qwen4-35b)
+│   ├── dealignai/                  # dealignai HF owner profiles (qwen4-35b-a3b-uncensored)
+│   ├── huihui-ai/                  # huihui-ai HF owner profiles (deepseek-v4-flash-vision, glm-5.3-flash)
 │   ├── ista-daslab/                # ISTA-DASLab HF owner profiles (qwen4-35b-a3b-gsq-rco)
-│   ├── openuncensored/             # OpenUncensored HF owner profiles (qwen4-35b-a3b)
-│   ├── orcarouter/                 # orcarouter HF owner profiles (qwen4-35b-a3b)
-│   ├── davidau/                    # DavidAU HF owner profiles (inkling-2-mini-26b, qwen3.8-27b-coder-mtp, glm-4.7-flash)
 │   ├── mradermacher/               # mradermacher HF owner profiles (deepseek-v4-pro-qwen3.5-9b-heretic)
-│   └── huihui-ai/                  # huihui-ai HF owner profiles (glm-5.3-flash, deepseek-v4-flash-vision)
+│   ├── openuncensored/             # OpenUncensored HF owner profiles (qwen4-35b-a3b)
+│   └── orcarouter/                 # orcarouter HF owner profiles (qwen4-35b-a3b)
 ├── scripts/
-│   └── update_clients.py           # Cross-platform CLI to update local pi & Hermes configs
+│   ├── sync_profiles.py            # Syncs MODEL_SLUG in notebook & profile tables in README.md
+│   └── update_clients.py           # Cross-platform CLI to update local pi, Hermes & dsh configs
 ├── src/colab_llm/
+│   ├── autotune.py                 # Pure runtime auto-tuning for lazy-mode, load-mode, cache-ram & threads
 │   ├── binaries.py                 # llama-server & cloudflared resolution, CUDA check, CMake fallback
-│   ├── client_config.py            # Atomic JSON/YAML updaters for pi & Hermes Agent
+│   ├── client_config.py            # Atomic JSON/YAML updaters for pi, Hermes Agent & dsh
 │   ├── hardware.py                 # nvidia-smi parser & GPU tier/CUDA arch classifier
 │   ├── logging_mgr.py              # SessionLogManager, secret redaction, metrics aggregation, zip export
 │   ├── profiles.py                 # YAML profile loader, JSON Schema validator, resolver
 │   ├── proxy.py                    # Stdlib HTTP/SSE KeepaliveProxyServer & telemetry collector
 │   ├── secrets_mgr.py              # Colab Secrets / env / CSPRNG secret loader & redactor
-│   ├── autotune.py                 # Pure runtime auto-tuning for lazy-mode, load-mode, cache-ram & threads
 │   ├── server.py                   # llama-server CLI builder, env setup, launcher & healthcheck
 │   ├── storage.py                  # HF GGUF single/split resolver, hf_xet download & SSD staging
 │   └── tunnel.py                   # cloudflared Quick Tunnel launcher, auth verifier & SessionWatchdog
-└── tests/                          # Unit test suite (10 test modules, 1:1 with src/colab_llm/)
+└── tests/                          # Unit test suite (14 test modules: core modules, profile audits, notebook & skills)
 ```
 
 **Tech Stack:** Python 3.10+, `llama.cpp` (`llama-server`), `cloudflared`, `huggingface_hub` + `hf_xet`, `PyYAML`, `jsonschema`, `uv`, `pytest`.
