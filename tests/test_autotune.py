@@ -160,9 +160,9 @@ def test_autotune_sets_moe_ngram_mod_args():
     assert moe_gpu.spec_type == "ngram-mod"
     assert moe_gpu.spec_ngram_mod_args == (
         "--spec-ngram-mod-n-match",
-        "12",
+        "24",
         "--spec-ngram-mod-n-min",
-        "16",
+        "32",
         "--spec-ngram-mod-n-max",
         "64",
     )

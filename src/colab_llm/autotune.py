@@ -113,26 +113,15 @@ def compute_autotune_decision(
     if spec_type is not None:
         reasons.append(f"spec_type={spec_type} (0-VRAM draftless)")
         if architecture == "moe":
-            if has_cpu_offload:
-                spec_ngram_mod_args = (
-                    "--spec-ngram-mod-n-match",
-                    "24",
-                    "--spec-ngram-mod-n-min",
-                    "32",
-                    "--spec-ngram-mod-n-max",
-                    "64",
-                )
-                reasons.append("spec_ngram_mod=moe-cpu (match=24,min=32,max=64)")
-            else:
-                spec_ngram_mod_args = (
-                    "--spec-ngram-mod-n-match",
-                    "12",
-                    "--spec-ngram-mod-n-min",
-                    "16",
-                    "--spec-ngram-mod-n-max",
-                    "64",
-                )
-                reasons.append("spec_ngram_mod=moe-gpu (match=12,min=16,max=64)")
+            spec_ngram_mod_args = (
+                "--spec-ngram-mod-n-match",
+                "24",
+                "--spec-ngram-mod-n-min",
+                "32",
+                "--spec-ngram-mod-n-max",
+                "64",
+            )
+            reasons.append("spec_ngram_mod=moe (match=24,min=32,max=64)")
 
     cache_reuse: int | None = 256
     reasons.append(f"cache_reuse={cache_reuse} (VRAM multi-turn KV shift)")
