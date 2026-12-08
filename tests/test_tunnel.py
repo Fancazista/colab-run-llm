@@ -208,3 +208,78 @@ def test_watchdog_invokes_restart_callbacks():
     assert new_url == "https://cb-url.trycloudflare.com"
     server_cb.assert_called_once()
     tunnel_cb.assert_called_once_with("https://cb-url.trycloudflare.com")
+
+
+def test_start_quick_tunnel_reports_exit_code_and_output_tail_on_early_exit(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import io
+
+    class _DyingProc:
+        def __init__(self) -> None:
+            self.stdout = io.StringIO("ERR failed to request quick Tunnel: 429 Too Many Requests\n")
+            self.returncode = None
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.returncode = 1
+            return 1
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self) -> None:
+            pass
+
+    monkeypatch.setattr("colab_llm.tunnel.subprocess.Popen", lambda *a, **kw: _DyingProc())
+    with pytest.raises(RuntimeError, match=r"code 1.*429 Too Many Requests"):
+        start_quick_tunnel(
+            Path("/bin/cloudflared"),
+            local_port=18081,
+            timeout_s=5.0,
+            max_attempts=1,
+        )
+
+
+def test_start_quick_tunnel_retries_early_exit_and_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import io
+
+    attempts = {"count": 0}
+    sleeps: list[float] = []
+
+    class _FakeProc:
+        def __init__(self, output: str, code: int) -> None:
+            self.stdout = io.StringIO(output)
+            self.returncode = None
+            self._code = code
+
+        def wait(self, timeout: float | None = None) -> int:
+            self.returncode = self._code
+            return self._code
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self) -> None:
+            pass
+
+    def fake_popen(*a, **kw):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            return _FakeProc("ERR transient quick tunnel failure\n", 1)
+        return _FakeProc("INF | https://retry-ok.trycloudflare.com |\n", 0)
+
+    monkeypatch.setattr("colab_llm.tunnel.subprocess.Popen", fake_popen)
+    proc, url = start_quick_tunnel(
+        Path("/bin/cloudflared"),
+        local_port=18081,
+        timeout_s=5.0,
+        max_attempts=3,
+        retry_delay_s=1.0,
+        sleep_fn=sleeps.append,
+    )
+    assert url == "https://retry-ok.trycloudflare.com"
+    assert proc is not None
+    assert attempts["count"] == 2
+    assert sleeps == [1.0]
