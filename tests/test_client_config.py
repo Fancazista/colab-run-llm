@@ -204,6 +204,7 @@ def test_build_dsh_provider_entry_vision_and_reasoning():
     assert entry["api"] == "openai-completions"
     assert entry["baseURL"] == "https://abc.trycloudflare.com/v1"
     assert entry["apiKeyEnv"] == "COLAB_LLM_API_KEY"
+    assert entry["streamIdleTimeoutMs"] == 900_000
     assert entry["compat"] == {
         "maxTokensField": "max_tokens",
         "supportsDeveloperRole": False,

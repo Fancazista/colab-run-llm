@@ -14,6 +14,7 @@ import yaml
 
 HERMES_MIN_CONTEXT = 64000
 DSH_DEFAULT_PROFILES: tuple[str, ...] = ("web", "desktop")
+DSH_DEFAULT_STREAM_IDLE_TIMEOUT_MS = 900_000
 _CORDIS_JS_TAG = "tag:yaml.org,2002:js"
 
 
@@ -253,6 +254,7 @@ def build_dsh_provider_entry(
     reasoning: bool = True,
     thinking_format: str = "openai",
     thinking_budget_field: str | None = "thinking_budget_tokens",
+    stream_idle_timeout_ms: int = DSH_DEFAULT_STREAM_IDLE_TIMEOUT_MS,
 ) -> dict[str, Any]:
     """Build a DeepSeek Harness dsh-llm-pi-ai provider entry compatible with llama-server."""
     ctx_int = int(context_window)
@@ -288,6 +290,7 @@ def build_dsh_provider_entry(
         "apiKeyEnv": api_key_env,
         "api": "openai-completions",
         "baseURL": normalize_v1_base_url(base_url),
+        "streamIdleTimeoutMs": int(stream_idle_timeout_ms),
         "compat": compat,
         "models": [model_entry],
     }
