@@ -115,6 +115,7 @@ class RunMetadata:
     use_drive: bool
     prefer_local_ssd: bool
     llama_release_tag: str
+    engine: str = "llama.cpp"
 
 
 def _utc_now_iso() -> str:
@@ -556,6 +557,7 @@ class SessionLogManager:
             "model_slug": self._metadata.model_slug,
             "quant": self._metadata.quant,
             "mode": self._metadata.mode,
+            "engine": self._metadata.engine,
             "use_drive": self._metadata.use_drive,
             "prefer_local_ssd": self._metadata.prefer_local_ssd,
             "llama_release_tag": self._metadata.llama_release_tag,

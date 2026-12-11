@@ -647,3 +647,20 @@ def test_session_log_manager_stores_hardware_and_resource_snapshots(tmp_path: Pa
     assert summary["hardware"]["ram"]["total_gb"] == 53.0
     assert summary["resource_snapshots"]["startup"]["ram"]["used_gb"] == 2.1
     assert summary["resource_snapshots"]["before_stop"]["gpu"]["vram_used_mb"] == 21913
+
+
+def test_summary_includes_engine_defaulting_to_llama_cpp(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    def summary(meta: RunMetadata) -> dict:
+        mgr = SessionLogManager(
+            metadata=meta,
+            live_root=tmp_path / meta.engine,
+            storage_logs_dir=None,
+            register_atexit=False,
+        )
+        return mgr.build_summary()
+
+    meta = _sample_metadata()
+    assert summary(meta)["engine"] == "llama.cpp"
+    assert summary(replace(meta, engine="strata"))["engine"] == "strata"
