@@ -521,9 +521,11 @@ def test_launch_cmd_maps_ple_table_when_ram_cannot_hold_it(ram_gb, mmap):
 
 
 @pytest.mark.parametrize(("ram_gb", "refuse"), [(12.7, True), (51.0, False)])
-def test_launch_cmd_refuses_arena_that_only_free_pages_hold(ram_gb, refuse):
-    # second T4 Free OOM: 9.6 GiB free "held" the 9 GiB arena, so it loaded despite ram-keep-gib
+def test_launch_cmd_maps_experts_when_ram_cannot_hold_the_arena(ram_gb, refuse):
+    # third T4 Free OOM: Colab's cgroup files cannot be parsed, so the engine skips its RAM check
+    # and allocates the 9 GiB arena blindly; --mmap-experts reads experts through the page cache
     cmd = build_strata_launch_cmd(
         BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
     )
-    assert ("STRATA_ARENA_FILE_CACHE=0" in cmd) is refuse
+    assert ("mmap-experts=on" in cmd) is refuse
+    assert "STRATA_ARENA_FILE_CACHE=0" not in cmd
