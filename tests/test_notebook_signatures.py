@@ -158,3 +158,9 @@ def test_notebook_bootstrap_clones_selected_branch() -> None:
     assert 'REPO_BRANCH = "main"  #@param {type:"string"}' in src
     assert '"--branch", repo_branch' in src
     assert "_sync_repo(REPO_URL, REPO_BRANCH, REPO_DIR)" in src
+
+
+def test_notebook_bootstrap_forgets_imported_colab_llm() -> None:
+    # re-running Cell 0 after a pull must not keep the old colab_llm modules in sys.modules
+    src = _cell_source_containing("#@title Cell 0")
+    assert 'if _mod == "colab_llm" or _mod.startswith("colab_llm."):' in src
