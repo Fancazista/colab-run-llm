@@ -11,12 +11,15 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from colab_llm.autotune import compute_autotune_decision
 from colab_llm.logging_mgr import redact_text
 from colab_llm.profiles import ResolvedProfile
 from colab_llm.storage import ModelPathResult
+
+if TYPE_CHECKING:
+    from colab_llm.strata_engine import StrataServer
 
 HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
 
@@ -350,9 +353,10 @@ def wait_for_server_ready(
     timeout_s: float = 300.0,
     poll_interval_s: float = 0.5,
     http_get: HttpGetFn = _default_http_get,
-    process: subprocess.Popen | None = None,
+    process: subprocess.Popen | StrataServer | None = None,
     log_path: Path | None = None,
     extra_secrets: Sequence[str | None] = (),
+    engine_name: str = "llama-server",
 ) -> dict[str, Any]:
     """Poll /health until HTTP 200, then verify authenticated GET /v1/models."""
     root = base_url.rstrip("/")
@@ -367,7 +371,7 @@ def wait_for_server_ready(
                 if log_path is not None and log_path.exists():
                     lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
                     tail = redact_text("\n".join(lines[-20:]), [api_key, *extra_secrets])
-                msg = f"llama-server exited prematurely with code {exit_code}"
+                msg = f"{engine_name} exited prematurely with code {exit_code}"
                 if tail:
                     msg = f"{msg}\nLast log lines:\n{tail}"
                 raise RuntimeError(msg)
@@ -378,4 +382,4 @@ def wait_for_server_ready(
                 return models_payload
         time.sleep(poll_interval_s)
 
-    raise TimeoutError(f"llama-server did not become ready at {root} within {timeout_s}s")
+    raise TimeoutError(f"{engine_name} did not become ready at {root} within {timeout_s}s")

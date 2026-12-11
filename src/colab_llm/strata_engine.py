@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tarfile
 import tempfile
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from colab_llm.hardware import GpuInfo
@@ -223,3 +225,88 @@ def write_strata_run_defaults(
     config_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def _port_open(host: str, port: int) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=2.0):
+            return True
+    except OSError:
+        return False
+
+
+class StrataServer:
+    """Popen-like handle for a detached `strata launch --no-tui` server (poll/terminate/pid)."""
+
+    # shortcut: the detached server PID is unknown; resource snapshots skip its RSS.
+    pid: int | None = None
+
+    def __init__(
+        self,
+        launcher: subprocess.Popen,
+        binary: Path,
+        env: Mapping[str, str],
+        port: int,
+        host: str = "127.0.0.1",
+        failure_threshold: int = 3,
+        port_probe: Callable[[str, int], bool] = _port_open,
+    ) -> None:
+        self._launcher = launcher
+        self._binary = binary
+        self._env = dict(env)
+        self._port = port
+        self._host = host
+        self._failure_threshold = failure_threshold
+        self._port_probe = port_probe
+        self._failures = 0
+
+    def poll(self) -> int | None:
+        """None while alive; the launcher's code if it failed; 1 after repeated port failures."""
+        rc = self._launcher.poll()
+        if rc is None:
+            return None  # still installing, preparing the model, or serving in the foreground
+        if rc != 0:
+            return rc
+        if self._port_probe(self._host, self._port):
+            self._failures = 0
+            return None
+        self._failures += 1
+        return 1 if self._failures >= self._failure_threshold else None
+
+    def terminate(self) -> None:
+        """Stop the Strata server with `strata launch --stop`, then the launcher if still running."""
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [str(self._binary), "launch", "--stop"],
+                env=self._env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=60,
+            )
+        if self._launcher.poll() is None:
+            self._launcher.terminate()
+
+
+def start_strata_server(
+    binary: Path,
+    cmd: Sequence[str],
+    env: Mapping[str, str],
+    port: int,
+    log_path: Path | None = None,
+    host: str = "127.0.0.1",
+    truncate_log: bool = False,
+) -> StrataServer:
+    """Run `strata launch` in the background and return a watchdog-compatible handle."""
+    if log_path is not None:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("wb" if truncate_log else "ab") as log_fh:
+            launcher = subprocess.Popen(
+                list(cmd), env=dict(env), stdin=subprocess.DEVNULL,
+                stdout=log_fh, stderr=subprocess.STDOUT,
+            )  # fmt: skip
+    else:
+        launcher = subprocess.Popen(
+            list(cmd), env=dict(env), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )  # fmt: skip
+    return StrataServer(launcher, binary, env, port, host=host)

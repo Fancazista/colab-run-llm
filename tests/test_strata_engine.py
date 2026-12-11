@@ -284,3 +284,74 @@ def test_run_defaults_merges_existing_keys(tmp_path: Path):
         "sampling": {"temperature": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.0},
     }
     assert isinstance(data["sampling"]["top_k"], int)
+
+
+# --- Task 5: StrataServer handle --------------------------------------------------------
+
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+
+from colab_llm import strata_engine  # noqa: E402
+from colab_llm.strata_engine import StrataServer, start_strata_server  # noqa: E402
+
+
+class _Launcher:
+    def __init__(self, rc=None):
+        self.rc = rc
+        self.terminated = False
+
+    def poll(self):
+        return self.rc
+
+    def terminate(self):
+        self.terminated = True
+
+
+def _server(launcher, probes):
+    seq = list(probes)
+    return StrataServer(
+        launcher, BIN, {"STRATA_API_KEY": "k"}, 18080, port_probe=lambda h, p: seq.pop(0)
+    )
+
+
+def test_poll_none_while_launcher_running_even_if_port_closed():
+    srv = _server(_Launcher(rc=None), [False] * 10)
+    assert [srv.poll() for _ in range(5)] == [None] * 5
+    assert srv.pid is None
+
+
+def test_poll_returns_launcher_failure_code():
+    assert _server(_Launcher(rc=2), []).poll() == 2
+
+
+def test_poll_tolerates_transient_port_failures():
+    srv = _server(_Launcher(rc=0), [False, False, True, False, False])
+    assert [srv.poll() for _ in range(5)] == [None] * 5
+
+
+def test_poll_reports_dead_after_threshold_consecutive_failures():
+    srv = _server(_Launcher(rc=0), [False, False, False])
+    assert [srv.poll() for _ in range(3)] == [None, None, 1]
+
+
+def test_terminate_runs_launch_stop(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs["env"]))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(strata_engine.subprocess, "run", fake_run)
+    launcher = _Launcher(rc=None)
+    _server(launcher, []).terminate()
+    assert calls == [([str(BIN), "launch", "--stop"], {"STRATA_API_KEY": "k"})]
+    assert launcher.terminated
+
+
+def test_start_strata_server_writes_log(tmp_path: Path):
+    log = tmp_path / "logs" / "strata.log"
+    srv = start_strata_server(
+        BIN, [sys.executable, "-c", "print('ok')"], dict(os.environ), 18080, log_path=log
+    )
+    srv._launcher.wait(timeout=30)
+    assert log.read_text(encoding="utf-8").strip() == "ok"

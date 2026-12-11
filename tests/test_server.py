@@ -1014,3 +1014,29 @@ def test_build_cmd_control_vector_coexists_with_ple_mmproj_mtp() -> None:
     assert cmd[cmd.index("--control-vector-scaled") + 1] == f"{cvec}:1.0"
     idx = cmd.index("--control-vector-layer-range")
     assert cmd[idx + 1 : idx + 3] == ["1", "39"]
+
+
+def test_wait_for_server_ready_uses_engine_name_in_errors():
+    class _ExitedProc:
+        def poll(self) -> int:
+            return 3
+
+    with pytest.raises(RuntimeError, match="strata exited prematurely with code 3"):
+        wait_for_server_ready(
+            "http://127.0.0.1:18080",
+            api_key="tok123",
+            timeout_s=5.0,
+            poll_interval_s=0.0,
+            http_get=lambda url, headers, timeout_s: (503, {}),
+            process=_ExitedProc(),
+            engine_name="strata",
+        )
+    with pytest.raises(TimeoutError, match="strata did not become ready"):
+        wait_for_server_ready(
+            "http://127.0.0.1:18080",
+            api_key="tok123",
+            timeout_s=0.01,
+            poll_interval_s=0.005,
+            http_get=lambda url, headers, timeout_s: (503, {}),
+            engine_name="strata",
+        )
