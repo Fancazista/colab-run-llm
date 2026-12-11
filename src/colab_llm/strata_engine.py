@@ -57,7 +57,13 @@ def _default_install(version: str) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp) / "install.sh"
         urllib.request.urlretrieve(strata_install_url(version), script)
-        subprocess.run(["sh", str(script)], stdin=subprocess.DEVNULL, check=True, timeout=900)
+        env = dict(os.environ)
+        if version != "latest":
+            # install.sh downloads from releases/latest unless STRATA_FEED names the tag's folder
+            env["STRATA_FEED"] = f"{STRATA_REPO_URL}/releases/download/{version}"
+        subprocess.run(
+            ["sh", str(script)], stdin=subprocess.DEVNULL, env=env, check=True, timeout=900
+        )
 
 
 def _version_matches(reported: str, version: str) -> bool:
@@ -87,8 +93,9 @@ def resolve_strata_binary(
     if version != "latest" and cache.is_file():
         try:
             with tarfile.open(cache, "r:gz") as tf:
-                if hasattr(tarfile, "data_filter"):
-                    tf.extractall(home, filter="data")
+                if hasattr(tarfile, "tar_filter"):
+                    # "tar", not "data": install.sh makes absolute symlinks, which "data" refuses
+                    tf.extractall(home, filter="tar")
                 else:
                     tf.extractall(home)
         except (OSError, tarfile.TarError):

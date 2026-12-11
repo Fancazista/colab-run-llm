@@ -394,3 +394,52 @@ def test_resolve_leaves_no_partial_cache_when_tar_write_fails(tmp_path, monkeypa
     drive = tmp_path / "drive"
     fake.resolve("v0.2.29", drive)
     assert list((drive / "strata").iterdir()) == []
+
+
+# --- Upstream install.sh contract (v0.2.29) ---------------------------------------------
+
+
+def test_default_install_pins_feed_for_tag(monkeypatch):
+    seen = {}
+
+    def fake_retrieve(url, dest):
+        seen["url"] = url
+        Path(dest).write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def fake_run(cmd, **kwargs):
+        seen["env"] = kwargs["env"]
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(strata_engine.urllib.request, "urlretrieve", fake_retrieve)
+    monkeypatch.setattr(strata_engine.subprocess, "run", fake_run)
+    strata_engine._default_install("v0.2.29")
+    # install.sh defaults STRATA_FEED to releases/latest even when fetched from a tag
+    assert seen["env"]["STRATA_FEED"] == (
+        "https://github.com/Niko1221/Strata/releases/download/v0.2.29"
+    )
+    monkeypatch.delenv("STRATA_FEED", raising=False)
+    strata_engine._default_install("latest")
+    assert "STRATA_FEED" not in seen["env"]
+
+
+def test_resolve_restores_cache_with_absolute_symlinks(tmp_path: Path):
+    import io
+    import tarfile
+
+    home = tmp_path / "home"
+    fake = _FakeInstall(home)
+    drive = tmp_path / "drive"
+    cache = drive / "strata" / "v0.2.29.tar.gz"
+    cache.parent.mkdir(parents=True)
+    with tarfile.open(cache, "w:gz") as tf:
+        # install.sh links ~/.local/bin/strata and terminal/current with absolute targets
+        link = tarfile.TarInfo(".local/share/strata/terminal/current")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/root/.local/share/strata/terminal/0.2.29"
+        tf.addfile(link)
+        data = b"#!/bin/sh\n"
+        info = tarfile.TarInfo(".local/bin/strata")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    assert fake.resolve("v0.2.29", drive) == (fake.bin_path, "strata 0.2.29")
+    assert fake.install_calls == []
