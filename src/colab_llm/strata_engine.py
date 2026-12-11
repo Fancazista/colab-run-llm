@@ -18,7 +18,7 @@ from pathlib import Path
 
 from colab_llm.hardware import GpuInfo
 from colab_llm.profiles import ResolvedProfile
-from colab_llm.storage import ModelPathResult
+from colab_llm.storage import _SHARD_RE, ModelPathResult
 
 STRATA_REPO_URL = "https://github.com/Niko1221/Strata"
 STRATA_API_KEY_ENV = "STRATA_API_KEY"
@@ -143,20 +143,27 @@ def needs_cuda12(gpu: GpuInfo) -> bool:
 def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
     """Gather the model's shards (and MTP) into one folder for `strata launch --model-path`.
 
-    The llama.cpp PLE/mmproj sidecars stay out: strata counts every extra .gguf as a second
-    model and exits 5; GSQ-RCO shard 2 already holds the PLE table and strata has its own vision.
+    strata counts every extra .gguf as a second model and exits 5, so mmproj stays out (strata
+    has its own vision) and the PLE table goes in only under the missing last shard's name.
     """
     files = [*model_res.shard_paths, model_res.mtp_path]
     sources = [Path(f) for f in files if f is not None]
-    names = [f.name for f in sources]
+    links = [(src, src.name) for src in sources]
+    # ISTA GSQ-RCO repos publish shard 1 only; the last shard is the shared ngram PLE table.
+    m = _SHARD_RE.search(Path(model_res.shard_paths[-1]).name)
+    if m and model_res.ple_path is not None and int(m.group(1)) == int(m.group(2)) - 1:
+        last = f"-{int(m.group(2)):05d}-of-{m.group(2)}.gguf"
+        name = Path(model_res.shard_paths[-1]).name[: m.start()] + last
+        links.append((Path(model_res.ple_path), name))
+    names = [n for _, n in links]
     duplicates = sorted({n for n in names if names.count(n) > 1})
     if duplicates:
         raise ValueError(f"Model files share a name, cannot build Strata view: {duplicates}")
     if view_dir.exists():
         shutil.rmtree(view_dir)
     view_dir.mkdir(parents=True)
-    for src in sources:
-        dst = view_dir / src.name
+    for src, name in links:
+        dst = view_dir / name
         try:
             os.link(src, dst)
         except OSError:

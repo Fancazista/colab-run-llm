@@ -244,6 +244,25 @@ def test_model_dir_holds_only_shards_and_mtp(tmp_path: Path):
     assert os.path.samefile(view / "mtp.gguf", res.mtp_path)
 
 
+def test_model_dir_names_ple_as_missing_last_shard(tmp_path: Path):
+    # ISTA publishes only shard 1; shard 2 (the PLE table) lives at ngram/...-ngram-Q8_0.gguf.
+    src = tmp_path / "src"
+    (src / "ngram").mkdir(parents=True)
+    shard1 = src / "Q-IQ2_S-00001-of-00002.gguf"
+    shard1.write_bytes(b"x")
+    ple = src / "ngram" / "Q-ngram-Q8_0.gguf"
+    ple.write_bytes(b"p")
+    res = ModelPathResult(
+        model_path=shard1, shard_paths=(shard1,), use_no_mmap=False,
+        source="local_ssd", ple_path=ple,
+    )  # fmt: skip
+    view = build_strata_model_dir(res, tmp_path / "view")
+    assert sorted(p.name for p in view.iterdir()) == [
+        "Q-IQ2_S-00001-of-00002.gguf", "Q-IQ2_S-00002-of-00002.gguf",
+    ]  # fmt: skip
+    assert os.path.samefile(view / "Q-IQ2_S-00002-of-00002.gguf", ple)
+
+
 def test_model_dir_falls_back_to_symlink_when_hardlink_fails(tmp_path, monkeypatch):
     res = _model_res(tmp_path)
     linked: list[str] = []
