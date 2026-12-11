@@ -491,3 +491,10 @@ def test_prepare_bytes_is_twice_the_shards(tmp_path: Path):
 
     res = _model_res(tmp_path, ple_path="ngram.gguf")  # two 1-byte shards; PLE is not prepared
     assert strata_prepare_bytes(res.shard_paths) == 4
+
+
+def test_launch_cmd_names_the_build_of_the_files_present(tmp_path: Path):
+    # the fallback quant was downloaded: strata must be told the build the files are, not the profile's quant
+    (tmp_path / "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf").write_bytes(b"x")
+    cmd = build_strata_launch_cmd(BIN, _strata_profile(), tmp_path, Path("/d"), 18080, False)
+    assert cmd[cmd.index("--model") + 1] == "GSQ-RCO-IQ3_XXS"

@@ -179,6 +179,17 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
     return view_dir
 
 
+def _build_of_files(model_dir: Path, build: str, quant: str) -> str:
+    """The build the first shard in model_dir is (a fallback quant may have been downloaded), else `build`."""
+    prefix = build[: len(build) - len(quant)] if build.endswith(quant) else ""
+    if prefix and model_dir.is_dir():
+        for path in sorted(model_dir.glob("*-00001-of-*.gguf")):
+            start, m = path.name.find(prefix), _SHARD_RE.search(path.name)
+            if start >= 0 and m:
+                return path.name[start : m.start()]
+    return build
+
+
 def build_strata_launch_cmd(
     binary: Path,
     profile: ResolvedProfile,
@@ -214,7 +225,7 @@ def build_strata_launch_cmd(
         cmd.extend(["--family", cfg.family])
     if cfg.build is not None:
         # named build: setup takes its files from the folder by name (shard 2 as -00002-of-00002)
-        cmd.extend(["--model", cfg.build])
+        cmd.extend(["--model", _build_of_files(model_dir, cfg.build, profile.quant)])
     if cfg.effort is not None:
         cmd.extend(["--effort", cfg.effort])
     for setting in cfg.set_args:
