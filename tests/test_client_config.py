@@ -50,7 +50,7 @@ def test_update_pi_preserves_existing_providers_and_creates_backup(tmp_path):
     model = provider["models"][0]
     assert model["id"] == "qwen4-35b-a3b"
     assert model["contextWindow"] == 65536
-    assert model["maxTokens"] == 16384
+    assert model["maxTokens"] == 32768
     assert model["reasoning"] is True
     assert model["input"] == ["text"]
     assert model["thinkingLevelMap"] == {"off": "none", "minimal": None}
@@ -173,7 +173,7 @@ def test_update_clients_cli_profile_loads_vision_and_reasoning(tmp_path):
     model = data["providers"]["colab-llm"]["models"][0]
     assert model["input"] == ["text", "image"]
     assert model["reasoning"] is True
-    assert model["maxTokens"] == 16384
+    assert model["maxTokens"] == 32768
 
 
 def test_derive_dsh_api_key_env():
@@ -215,7 +215,7 @@ def test_build_dsh_provider_entry_vision_and_reasoning():
     assert model["id"] == "openuncensored/qwen4-35b-a3b"
     assert model["name"] == "openuncensored/qwen4-35b-a3b (Colab)"
     assert model["contextWindow"] == 131072
-    assert model["maxTokens"] == 16384
+    assert model["maxTokens"] == 32768
     assert model["input"] == ["text", "image"]
     assert model["reasoningEfforts"] == {
         "off": None,

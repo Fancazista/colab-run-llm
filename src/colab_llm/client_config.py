@@ -94,7 +94,7 @@ def build_pi_provider_entry(
     """Build a pi custom provider entry compatible with llama-server."""
     ctx_int = int(context_window)
     effective_max_tokens = (
-        int(max_tokens) if max_tokens is not None else min(16384, max(1024, ctx_int // 2))
+        int(max_tokens) if max_tokens is not None else min(32768, max(1024, ctx_int // 2))
     )
     compat: dict[str, Any] = {
         "supportsStore": False,
@@ -259,7 +259,7 @@ def build_dsh_provider_entry(
     """Build a DeepSeek Harness dsh-llm-pi-ai provider entry compatible with llama-server."""
     ctx_int = int(context_window)
     effective_max_tokens = (
-        int(max_tokens) if max_tokens is not None else min(16384, max(1024, ctx_int // 2))
+        int(max_tokens) if max_tokens is not None else min(32768, max(1024, ctx_int // 2))
     )
     compat: dict[str, Any] = {
         "maxTokensField": "max_tokens",
