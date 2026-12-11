@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -197,6 +198,7 @@ def build_strata_launch_cmd(
     data_dir: Path,
     port: int,
     enable_vision: bool,
+    system_ram_gb: float | None = None,
 ) -> list[str]:
     """Build the headless `strata launch` command; the API key is read from STRATA_API_KEY."""
     cfg = profile.strata
@@ -228,6 +230,21 @@ def build_strata_launch_cmd(
         cmd.extend(["--model", _build_of_files(model_dir, cfg.build, profile.quant)])
     if cfg.effort is not None:
         cmd.extend(["--effort", cfg.effort])
+    if system_ram_gb is not None and not any(
+        a.startswith("STRATA_RAM_KEEP_GIB=") for a in cfg.set_args
+    ):
+        # the Strata app's "Leave 20% for my work" rule (DETAILS.md): without it the 9 GiB expert
+        # arena filled the 12.7 GB T4 Free runtime and the kernel killed the engine
+        keep = min(8, max(5, math.ceil(0.2 * system_ram_gb)))
+        cmd.extend(["--set", f"STRATA_RAM_KEEP_GIB={keep}"])
+    if (
+        system_ram_gb is not None
+        and system_ram_gb < 32
+        and not any(a.startswith("ple-io=") for a in cfg.set_args)
+    ):
+        # shortcut: 32 GB stands for "the 20 GiB Q8_0 PLE table + strata's 8 GiB cannot sit in RAM";
+        # there strata reads it direct, measured at 10 MB/s on Colab (prompts trip the stall watchdog)
+        cmd.extend(["--set", "ple-io=mmap"])
     for setting in cfg.set_args:
         cmd.extend(["--set", setting])
     return cmd

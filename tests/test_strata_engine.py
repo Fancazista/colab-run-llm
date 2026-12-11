@@ -498,3 +498,23 @@ def test_launch_cmd_names_the_build_of_the_files_present(tmp_path: Path):
     (tmp_path / "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf").write_bytes(b"x")
     cmd = build_strata_launch_cmd(BIN, _strata_profile(), tmp_path, Path("/d"), 18080, False)
     assert cmd[cmd.index("--model") + 1] == "GSQ-RCO-IQ3_XXS"
+
+
+@pytest.mark.parametrize(("ram_gb", "keep"), [(12.7, 5), (51.0, 8), (25.0, 5), (35.0, 7)])
+def test_launch_cmd_keeps_ram_free_like_the_strata_app(ram_gb, keep):
+    # T4 Free: the 9 GiB expert arena plus the rest hit the 12.7 GB cgroup and the kernel killed strata
+    cmd = build_strata_launch_cmd(
+        BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
+    )
+    assert f"STRATA_RAM_KEEP_GIB={keep}" in cmd
+    assert cmd[cmd.index(f"STRATA_RAM_KEEP_GIB={keep}") - 1] == "--set"
+
+
+@pytest.mark.parametrize(("ram_gb", "mmap"), [(12.7, True), (51.0, False)])
+def test_launch_cmd_maps_ple_table_when_ram_cannot_hold_it(ram_gb, mmap):
+    # T4 Free log: "--ple-io direct measures slow here (... 10 MB/s ...)"; with RAM for the
+    # table plus 8 GiB strata picks --ple-io ram by itself
+    cmd = build_strata_launch_cmd(
+        BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
+    )
+    assert ("ple-io=mmap" in cmd) is mmap
