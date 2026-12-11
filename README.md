@@ -83,17 +83,37 @@
 
 ## Notebook Structure (`notebooks/colab_serve.ipynb`)
 
-The notebook is organized into 7 sequential cells (**Cell 0** through **Cell 6**):
+The notebook is organized into 8 cells (**Cell 0** through **Cell 6** in order, plus the optional **Cell 7**):
 
 | Cell | Title | What It Does |
 | :--- | :--- | :--- |
 | **Cell 0** | Bootstrap Repository & Dependencies | Shallow-clones (or fast-forward pulls) `Fancazista/colab-run-llm` into `/content/colab-run-llm`, installs missing Python packages (`PyYAML`, `jsonschema`, `huggingface_hub`), and adds `src/` to `sys.path`. Optionally reads `GITHUB_TOKEN` from Colab Secrets for private forks. |
-| **Cell 1** | Session Parameters | Declares all runtime knobs: `MODEL_SLUG`, `MODE` (`single` / `parallel`), `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` (`drive` / `none`), `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` (`cached_or_latest` / `latest`), `PORT` (`18080`), `PROXY_PORT` (`18081`), `MAX_INPUT_TOKENS` (`0` = disabled), `MASK_API_KEY` (`True`), `ENABLE_VISION` (`True`; set `False` to skip `mmproj` download/load on text/coding workloads), `ENABLE_CONTROL_VECTOR` (`True`; set `False` to skip control vector download/load), and `ENABLE_BACKEND_SAMPLING` (`True`; `--backend-sampling` GPU sampling, auto-falls back to CPU when unsupported). |
+| **Cell 1** | Session Parameters | Declares all runtime knobs: `MODEL_SLUG`, `MODE` (`single` / `parallel`), `ENGINE` (`llama.cpp` / `strata`, see [Inference Engines](#inference-engines-llamacpp-or-strata)), `STRATA_VERSION` (`latest` or a tag like `v0.2.29`), `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` (`drive` / `none`), `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` (`cached_or_latest` / `latest`), `PORT` (`18080`), `PROXY_PORT` (`18081`), `MAX_INPUT_TOKENS` (`0` = disabled), `MASK_API_KEY` (`True`), `ENABLE_VISION` (`True`; set `False` to skip `mmproj` download/load on text/coding workloads), `ENABLE_CONTROL_VECTOR` (`True`; set `False` to skip control vector download/load), and `ENABLE_BACKEND_SAMPLING` (`True`; `--backend-sampling` GPU sampling, auto-falls back to CPU when unsupported). |
 | **Cell 2** | Storage Setup, Detect GPU & Resolve Profile | Conditionally mounts Google Drive **only** when `USE_DRIVE` is `True` or (`ENABLE_ANALYTICS` is `True` and `LOG_STORAGE == "drive"`). Runs `detect_gpu()`, `resolve_profile()`, and `load_session_secrets()`, then initializes `SessionLogManager` (or sets `log_mgr = None` when `ENABLE_ANALYTICS = False`). |
 | **Cell 3** | Prepare Binaries & GGUF Model | Uses `ThreadPoolExecutor(max_workers=3)` to resolve `llama-server` (Drive cache -> official Ubuntu CUDA 12.8 precompiled release -> CMake source build), fetch `cloudflared` and pre-start the Quick Tunnel, and download/stage GGUF shards. |
 | **Cell 4** | Start `llama-server`, Keepalive Proxy & Tunnel | Launches `llama-server` on `127.0.0.1:18080` and `KeepaliveProxyServer` on `127.0.0.1:18081`, reuses the pre-started tunnel, polls `/health` + authenticated `/v1/models`, verifies public tunnel auth (`401` unauthenticated, `200` with Bearer), and prints ready-to-paste `update_clients.py`, `pi`, and `Hermes` config snippets. |
 | **Cell 5** | Watchdog Keep-Alive Loop | Runs `SessionWatchdog` every 15s, independently restarting `llama-server` (with log rotation `llama-server.restart-N.log`), `cloudflared`, or `KeepaliveProxyServer` if any process exits. Syncs logs periodically (every 20 cycles) and runs `log_mgr.finalize(status="stopped")` on interrupt. |
 | **Cell 6** | Download Redacted Reports & Logs (`.zip`) | Optional on-demand export via `log_mgr.export_redacted_zip()` and `google.colab.files.download()`. Automatically skipped with a notice when `ENABLE_ANALYTICS = False`. |
+| **Cell 7** | Stop Inference Backend | Optional: `server_proc.terminate()` stops `llama-server` or the Strata server (`strata launch --stop`). Proxy and tunnel stay up; re-run Cell 4 to start the backend again. |
+
+### Inference Engines (`llama.cpp` or Strata)
+
+`ENGINE` in Cell 1 selects the backend. Everything else is shared: Hugging Face downloads, local SSD staging, the API key, the keepalive proxy, the Cloudflare tunnel, the watchdog, session logs and the client snippets.
+
+| `ENGINE` | Backend | Notes |
+| :--- | :--- | :--- |
+| `llama.cpp` (default) | `llama-server` | Unchanged behavior. |
+| `strata` | [Strata](https://github.com/Niko1221/Strata), headless (`strata launch --no-tui`) | Installed with the upstream `install.sh` into `~/.local`. With a pinned `STRATA_VERSION` it is cached on Drive as `bin/strata/<tag>.tar.gz`. |
+
+How the Strata backend runs (`src/colab_llm/strata_engine.py`):
+
+- **Compatible profiles:** only profiles with a `strata:` section (currently `ista-daslab/qwen4-35b-a3b-gsq-rco`). Any other profile stops Cell 2 with the list of compatible ones, before downloading.
+- **Model files:** the shards, PLE, MTP and (with `ENABLE_VISION`) `mmproj` are hardlinked into `/content/strata-model/<model_id>` and passed with `--model-path`. Strata never downloads the model. It writes its prepared pack to `/content/strata-data`, and the first launch can take several minutes, so the readiness timeout is 1800 s.
+- **Launch:** `--access local --port <PORT> --api-key-env STRATA_API_KEY --no-tui --yes --restart`, so the key never appears on the command line and a re-run of Cell 4 replaces an earlier server. Old cards (V100) and NVIDIA drivers older than 580 get `STRATA_CUDA=12`. Profile `sampling` defaults go to `~/.config/strata/run-defaults.json`.
+- **Liveness:** `strata launch` detaches. The watchdog therefore treats the server as dead only after three port checks fail in a row (about 45 s), then re-runs the same command.
+- **Not used with Strata:** control vectors, the llama.cpp autotune flags and the CUDA JIT cache.
+
+`strata:` section schema (per tier and mode, like `tiers:`; a missing tier means "not supported on Strata"): `quant`, `fallback_quant`, `context` (total tokens shared by all slots), `kv` (`int8`/`q4_0`/`k8v4`/`fp16`/`fp8`), `parallel`, `mtp` (`on`/`off`/`auto`), `tune` (`quick`/`thorough`/`skip`), `effort` (`off`/`low`/`high`/`xhigh`), `set` (extra `NAME=value` engine settings for `--set`), `estimated_vram_gb`. Strata flags and settings are documented offline in `.agents/skills/strata/`.
 
 ---
 
