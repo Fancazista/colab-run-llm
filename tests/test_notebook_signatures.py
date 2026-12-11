@@ -148,3 +148,13 @@ def test_notebook_log_mgr_methods_exist() -> None:
             ):
                 missing.add(node.attr)
     assert not missing, f"Notebook calls unknown SessionLogManager members: {sorted(missing)}"
+
+
+def test_notebook_bootstrap_clones_selected_branch() -> None:
+    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    src = next(
+        "".join(c["source"]) for c in nb["cells"] if "#@title Cell 0" in "".join(c["source"])
+    )
+    assert 'REPO_BRANCH = "main"  #@param {type:"string"}' in src
+    assert '"--branch", repo_branch' in src
+    assert "_sync_repo(REPO_URL, REPO_BRANCH, REPO_DIR)" in src
