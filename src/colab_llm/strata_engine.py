@@ -188,9 +188,9 @@ def build_strata_launch_cmd(
     cmd = [
         str(binary), "launch",
         "--model-path", str(model_dir),
-        "--custom-label", profile.model_id,
+        "--custom-label", profile.model_id.replace("/", "--"),  # names a settings file
         "--data-dir", str(data_dir),
-        "--context", str(profile.ctx_size),
+        "--context", str(profile.ctx_per_slot),  # strata gives every slot the whole --context
         "--kv", cfg.kv,
         "--parallel", str(profile.parallel),
         "--mtp", cfg.mtp,
@@ -223,9 +223,11 @@ def build_strata_env(
 
 
 def write_strata_run_defaults(
-    sampling: Mapping[str, float], config_dir: Path = STRATA_CONFIG_DIR
+    sampling: Mapping[str, float],
+    config_dir: Path = STRATA_CONFIG_DIR,
+    aliases: Sequence[str] = (),
 ) -> Path:
-    """Merge the profile's sampling defaults into Strata's run-defaults.json."""
+    """Merge the profile's sampling defaults (and /v1/models aliases) into run-defaults.json."""
     path = config_dir / "run-defaults.json"
     data: dict = {}
     if path.is_file():
@@ -241,6 +243,8 @@ def write_strata_run_defaults(
         "top_k": int(sampling["top_k"]),
         "min_p": sampling["min_p"],
     }
+    if aliases:
+        data["aliases"] = list(aliases)
     config_dir.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return path
@@ -331,6 +335,6 @@ def start_strata_server(
     else:
         launcher = subprocess.Popen(
             list(cmd), env=dict(env), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,  # an unread PIPE would block
         )  # fmt: skip
     return StrataServer(launcher, binary, env, port, host=host)

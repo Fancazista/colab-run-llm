@@ -137,9 +137,9 @@ def test_launch_cmd_exact_order():
     assert cmd == [
         str(BIN), "launch",
         "--model-path", str(Path("/m")),
-        "--custom-label", ISTA,
+        "--custom-label", ISTA.replace("/", "--"),  # the label names a settings file
         "--data-dir", str(Path("/d")),
-        "--context", "131072",
+        "--context", "65536",  # per slot: strata gives every slot the whole --context
         "--kv", "int8",
         "--parallel", "2",
         "--mtp", "auto",
@@ -462,3 +462,23 @@ def test_resolve_restores_cache_with_absolute_symlinks(tmp_path: Path):
         tf.addfile(info, io.BytesIO(data))
     assert fake.resolve("v0.2.29", drive) == (fake.bin_path, "strata 0.2.29")
     assert fake.install_calls == []
+
+
+def test_start_without_log_never_uses_unread_pipe(monkeypatch):
+    # nobody reads a PIPE here: >64 KiB of launcher output would block strata forever
+    seen = {}
+
+    def fake_popen(cmd, **kwargs):
+        seen.update(kwargs)
+        return subprocess.Popen  # any object; StrataServer only stores it
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+    start_strata_server(BIN, ["strata"], {}, 18080, log_path=None)
+    assert seen["stdout"] is not subprocess.PIPE
+
+
+def test_run_defaults_lists_model_id_alias(tmp_path: Path):
+    path = write_strata_run_defaults(
+        {"temp": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.0}, tmp_path, aliases=[ISTA]
+    )
+    assert json.loads(path.read_text(encoding="utf-8"))["aliases"] == [ISTA]

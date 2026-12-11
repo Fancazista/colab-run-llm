@@ -39,7 +39,12 @@ def test_resolve_default_engine_unchanged_for_llama():
 
 def test_resolve_strata_maps_tier_fields():
     p = resolve_profile(ISTA, T4, "parallel", PROFILES_DIR, engine="strata")
-    assert (p.ctx_size, p.parallel, p.quant, p.fallback_quant) == (131072, 2, "IQ2_S", "Q2_K_XL")
+    assert (p.ctx_size, p.parallel, p.quant, p.fallback_quant) == (
+        131072,
+        2,
+        "IQ2_S",
+        None,
+    )  # strata never checked Q2_K_XL
     assert p.ctx_per_slot == 65536
     assert p.strata == StrataTierConfig(kv="int8", mtp="auto")
     assert p.extra_flags == ()

@@ -279,13 +279,13 @@ tiers:
       estimated_vram_gb: 48.0
 strata:
   # Initial values (docs/superpowers/plans/2026-12-11-strata-engine-backend.md Task 2);
-  # quants mirror the llama.cpp tiers, context is the total shared by all slots.
+  # quants mirror the llama.cpp tiers without Q2_K_XL (strata has not checked it, QWEN4_35B.md s.14);
+  # context is the total shared by all slots (strata gets context/parallel per slot).
   tiers:
     t4_16gb:
       single:
         supported: true
         quant: IQ2_S
-        fallback_quant: Q2_K_XL
         context: 131072
         kv: int8
         parallel: 1
@@ -294,7 +294,6 @@ strata:
       parallel:
         supported: true
         quant: IQ2_S
-        fallback_quant: Q2_K_XL
         context: 131072
         kv: int8
         parallel: 2
@@ -304,7 +303,6 @@ strata:
       single:
         supported: true
         quant: IQ2_S
-        fallback_quant: Q2_K_XL
         context: 131072
         kv: int8
         parallel: 1
@@ -313,7 +311,6 @@ strata:
       parallel:
         supported: true
         quant: IQ2_S
-        fallback_quant: Q2_K_XL
         context: 131072
         kv: int8
         parallel: 2
