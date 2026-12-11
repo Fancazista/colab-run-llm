@@ -224,24 +224,24 @@ def _model_res(tmp_path: Path, **sidecars) -> ModelPathResult:
     )  # fmt: skip
 
 
-def test_model_dir_links_shards_and_sidecars_not_cvec(tmp_path: Path):
+def test_model_dir_holds_only_shards_and_mtp(tmp_path: Path):
+    # GSQ-RCO shard 2 already holds the PLE table; a separate ngram/mmproj .gguf
+    # makes strata see "more than one model" (exit 5), so only shards and MTP go in.
     res = _model_res(
-        tmp_path, ple_path="ple.gguf", mmproj_path="mmproj.gguf", control_vector_path="cv.gguf"
+        tmp_path,
+        ple_path="ngram-Q8_0.gguf",
+        mmproj_path="mmproj.gguf",
+        control_vector_path="cv.gguf",
+        mtp_path="mtp.gguf",
     )
     view = tmp_path / "view"
     (view).mkdir()
     (view / "stale.gguf").write_bytes(b"old")
-    assert build_strata_model_dir(res, view, include_mmproj=True) == view
+    assert build_strata_model_dir(res, view) == view
     assert sorted(p.name for p in view.iterdir()) == [
-        "m-00001-of-00002.gguf", "m-00002-of-00002.gguf", "mmproj.gguf", "ple.gguf",
+        "m-00001-of-00002.gguf", "m-00002-of-00002.gguf", "mtp.gguf",
     ]  # fmt: skip
-    assert os.path.samefile(view / "ple.gguf", res.ple_path)
-
-
-def test_model_dir_skips_mmproj_when_vision_disabled(tmp_path: Path):
-    res = _model_res(tmp_path, mmproj_path="mmproj.gguf")
-    view = build_strata_model_dir(res, tmp_path / "view", include_mmproj=False)
-    assert "mmproj.gguf" not in {p.name for p in view.iterdir()}
+    assert os.path.samefile(view / "mtp.gguf", res.mtp_path)
 
 
 def test_model_dir_falls_back_to_symlink_when_hardlink_fails(tmp_path, monkeypatch):
@@ -257,7 +257,7 @@ def test_model_dir_falls_back_to_symlink_when_hardlink_fails(tmp_path, monkeypat
 
     monkeypatch.setattr(os, "link", no_hardlink)
     monkeypatch.setattr(os, "symlink", fake_symlink)
-    build_strata_model_dir(res, tmp_path / "view", include_mmproj=True)
+    build_strata_model_dir(res, tmp_path / "view")
     assert sorted(linked) == ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]
 
 
@@ -268,9 +268,9 @@ def test_model_dir_duplicate_basename_raises(tmp_path: Path):
     (other / "m-00001-of-00002.gguf").write_bytes(b"z")
     from dataclasses import replace
 
-    res = replace(res, ple_path=other / "m-00001-of-00002.gguf")
+    res = replace(res, mtp_path=other / "m-00001-of-00002.gguf")
     with pytest.raises(ValueError, match="m-00001-of-00002.gguf"):
-        build_strata_model_dir(res, tmp_path / "view", include_mmproj=True)
+        build_strata_model_dir(res, tmp_path / "view")
 
 
 def test_run_defaults_merges_existing_keys(tmp_path: Path):

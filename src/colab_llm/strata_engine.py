@@ -140,13 +140,13 @@ def needs_cuda12(gpu: GpuInfo) -> bool:
         return True  # unknown driver: the CUDA 12 engine runs on more drivers
 
 
-def build_strata_model_dir(
-    model_res: ModelPathResult, view_dir: Path, include_mmproj: bool
-) -> Path:
-    """Gather the model's shards and sidecars into one folder for `strata launch --model-path`."""
-    files = [*model_res.shard_paths, model_res.ple_path, model_res.mtp_path]
-    if include_mmproj:
-        files.append(model_res.mmproj_path)
+def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
+    """Gather the model's shards (and MTP) into one folder for `strata launch --model-path`.
+
+    The llama.cpp PLE/mmproj sidecars stay out: strata counts every extra .gguf as a second
+    model and exits 5; GSQ-RCO shard 2 already holds the PLE table and strata has its own vision.
+    """
+    files = [*model_res.shard_paths, model_res.mtp_path]
     sources = [Path(f) for f in files if f is not None]
     names = [f.name for f in sources]
     duplicates = sorted({n for n in names if names.count(n) > 1})
