@@ -309,8 +309,14 @@ class _Launcher:
 
 def _server(launcher, probes):
     seq = list(probes)
+    ticks = iter(range(0, 10_000, 15))  # the watchdog checks every 15 s
     return StrataServer(
-        launcher, BIN, {"STRATA_API_KEY": "k"}, 18080, port_probe=lambda h, p: seq.pop(0)
+        launcher,
+        BIN,
+        {"STRATA_API_KEY": "k"},
+        18080,
+        port_probe=lambda h, p: seq.pop(0),
+        clock=lambda: float(next(ticks)),
     )
 
 
@@ -330,8 +336,8 @@ def test_poll_tolerates_transient_port_failures():
 
 
 def test_poll_reports_dead_after_threshold_consecutive_failures():
-    srv = _server(_Launcher(rc=0), [False, False, False])
-    assert [srv.poll() for _ in range(3)] == [None, None, 1]
+    srv = _server(_Launcher(rc=0), [False, False, False, False])
+    assert [srv.poll() for _ in range(4)] == [None, None, None, 1]
 
 
 def test_terminate_runs_launch_stop(monkeypatch):
@@ -355,3 +361,36 @@ def test_start_strata_server_writes_log(tmp_path: Path):
     )
     srv._launcher.wait(timeout=30)
     assert log.read_text(encoding="utf-8").strip() == "ok"
+
+
+# --- Final review fixes ----------------------------------------------------------------
+
+
+def test_poll_tolerates_closed_port_right_after_launcher_returns():
+    clock = iter([0.0, 0.5, 1.0, 1.5, 2.0])
+    srv = StrataServer(
+        _Launcher(rc=0), BIN, {}, 18080, port_probe=lambda h, p: False, clock=lambda: next(clock)
+    )
+    assert [srv.poll() for _ in range(5)] == [None] * 5
+
+
+def test_poll_reports_dead_after_port_closed_for_grace_period():
+    times = [0.0, 20.0, 44.0, 46.0]
+    srv = StrataServer(
+        _Launcher(rc=0), BIN, {}, 18080, port_probe=lambda h, p: False,
+        failure_grace_s=45.0, clock=lambda: times.pop(0),
+    )  # fmt: skip
+    assert [srv.poll() for _ in range(4)] == [None, None, None, 1]
+
+
+def test_resolve_leaves_no_partial_cache_when_tar_write_fails(tmp_path, monkeypatch):
+    import tarfile
+
+    def broken_add(self, *args, **kwargs):
+        raise OSError("drive disconnected")
+
+    monkeypatch.setattr(tarfile.TarFile, "add", broken_add)
+    fake = _FakeInstall(tmp_path / "home")
+    drive = tmp_path / "drive"
+    fake.resolve("v0.2.29", drive)
+    assert list((drive / "strata").iterdir()) == []

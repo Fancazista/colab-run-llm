@@ -11,6 +11,7 @@ import socket
 import subprocess
 import tarfile
 import tempfile
+import time
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -107,14 +108,18 @@ def resolve_strata_binary(
         )
 
     if version != "latest":
+        partial = cache.with_name(cache.name + ".partial")
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            with tarfile.open(cache, "w:gz") as tf:
+            with tarfile.open(partial, "w:gz") as tf:
                 for path in (bin_path, data_home):
                     if path.exists():
                         tf.add(path, arcname=path.relative_to(home).as_posix())
+            os.replace(partial, cache)  # never leave a truncated archive under the real name
         except (OSError, ValueError, tarfile.TarError):
-            pass  # best effort: a missing cache only costs a reinstall next session
+            with contextlib.suppress(OSError):
+                partial.unlink()
+            # best effort: a missing cache only costs a reinstall next session
     return bin_path, reported
 
 
@@ -248,30 +253,35 @@ class StrataServer:
         env: Mapping[str, str],
         port: int,
         host: str = "127.0.0.1",
-        failure_threshold: int = 3,
+        failure_grace_s: float = 45.0,
         port_probe: Callable[[str, int], bool] = _port_open,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._launcher = launcher
         self._binary = binary
         self._env = dict(env)
         self._port = port
         self._host = host
-        self._failure_threshold = failure_threshold
+        self._failure_grace_s = failure_grace_s
         self._port_probe = port_probe
-        self._failures = 0
+        self._clock = clock
+        self._closed_since: float | None = None
 
     def poll(self) -> int | None:
-        """None while alive; the launcher's code if it failed; 1 after repeated port failures."""
+        """None while alive; the launcher's code if it failed; 1 once the port stays closed."""
         rc = self._launcher.poll()
         if rc is None:
             return None  # still installing, preparing the model, or serving in the foreground
         if rc != 0:
             return rc
+        now = self._clock()
         if self._port_probe(self._host, self._port):
-            self._failures = 0
+            self._closed_since = None
             return None
-        self._failures += 1
-        return 1 if self._failures >= self._failure_threshold else None
+        # A grace period, not a count: readiness polls every 0.5 s, the watchdog every 15 s.
+        if self._closed_since is None:
+            self._closed_since = now
+        return 1 if now - self._closed_since >= self._failure_grace_s else None
 
     def terminate(self) -> None:
         """Stop the Strata server with `strata launch --stop`, then the launcher if still running."""
