@@ -4,6 +4,7 @@
 .agents/skills/*
 !.agents/skills/hf-gguf-colab-audit/
 !.agents/skills/llama-cpp/
+!.agents/skills/strata/
 /docs/
 /docs/plans/
 /docs/audits/
