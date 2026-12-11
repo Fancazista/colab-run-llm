@@ -14,9 +14,21 @@ import yaml
 from colab_llm.hardware import GpuInfo
 
 Mode = Literal["single", "parallel"]
+Engine = Literal["llama.cpp", "strata"]
 
 _MODEL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
 DEFAULT_REASONING_LEVEL_MAP: dict[str, str | None] = {"off": "none", "minimal": None}
+
+
+@dataclass(frozen=True)
+class StrataTierConfig:
+    """Strata-only launch settings for one GPU tier and mode."""
+
+    kv: str
+    mtp: str = "auto"
+    tune: str = "skip"
+    effort: str | None = None
+    set_args: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -58,6 +70,7 @@ class ResolvedProfile:
     )
     reasoning_budget_field: str | None = "thinking_budget_tokens"
     sampling_by_thinking_level: dict[str, dict[str, float]] = field(default_factory=dict)
+    strata: StrataTierConfig | None = None
 
     @property
     def ctx_per_slot(self) -> int:
@@ -108,6 +121,16 @@ def list_available_profiles(profiles_dir: Path) -> list[str]:
     return sorted(slugs)
 
 
+def list_strata_profiles(profiles_dir: Path) -> list[str]:
+    """Return sorted slugs of profiles that declare a `strata:` section."""
+    return [
+        slug
+        for slug in list_available_profiles(profiles_dir)
+        if "strata"
+        in (yaml.safe_load((profiles_dir / f"{slug}.yaml").read_text(encoding="utf-8")) or {})
+    ]
+
+
 def _validate_model_slug(model_slug: str) -> None:
     """Validate that model_slug is a safe <owner>/<model> identifier without path traversal."""
     if (
@@ -128,8 +151,9 @@ def resolve_profile(
     gpu: GpuInfo,
     mode: Mode,
     profiles_dir: Path,
+    engine: Engine = "llama.cpp",
 ) -> ResolvedProfile:
-    """Resolve a validated profile for the given model, GPU tier, and concurrency mode."""
+    """Resolve a validated profile for the given model, GPU tier, mode, and inference engine."""
     _validate_model_slug(model_slug)
     profile_path = profiles_dir / f"{model_slug}.yaml"
     schema_path = profiles_dir / "schema.json"
@@ -143,6 +167,8 @@ def resolve_profile(
         raise ValueError(
             f"Profile model_id {data['model_id']!r} does not match requested slug {model_slug!r}"
         )
+    if engine == "strata":
+        return _resolve_strata(model_slug, data, gpu, mode, profiles_dir)
     tiers = data["tiers"]
     if gpu.tier not in tiers:
         raise ValueError(
@@ -156,6 +182,31 @@ def resolve_profile(
             f"Profile {model_slug!r} on {gpu.tier!r} in mode {mode!r} is not supported: {reason}"
         )
 
+    return ResolvedProfile(
+        quant=mode_cfg["quant"],
+        fallback_quant=mode_cfg.get("fallback_quant"),
+        ngl=int(mode_cfg["ngl"]),
+        ctx_size=int(mode_cfg["ctx_size"]),
+        parallel=int(mode_cfg["parallel"]),
+        continuous_batching=bool(mode_cfg["continuous_batching"]),
+        cache_reuse=mode_cfg.get("cache_reuse"),
+        flash_attn=str(mode_cfg["flash_attn"]),
+        cache_type_k=str(mode_cfg["cache_type_k"]),
+        cache_type_v=str(mode_cfg["cache_type_v"]),
+        extra_flags=tuple(mode_cfg.get("extra_flags", [])),
+        estimated_vram_gb=float(mode_cfg["estimated_vram_gb"]),
+        mtp_filename=mode_cfg.get("mtp_filename"),
+        mtp_repo=mode_cfg.get("mtp_repo"),
+        **{
+            **_common_profile_fields(model_slug, data),
+            "ple_filename": mode_cfg.get("ple_filename") or data.get("ple_filename"),
+            "ple_repo": mode_cfg.get("ple_repo") or data.get("ple_repo"),
+        },
+    )
+
+
+def _common_profile_fields(model_slug: str, data: dict[str, Any]) -> dict[str, Any]:
+    """ResolvedProfile fields taken from the profile's top level, shared by every engine."""
     reasoning_cfg = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
     raw_level_map = reasoning_cfg.get("level_map")
     reasoning_level_map = (
@@ -189,38 +240,73 @@ def resolve_profile(
     raw_cvec_scale = data.get("control_vector_scale")
     control_vector_scale = float(raw_cvec_scale) if raw_cvec_scale is not None else None
 
+    return {
+        "model_id": data["model_id"],
+        "hf_repo": data["hf_repo"],
+        "jinja": bool(data.get("jinja", True)),
+        "sampling": {k: float(v) for k, v in data["sampling"].items()},
+        "filename_contains": data.get("filename_contains"),
+        "mmproj_filename": data.get("mmproj_filename"),
+        "mmproj_repo": data.get("mmproj_repo"),
+        "ple_filename": data.get("ple_filename"),
+        "ple_repo": data.get("ple_repo"),
+        "control_vector_filename": data.get("control_vector_filename"),
+        "control_vector_repo": data.get("control_vector_repo"),
+        "control_vector_scale": control_vector_scale,
+        "control_vector_layer_range": control_vector_layer_range,
+        "architecture": data.get("architecture"),
+        "reasoning_supported": bool(reasoning_cfg.get("supported", True)),
+        "reasoning_thinking_format": str(reasoning_cfg.get("thinking_format", "openai")),
+        "reasoning_level_map": reasoning_level_map,
+        "reasoning_budget_field": reasoning_budget_field,
+        "sampling_by_thinking_level": sampling_by_thinking_level,
+    }
+
+
+def _resolve_strata(
+    model_slug: str, data: dict[str, Any], gpu: GpuInfo, mode: Mode, profiles_dir: Path
+) -> ResolvedProfile:
+    """Map the profile's `strata:` tier onto ResolvedProfile; llama-only fields stay inert."""
+    strata_cfg = data.get("strata")
+    if strata_cfg is None:
+        compatible = ", ".join(list_strata_profiles(profiles_dir)) or "none"
+        raise ValueError(
+            f"Profile {model_slug!r} has no 'strata' section, so it cannot run on Strata. "
+            f"Strata-compatible profiles: {compatible}"
+        )
+    tiers = strata_cfg["tiers"]
+    if gpu.tier not in tiers:
+        raise ValueError(
+            f"GPU tier {gpu.tier!r} ({gpu.name}) is not defined for Strata in profile "
+            f"{model_slug!r}"
+        )
+    mode_cfg = tiers[gpu.tier][mode]
+    if not mode_cfg.get("supported", False):
+        reason = mode_cfg.get("reason", "Unsupported configuration")
+        raise ValueError(
+            f"Profile {model_slug!r} on {gpu.tier!r} on Strata in mode {mode!r} "
+            f"is not supported: {reason}"
+        )
+    parallel = int(mode_cfg["parallel"])
     return ResolvedProfile(
-        model_id=data["model_id"],
-        hf_repo=data["hf_repo"],
         quant=mode_cfg["quant"],
         fallback_quant=mode_cfg.get("fallback_quant"),
-        ngl=int(mode_cfg["ngl"]),
-        ctx_size=int(mode_cfg["ctx_size"]),
-        parallel=int(mode_cfg["parallel"]),
-        continuous_batching=bool(mode_cfg["continuous_batching"]),
-        cache_reuse=mode_cfg.get("cache_reuse"),
-        flash_attn=str(mode_cfg["flash_attn"]),
-        cache_type_k=str(mode_cfg["cache_type_k"]),
-        cache_type_v=str(mode_cfg["cache_type_v"]),
-        jinja=bool(data.get("jinja", True)),
-        extra_flags=tuple(mode_cfg.get("extra_flags", [])),
-        sampling={k: float(v) for k, v in data["sampling"].items()},
+        ngl=0,
+        ctx_size=int(mode_cfg["context"]),
+        parallel=parallel,
+        continuous_batching=parallel > 1,
+        cache_reuse=None,
+        flash_attn="auto",
+        cache_type_k="f16",
+        cache_type_v="f16",
+        extra_flags=(),
         estimated_vram_gb=float(mode_cfg["estimated_vram_gb"]),
-        filename_contains=data.get("filename_contains"),
-        mmproj_filename=data.get("mmproj_filename"),
-        mmproj_repo=data.get("mmproj_repo"),
-        mtp_filename=mode_cfg.get("mtp_filename"),
-        mtp_repo=mode_cfg.get("mtp_repo"),
-        ple_filename=mode_cfg.get("ple_filename") or data.get("ple_filename"),
-        ple_repo=mode_cfg.get("ple_repo") or data.get("ple_repo"),
-        control_vector_filename=data.get("control_vector_filename"),
-        control_vector_repo=data.get("control_vector_repo"),
-        control_vector_scale=control_vector_scale,
-        control_vector_layer_range=control_vector_layer_range,
-        architecture=data.get("architecture"),
-        reasoning_supported=bool(reasoning_cfg.get("supported", True)),
-        reasoning_thinking_format=str(reasoning_cfg.get("thinking_format", "openai")),
-        reasoning_level_map=reasoning_level_map,
-        reasoning_budget_field=reasoning_budget_field,
-        sampling_by_thinking_level=sampling_by_thinking_level,
+        strata=StrataTierConfig(
+            kv=str(mode_cfg["kv"]),
+            mtp=str(mode_cfg.get("mtp", "auto")),
+            tune=str(mode_cfg.get("tune", "skip")),
+            effort=mode_cfg.get("effort"),
+            set_args=tuple(mode_cfg.get("set", [])),
+        ),
+        **_common_profile_fields(model_slug, data),
     )

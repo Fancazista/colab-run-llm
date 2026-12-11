@@ -277,3 +277,121 @@ tiers:
       - -ub
       - '2048'
       estimated_vram_gb: 48.0
+strata:
+  # Initial values (docs/superpowers/plans/2026-12-11-strata-engine-backend.md Task 2);
+  # quants mirror the llama.cpp tiers, context is the total shared by all slots.
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: IQ2_S
+        fallback_quant: Q2_K_XL
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 12.5
+      parallel:
+        supported: true
+        quant: IQ2_S
+        fallback_quant: Q2_K_XL
+        context: 131072
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.6
+    v100_16gb:
+      single:
+        supported: true
+        quant: IQ2_S
+        fallback_quant: Q2_K_XL
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 12.5
+      parallel:
+        supported: true
+        quant: IQ2_S
+        fallback_quant: Q2_K_XL
+        context: 131072
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.6
+    l4_24gb:
+      single:
+        supported: true
+        quant: IQ3_XXS
+        fallback_quant: IQ2_S
+        context: 262144
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 19.3
+      parallel:
+        supported: true
+        quant: IQ3_XXS
+        fallback_quant: IQ2_S
+        context: 262144
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 19.8
+    a100_40gb:
+      single:
+        supported: true
+        quant: IQ3_S
+        fallback_quant: IQ3_XXS
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 29.9
+      parallel:
+        supported: true
+        quant: IQ3_S
+        fallback_quant: IQ3_XXS
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 30.6
+    a100_80gb:
+      single:
+        supported: true
+        quant: IQ3_S
+        fallback_quant: IQ3_XXS
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 52.0
+      parallel:
+        supported: true
+        quant: IQ3_S
+        fallback_quant: IQ3_XXS
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 48.0
+    h100_80gb:
+      single:
+        supported: true
+        quant: IQ3_S
+        fallback_quant: IQ3_XXS
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 52.0
+      parallel:
+        supported: true
+        quant: IQ3_S
+        fallback_quant: IQ3_XXS
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 48.0

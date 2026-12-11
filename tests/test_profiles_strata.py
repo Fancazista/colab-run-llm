@@ -1,0 +1,84 @@
+"""Engine-aware profile resolution: the optional per-tier `strata:` section."""
+
+import shutil
+from pathlib import Path
+
+import jsonschema
+import pytest
+import yaml
+
+from colab_llm.hardware import GpuInfo
+from colab_llm.profiles import (
+    StrataTierConfig,
+    list_strata_profiles,
+    load_and_validate_profile,
+    resolve_profile,
+)
+
+PROFILES_DIR = Path("profiles")
+ISTA = "ista-daslab/qwen4-35b-a3b-gsq-rco"
+T4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+
+
+def _write_ista_copy(tmp_path: Path, mutate) -> None:
+    shutil.copy2(PROFILES_DIR / "schema.json", tmp_path / "schema.json")
+    data = yaml.safe_load((PROFILES_DIR / f"{ISTA}.yaml").read_text(encoding="utf-8"))
+    mutate(data)
+    target = tmp_path / f"{ISTA}.yaml"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def test_resolve_default_engine_unchanged_for_llama():
+    default = resolve_profile(ISTA, T4, "single", PROFILES_DIR)
+    explicit = resolve_profile(ISTA, T4, "single", PROFILES_DIR, engine="llama.cpp")
+    assert default == explicit
+    assert default.strata is None
+    assert default.extra_flags == ("--no-mmproj-offload",)
+
+
+def test_resolve_strata_maps_tier_fields():
+    p = resolve_profile(ISTA, T4, "parallel", PROFILES_DIR, engine="strata")
+    assert (p.ctx_size, p.parallel, p.quant, p.fallback_quant) == (131072, 2, "IQ2_S", "Q2_K_XL")
+    assert p.ctx_per_slot == 65536
+    assert p.strata == StrataTierConfig(kv="int8", mtp="auto")
+    assert p.extra_flags == ()
+    assert p.mtp_filename is None
+    assert p.ple_filename == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    assert p.sampling["top_k"] == 20.0
+
+
+def test_resolve_strata_without_block_lists_compatible_profiles():
+    with pytest.raises(
+        ValueError, match=r"cannot run on Strata.*ista-daslab/qwen4-35b-a3b-gsq-rco"
+    ):
+        resolve_profile(
+            "davidau/glm-4.7-flash-heretic-neo-code", T4, "single", PROFILES_DIR, engine="strata"
+        )
+
+
+def test_resolve_strata_missing_tier_raises(tmp_path: Path):
+    _write_ista_copy(tmp_path, lambda d: d["strata"]["tiers"].pop("t4_16gb"))
+    with pytest.raises(ValueError, match="not defined for Strata"):
+        resolve_profile(ISTA, T4, "single", tmp_path, engine="strata")
+
+
+def test_resolve_strata_unsupported_mode_raises_reason(tmp_path: Path):
+    def mutate(d):
+        d["strata"]["tiers"]["t4_16gb"]["parallel"] = {"supported": False, "reason": "No room"}
+
+    _write_ista_copy(tmp_path, mutate)
+    with pytest.raises(ValueError, match="on Strata.*No room"):
+        resolve_profile(ISTA, T4, "parallel", tmp_path, engine="strata")
+
+
+def test_schema_rejects_strata_set_without_equals(tmp_path: Path):
+    _write_ista_copy(
+        tmp_path, lambda d: d["strata"]["tiers"]["t4_16gb"]["single"].update({"set": ["prefill"]})
+    )
+    with pytest.raises(jsonschema.ValidationError):
+        load_and_validate_profile(tmp_path / f"{ISTA}.yaml", tmp_path / "schema.json")
+
+
+def test_list_strata_profiles():
+    assert list_strata_profiles(PROFILES_DIR) == [ISTA]
