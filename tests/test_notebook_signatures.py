@@ -116,3 +116,35 @@ def test_notebook_has_no_undefined_names_across_cells() -> None:
 
     _walk(root)
     assert not undefined, f"Undefined names in colab_serve.ipynb: {sorted(undefined)}"
+
+
+def _cell_source_containing(marker: str) -> str:
+    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    sources = ["".join(c.get("source", [])) for c in nb.get("cells", [])]
+    return next(src for src in sources if marker in src)
+
+
+def test_notebook_engine_param_defaults_to_llama_cpp() -> None:
+    src = _cell_source_containing("#@title Cell 1")
+    assert 'ENGINE = "llama.cpp"  #@param ["llama.cpp", "strata"]' in src
+    assert 'STRATA_VERSION = "latest"  #@param {type:"string"}' in src
+
+
+def test_notebook_log_mgr_methods_exist() -> None:
+    from colab_llm.logging_mgr import SessionLogManager
+
+    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    missing = set()
+    for cell in nb.get("cells", []):
+        if cell.get("cell_type") != "code":
+            continue
+        tree = ast.parse(_strip_notebook_magics("".join(cell.get("source", []))))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "log_mgr"
+                and not hasattr(SessionLogManager, node.attr)
+            ):
+                missing.add(node.attr)
+    assert not missing, f"Notebook calls unknown SessionLogManager members: {sorted(missing)}"
