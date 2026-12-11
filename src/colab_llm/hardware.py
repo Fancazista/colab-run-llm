@@ -21,6 +21,7 @@ class GpuInfo:
     compute_cap: str
     cuda_arch: str
     tier: str
+    driver_version: str = ""
 
 
 def _classify_tier(name: str, vram_mb: int) -> str:
@@ -70,6 +71,7 @@ def parse_nvidia_smi(csv_output: str) -> GpuInfo:
         compute_cap=compute_cap,
         cuda_arch=cuda_arch,
         tier=tier,
+        driver_version=parts[3] if len(parts) >= 4 else "",
     )
 
 
@@ -77,7 +79,7 @@ def detect_gpu() -> GpuInfo:
     """Run nvidia-smi and return the detected primary GPU info."""
     cmd = [
         "nvidia-smi",
-        "--query-gpu=name,memory.total,compute_cap",
+        "--query-gpu=name,memory.total,compute_cap,driver_version",
         "--format=csv,noheader,nounits",
     ]
     try:

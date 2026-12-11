@@ -184,3 +184,13 @@ def test_collect_resource_snapshot_handles_missing_pid_gracefully(tmp_path, monk
     )
     assert snap["ram"]["cached_gb"] is None
     assert snap["ram"]["server_rss_gb"] is None
+
+
+def test_parse_nvidia_smi_reads_driver_version() -> None:
+    info = parse_nvidia_smi("Tesla T4, 15360, 7.5, 550.54.15\n")
+    assert info.driver_version == "550.54.15"
+    assert info.tier == "t4_16gb"
+
+
+def test_parse_nvidia_smi_without_driver_column_defaults_empty() -> None:
+    assert parse_nvidia_smi("Tesla T4, 15360, 7.5\n").driver_version == ""
