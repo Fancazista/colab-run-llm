@@ -395,6 +395,7 @@ def prepare_model_for_serving(
     mtp_path: Path | None = None,
     ple_path: Path | None = None,
     control_vector_path: Path | None = None,
+    reserve_bytes: int = 0,
 ) -> ModelPathResult:
     """Stage GGUF shards (and optional mmproj/MTP/PLE/control-vector sidecars) to local SSD when space suffices, else serve from Drive."""
     if not drive_gguf_paths:
@@ -441,7 +442,8 @@ def prepare_model_for_serving(
     local_ssd_dir.mkdir(parents=True, exist_ok=True)
     _, _, free_bytes = shutil.disk_usage(local_ssd_dir)
 
-    if free_bytes >= int(total_bytes * safety_factor):
+    # reserve_bytes: room the engine still writes after staging (strata's prepared pack)
+    if free_bytes >= int(total_bytes * safety_factor) + reserve_bytes:
         staged: list[Path] = []
         for src in paths:
             dst = local_ssd_dir / src.name

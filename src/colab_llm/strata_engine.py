@@ -140,6 +140,14 @@ def needs_cuda12(gpu: GpuInfo) -> bool:
         return True  # unknown driver: the CUDA 12 engine runs on more drivers
 
 
+def strata_prepare_bytes(shard_paths: Sequence[Path]) -> int:
+    """Disk strata's first launch writes: the trunk view (~ the shards) plus the expert pack.
+
+    shortcut: 2x the shards is an upper bound from QWEN4_35B.md s.2, not a measurement.
+    """
+    return 2 * sum(Path(p).stat().st_size for p in shard_paths)
+
+
 def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
     """Gather the model's shards (and MTP) into one folder for `strata launch --model-path`.
 

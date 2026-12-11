@@ -634,3 +634,14 @@ def test_prepare_model_for_serving_stages_control_vector(tmp_path, monkeypatch):
     )
     assert res_already.source == "local_ssd"
     assert res_already.control_vector_path == cvec
+
+
+def test_prepare_model_keeps_reserve_free_for_engine_prepare(tmp_path, monkeypatch):
+    # 1 KiB shard fits in 9,000 B, but not with 8,000 B kept for strata's prepared pack
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard = drive_dir / "model.gguf"
+    shard.write_bytes(b"0" * 1024)
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 1_000, 9_000))
+    res = prepare_model_for_serving([shard], tmp_path / "ssd", reserve_bytes=8_000)
+    assert res.source == "drive_direct"

@@ -482,3 +482,10 @@ def test_run_defaults_lists_model_id_alias(tmp_path: Path):
         {"temp": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.0}, tmp_path, aliases=[ISTA]
     )
     assert json.loads(path.read_text(encoding="utf-8"))["aliases"] == [ISTA]
+
+
+def test_prepare_bytes_is_twice_the_shards(tmp_path: Path):
+    from colab_llm.strata_engine import strata_prepare_bytes
+
+    res = _model_res(tmp_path, ple_path="ngram.gguf")  # two 1-byte shards; PLE is not prepared
+    assert strata_prepare_bytes(res.shard_paths) == 4
