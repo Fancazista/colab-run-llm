@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import shutil
 import subprocess
 import tarfile
 import tempfile
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+
+from colab_llm.hardware import GpuInfo
+from colab_llm.profiles import ResolvedProfile
+from colab_llm.storage import ModelPathResult
 
 STRATA_REPO_URL = "https://github.com/Niko1221/Strata"
 STRATA_API_KEY_ENV = "STRATA_API_KEY"
 DEFAULT_STRATA_BIN = Path.home() / ".local/bin/strata"
 STRATA_DATA_HOME = Path.home() / ".local/share/strata"
+STRATA_CONFIG_DIR = Path.home() / ".config/strata"
 _STRATA_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(\.\d+)?$")
 
 
@@ -106,3 +114,112 @@ def resolve_strata_binary(
         except (OSError, ValueError, tarfile.TarError):
             pass  # best effort: a missing cache only costs a reinstall next session
     return bin_path, reported
+
+
+def needs_cuda12(gpu: GpuInfo) -> bool:
+    """True when Strata must use its CUDA 12 engine (pre-Turing card or driver older than 580)."""
+    try:
+        if int(gpu.cuda_arch.removeprefix("sm_")) < 75:
+            return True
+        return int(gpu.driver_version.split(".")[0]) < 580
+    except ValueError:
+        return True  # unknown driver: the CUDA 12 engine runs on more drivers
+
+
+def build_strata_model_dir(
+    model_res: ModelPathResult, view_dir: Path, include_mmproj: bool
+) -> Path:
+    """Gather the model's shards and sidecars into one folder for `strata launch --model-path`."""
+    files = [*model_res.shard_paths, model_res.ple_path, model_res.mtp_path]
+    if include_mmproj:
+        files.append(model_res.mmproj_path)
+    sources = [Path(f) for f in files if f is not None]
+    names = [f.name for f in sources]
+    duplicates = sorted({n for n in names if names.count(n) > 1})
+    if duplicates:
+        raise ValueError(f"Model files share a name, cannot build Strata view: {duplicates}")
+    if view_dir.exists():
+        shutil.rmtree(view_dir)
+    view_dir.mkdir(parents=True)
+    for src in sources:
+        dst = view_dir / src.name
+        try:
+            os.link(src, dst)
+        except OSError:
+            os.symlink(src, dst)  # cross-device, e.g. model served from Drive FUSE
+    return view_dir
+
+
+def build_strata_launch_cmd(
+    binary: Path,
+    profile: ResolvedProfile,
+    model_dir: Path,
+    data_dir: Path,
+    port: int,
+    enable_vision: bool,
+) -> list[str]:
+    """Build the headless `strata launch` command; the API key is read from STRATA_API_KEY."""
+    cfg = profile.strata
+    if cfg is None:
+        raise ValueError(
+            f"Profile {profile.model_id!r} was not resolved for strata (engine='strata')"
+        )
+    cmd = [
+        str(binary), "launch",
+        "--model-path", str(model_dir),
+        "--custom-label", profile.model_id,
+        "--data-dir", str(data_dir),
+        "--context", str(profile.ctx_size),
+        "--kv", cfg.kv,
+        "--parallel", str(profile.parallel),
+        "--mtp", cfg.mtp,
+        "--vision", "on" if enable_vision else "off",
+        "--tune", cfg.tune,
+        "--access", "local",
+        "--port", str(port),
+        "--api-key-env", STRATA_API_KEY_ENV,
+        "--no-tui", "--yes", "--restart",
+        "--output", "json",
+    ]  # fmt: skip
+    if cfg.effort is not None:
+        cmd.extend(["--effort", cfg.effort])
+    for setting in cfg.set_args:
+        cmd.extend(["--set", setting])
+    return cmd
+
+
+def build_strata_env(
+    api_key: str, gpu: GpuInfo, base_env: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Process environment carrying the API key and, when needed, the CUDA 12 engine choice."""
+    if not api_key or not api_key.strip():
+        raise ValueError("api_key must be a non-empty string")
+    env = dict(os.environ if base_env is None else base_env)
+    env[STRATA_API_KEY_ENV] = api_key
+    if needs_cuda12(gpu):
+        env["STRATA_CUDA"] = "12"
+    return env
+
+
+def write_strata_run_defaults(
+    sampling: Mapping[str, float], config_dir: Path = STRATA_CONFIG_DIR
+) -> Path:
+    """Merge the profile's sampling defaults into Strata's run-defaults.json."""
+    path = config_dir / "run-defaults.json"
+    data: dict = {}
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+    data["sampling"] = {
+        "temperature": sampling["temp"],
+        "top_p": sampling["top_p"],
+        "top_k": int(sampling["top_k"]),
+        "min_p": sampling["min_p"],
+    }
+    config_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return path

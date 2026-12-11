@@ -103,3 +103,184 @@ def test_resolve_raises_when_install_leaves_no_working_binary(tmp_path: Path):
     fake = _FakeInstall(tmp_path / "home")
     with pytest.raises(RuntimeError, match="Strata install failed"):
         fake.resolve("latest", tmp_path / "drive", install_fn=lambda v: None)
+
+
+# --- Task 4: model view, launch command, env, run defaults ---------------------------------
+
+import json  # noqa: E402
+import os  # noqa: E402
+
+from colab_llm.hardware import GpuInfo  # noqa: E402
+from colab_llm.profiles import resolve_profile  # noqa: E402
+from colab_llm.storage import ModelPathResult  # noqa: E402
+from colab_llm.strata_engine import (  # noqa: E402
+    build_strata_env,
+    build_strata_launch_cmd,
+    build_strata_model_dir,
+    needs_cuda12,
+    write_strata_run_defaults,
+)
+
+ISTA = "ista-daslab/qwen4-35b-a3b-gsq-rco"
+T4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb", "550.54.15")
+BIN = Path("/root/.local/bin/strata")
+
+
+def _strata_profile(mode="parallel"):
+    return resolve_profile(ISTA, T4, mode, Path("profiles"), engine="strata")
+
+
+def test_launch_cmd_exact_order():
+    cmd = build_strata_launch_cmd(
+        BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, enable_vision=True
+    )
+    assert cmd == [
+        str(BIN), "launch",
+        "--model-path", str(Path("/m")),
+        "--custom-label", ISTA,
+        "--data-dir", str(Path("/d")),
+        "--context", "131072",
+        "--kv", "int8",
+        "--parallel", "2",
+        "--mtp", "auto",
+        "--vision", "on",
+        "--tune", "skip",
+        "--access", "local",
+        "--port", "18080",
+        "--api-key-env", "STRATA_API_KEY",
+        "--no-tui", "--yes", "--restart",
+        "--output", "json",
+    ]  # fmt: skip
+
+
+def test_launch_cmd_vision_off_and_set_and_effort():
+    from dataclasses import replace
+
+    profile = _strata_profile("single")
+    profile = replace(
+        profile,
+        strata=replace(profile.strata, effort="low", set_args=("prefill=65536", "STRATA_X=1")),
+    )
+    cmd = build_strata_launch_cmd(BIN, profile, Path("/m"), Path("/d"), 1, enable_vision=False)
+    assert cmd[cmd.index("--vision") + 1] == "off"
+    assert cmd[-6:] == ["--effort", "low", "--set", "prefill=65536", "--set", "STRATA_X=1"]
+
+
+def test_launch_cmd_never_contains_api_key():
+    key = "sk-secret-123"
+    env = build_strata_env(key, T4, base_env={})
+    cmd = build_strata_launch_cmd(BIN, _strata_profile(), Path("/m"), Path("/d"), 1, True)
+    assert env["STRATA_API_KEY"] == key
+    assert not any(key in arg for arg in cmd)
+
+
+def test_launch_cmd_requires_strata_profile():
+    llama_profile = resolve_profile(ISTA, T4, "single", Path("profiles"))
+    with pytest.raises(ValueError, match="strata"):
+        build_strata_launch_cmd(BIN, llama_profile, Path("/m"), Path("/d"), 1, True)
+
+
+@pytest.mark.parametrize(
+    "arch,driver,expected",
+    [
+        ("sm_75", "550.54.15", True),
+        ("sm_89", "580.65.06", False),
+        ("sm_70", "590.10", True),
+        ("sm_80", "", True),
+        ("sm_90", "garbage", True),
+    ],
+)
+def test_needs_cuda12(arch, driver, expected):
+    gpu = GpuInfo("x", 1, "0.0", arch, "t4_16gb", driver)
+    assert needs_cuda12(gpu) is expected
+
+
+def test_env_sets_key_and_cuda12():
+    env = build_strata_env("k", T4, base_env={"PATH": "/bin"})
+    assert env == {"PATH": "/bin", "STRATA_API_KEY": "k", "STRATA_CUDA": "12"}
+    new_gpu = GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06")
+    assert "STRATA_CUDA" not in build_strata_env("k", new_gpu, base_env={})
+
+
+def test_env_rejects_blank_key():
+    with pytest.raises(ValueError, match="api_key"):
+        build_strata_env("  ", T4, base_env={})
+
+
+def _model_res(tmp_path: Path, **sidecars) -> ModelPathResult:
+    src = tmp_path / "src"
+    src.mkdir(exist_ok=True)
+    shards = []
+    for name in ("m-00001-of-00002.gguf", "m-00002-of-00002.gguf"):
+        (src / name).write_bytes(b"x")
+        shards.append(src / name)
+    extra = {}
+    for key, name in sidecars.items():
+        (src / name).write_bytes(b"y")
+        extra[key] = src / name
+    return ModelPathResult(
+        model_path=shards[0], shard_paths=tuple(shards), use_no_mmap=False,
+        source="local_ssd", **extra,
+    )  # fmt: skip
+
+
+def test_model_dir_links_shards_and_sidecars_not_cvec(tmp_path: Path):
+    res = _model_res(
+        tmp_path, ple_path="ple.gguf", mmproj_path="mmproj.gguf", control_vector_path="cv.gguf"
+    )
+    view = tmp_path / "view"
+    (view).mkdir()
+    (view / "stale.gguf").write_bytes(b"old")
+    assert build_strata_model_dir(res, view, include_mmproj=True) == view
+    assert sorted(p.name for p in view.iterdir()) == [
+        "m-00001-of-00002.gguf", "m-00002-of-00002.gguf", "mmproj.gguf", "ple.gguf",
+    ]  # fmt: skip
+    assert os.path.samefile(view / "ple.gguf", res.ple_path)
+
+
+def test_model_dir_skips_mmproj_when_vision_disabled(tmp_path: Path):
+    res = _model_res(tmp_path, mmproj_path="mmproj.gguf")
+    view = build_strata_model_dir(res, tmp_path / "view", include_mmproj=False)
+    assert "mmproj.gguf" not in {p.name for p in view.iterdir()}
+
+
+def test_model_dir_falls_back_to_symlink_when_hardlink_fails(tmp_path, monkeypatch):
+    res = _model_res(tmp_path)
+    linked: list[str] = []
+
+    def no_hardlink(src, dst):
+        raise OSError("cross-device link")
+
+    def fake_symlink(src, dst):
+        linked.append(Path(dst).name)
+        Path(dst).write_bytes(b"x")
+
+    monkeypatch.setattr(os, "link", no_hardlink)
+    monkeypatch.setattr(os, "symlink", fake_symlink)
+    build_strata_model_dir(res, tmp_path / "view", include_mmproj=True)
+    assert sorted(linked) == ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]
+
+
+def test_model_dir_duplicate_basename_raises(tmp_path: Path):
+    res = _model_res(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "m-00001-of-00002.gguf").write_bytes(b"z")
+    from dataclasses import replace
+
+    res = replace(res, ple_path=other / "m-00001-of-00002.gguf")
+    with pytest.raises(ValueError, match="m-00001-of-00002.gguf"):
+        build_strata_model_dir(res, tmp_path / "view", include_mmproj=True)
+
+
+def test_run_defaults_merges_existing_keys(tmp_path: Path):
+    (tmp_path / "run-defaults.json").write_text('{"aliases": ["a"]}', encoding="utf-8")
+    path = write_strata_run_defaults(
+        {"temp": 0.7, "top_p": 0.95, "top_k": 20.0, "min_p": 0.0}, tmp_path
+    )
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data == {
+        "aliases": ["a"],
+        "sampling": {"temperature": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.0},
+    }
+    assert isinstance(data["sampling"]["top_k"], int)
