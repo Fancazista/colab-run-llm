@@ -150,6 +150,8 @@ def test_launch_cmd_exact_order():
         "--api-key-env", "STRATA_API_KEY",
         "--no-tui", "--yes", "--restart",
         "--output", "json",
+        # without the build named, launch identifies files by a table that has no Qwen4 GGUF
+        "--family", "qwen4-35b-a3b", "--model", "GSQ-RCO-IQ2_S",
     ]  # fmt: skip
 
 

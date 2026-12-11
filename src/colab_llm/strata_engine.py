@@ -210,6 +210,11 @@ def build_strata_launch_cmd(
         "--no-tui", "--yes", "--restart",
         "--output", "json",
     ]  # fmt: skip
+    if cfg.family is not None:
+        cmd.extend(["--family", cfg.family])
+    if cfg.build is not None:
+        # named build: setup takes its files from the folder by name (shard 2 as -00002-of-00002)
+        cmd.extend(["--model", cfg.build])
     if cfg.effort is not None:
         cmd.extend(["--effort", cfg.effort])
     for setting in cfg.set_args:

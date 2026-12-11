@@ -113,7 +113,7 @@ How the Strata backend runs (`src/colab_llm/strata_engine.py`):
 - **Liveness:** `strata launch` detaches. The watchdog therefore treats the server as dead only after three port checks fail in a row (about 45 s), then re-runs the same command.
 - **Not used with Strata:** control vectors, the llama.cpp autotune flags and the CUDA JIT cache.
 
-`strata:` section schema (per tier and mode, like `tiers:`; a missing tier means "not supported on Strata"): `quant`, `fallback_quant`, `context` (total tokens shared by all slots; Strata gets `context / parallel` per slot, because every Strata slot reserves the whole `--context`), `kv` (`int8`/`q4_0`/`k8v4`/`fp16`/`fp8`), `parallel`, `mtp` (`on`/`off`/`auto`), `tune` (`quick`/`thorough`/`skip`), `effort` (`off`/`low`/`high`/`xhigh`), `set` (extra `NAME=value` engine settings for `--set`), `estimated_vram_gb`. Strata flags and settings are documented offline in `.agents/skills/strata/`.
+`strata:` section schema: optional `family` and `build_prefix` name Strata's own build (`--family qwen4-35b-a3b --model GSQ-RCO-<quant>`), so Strata takes the files from the folder by the names its catalog pins; then per tier and mode, like `tiers:` (a missing tier means "not supported on Strata"): `quant`, `fallback_quant`, `context` (total tokens shared by all slots; Strata gets `context / parallel` per slot, because every Strata slot reserves the whole `--context`), `kv` (`int8`/`q4_0`/`k8v4`/`fp16`/`fp8`), `parallel`, `mtp` (`on`/`off`/`auto`), `tune` (`quick`/`thorough`/`skip`), `effort` (`off`/`low`/`high`/`xhigh`), `set` (extra `NAME=value` engine settings for `--set`), `estimated_vram_gb`. Strata flags and settings are documented offline in `.agents/skills/strata/`.
 
 ---
 

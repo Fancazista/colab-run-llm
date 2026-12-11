@@ -29,6 +29,8 @@ class StrataTierConfig:
     tune: str = "skip"
     effort: str | None = None
     set_args: tuple[str, ...] = ()
+    family: str | None = None  # strata --family, e.g. qwen4-35b-a3b
+    build: str | None = None  # strata --model, e.g. GSQ-RCO-IQ2_S (build_prefix + quant)
 
 
 @dataclass(frozen=True)
@@ -307,6 +309,12 @@ def _resolve_strata(
             tune=str(mode_cfg.get("tune", "skip")),
             effort=mode_cfg.get("effort"),
             set_args=tuple(mode_cfg.get("set", [])),
+            family=strata_cfg.get("family"),
+            build=(
+                strata_cfg["build_prefix"] + mode_cfg["quant"]
+                if "build_prefix" in strata_cfg
+                else None
+            ),
         ),
         **_common_profile_fields(model_slug, data),
     )

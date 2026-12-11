@@ -281,6 +281,9 @@ strata:
   # Initial values (docs/superpowers/plans/2026-12-11-strata-engine-backend.md Task 2);
   # quants mirror the llama.cpp tiers without Q2_K_XL (strata has not checked it, QWEN4_35B.md s.14);
   # context is the total shared by all slots (strata gets context/parallel per slot).
+  # family + build_prefix name strata's build (GSQ-RCO-<quant>): its catalog pins these exact files.
+  family: qwen4-35b-a3b
+  build_prefix: GSQ-RCO-
   tiers:
     t4_16gb:
       single:

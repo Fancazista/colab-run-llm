@@ -46,7 +46,9 @@ def test_resolve_strata_maps_tier_fields():
         None,
     )  # strata never checked Q2_K_XL
     assert p.ctx_per_slot == 65536
-    assert p.strata == StrataTierConfig(kv="int8", mtp="auto")
+    assert p.strata == StrataTierConfig(
+        kv="int8", mtp="auto", family="qwen4-35b-a3b", build="GSQ-RCO-IQ2_S"
+    )
     assert p.extra_flags == ()
     assert p.mtp_filename is None
     assert p.ple_filename == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
