@@ -518,3 +518,12 @@ def test_launch_cmd_maps_ple_table_when_ram_cannot_hold_it(ram_gb, mmap):
         BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
     )
     assert ("ple-io=mmap" in cmd) is mmap
+
+
+@pytest.mark.parametrize(("ram_gb", "refuse"), [(12.7, True), (51.0, False)])
+def test_launch_cmd_refuses_arena_that_only_free_pages_hold(ram_gb, refuse):
+    # second T4 Free OOM: 9.6 GiB free "held" the 9 GiB arena, so it loaded despite ram-keep-gib
+    cmd = build_strata_launch_cmd(
+        BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
+    )
+    assert ("STRATA_ARENA_FILE_CACHE=0" in cmd) is refuse

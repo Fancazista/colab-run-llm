@@ -245,6 +245,9 @@ def build_strata_launch_cmd(
         # shortcut: 32 GB stands for "the 20 GiB Q8_0 PLE table + strata's 8 GiB cannot sit in RAM";
         # there strata reads it direct, measured at 10 MB/s on Colab (prompts trip the stall watchdog)
         cmd.extend(["--set", "ple-io=mmap"])
+        # DETAILS.md "When the arena does not fit": free pages that merely hold the arena load it anyway
+        # (OOM-killed twice on T4 Free); 0 refuses that, so the RAM copy keeps STRATA_RAM_KEEP_GIB free
+        cmd.extend(["--set", "STRATA_ARENA_FILE_CACHE=0"])
     for setting in cfg.set_args:
         cmd.extend(["--set", setting])
     return cmd
