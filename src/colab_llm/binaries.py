@@ -286,13 +286,18 @@ def ensure_cloudflared_binary(
     local_bin_dir.mkdir(parents=True, exist_ok=True)
     local_path = local_bin_dir / "cloudflared"
 
+    # write beside, then rename: a tunnel from an earlier run may still execute local_path,
+    # and writing over a running binary fails with ETXTBSY while replacing it does not
+    staged = local_path.with_name(local_path.name + ".new")
     if cache_path.is_file():
-        shutil.copy2(cache_path, local_path)
-        _make_executable(local_path)
+        shutil.copy2(cache_path, staged)
+        _make_executable(staged)
+        os.replace(staged, local_path)
         return local_path
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    urllib.request.urlretrieve(url, local_path)
-    _make_executable(local_path)
+    urllib.request.urlretrieve(url, staged)
+    _make_executable(staged)
+    os.replace(staged, local_path)
     shutil.copy2(local_path, cache_path)
     return local_path

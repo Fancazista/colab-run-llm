@@ -164,3 +164,12 @@ def test_notebook_bootstrap_forgets_imported_colab_llm() -> None:
     # re-running Cell 0 after a pull must not keep the old colab_llm modules in sys.modules
     src = _cell_source_containing("#@title Cell 0")
     assert 'if _mod == "colab_llm" or _mod.startswith("colab_llm."):' in src
+
+
+def test_notebook_rerun_stops_earlier_tunnel_proxy_and_server() -> None:
+    # re-running Cells 3-4 in one runtime: the old proxy held port 18081 (EADDRINUSE)
+    cell3 = _cell_source_containing("#@title Cell 3")
+    cell4 = _cell_source_containing("#@title Cell 4")
+    assert 'globals().get("tunnel_proc")' in cell3
+    assert 'globals().get("proxy")' in cell4
+    assert 'globals().get("server_proc")' in cell4

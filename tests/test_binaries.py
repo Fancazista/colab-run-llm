@@ -268,3 +268,28 @@ def test_resolve_llama_server_binary_cached_or_latest_falls_back_to_latest_when_
     assert seen_tags == ["b13099"]
     assert out.read_bytes() == b"LATEST_BIN"
     assert (drive_bin / "llama-cpp" / "b13099" / "sm_89" / "llama-server").exists()
+
+
+def test_ensure_cloudflared_replaces_a_running_binary(tmp_path, monkeypatch):
+    # Colab re-run of Cell 3: the old tunnel still runs /content/bin/cloudflared, and
+    # writing over a running executable fails with ETXTBSY (errno 26)
+    import shutil as _shutil
+
+    drive_bin = tmp_path / "drive_bin"
+    cached = drive_bin / "cloudflared" / "cloudflared-linux-amd64"
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"CF_NEW")
+    local_dir = tmp_path / "local_bin"
+    local_dir.mkdir()
+    running = local_dir / "cloudflared"
+    running.write_bytes(b"CF_OLD")
+    real_copy2 = _shutil.copy2
+
+    def copy2(src, dst, *args, **kwargs):
+        if Path(dst) == running:
+            raise OSError(26, "Text file busy")
+        return real_copy2(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(_shutil, "copy2", copy2)
+    out = ensure_cloudflared_binary(drive_bin, local_dir)
+    assert out.read_bytes() == b"CF_NEW"
