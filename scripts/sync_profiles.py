@@ -19,6 +19,9 @@ from typing import Any
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))  # the one rule for "Strata can run this profile"
+from colab_llm.profiles import strata_can_run  # noqa: E402
+
 PROFILES_DIR = REPO_ROOT / "profiles"
 NOTEBOOK_PATH = REPO_ROOT / "notebooks" / "colab_serve.ipynb"
 README_PATH = REPO_ROOT / "README.md"
@@ -108,7 +111,7 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         variant = VARIANT_LABELS.get(p.get("variant", ""), f"`{p.get('variant', 'unknown')}`")
         arch = f"**{p['architecture'].upper()}**"
         strata_tiers = (p.get("strata") or {}).get("tiers") or {}
-        has_strata = any(
+        has_strata = strata_can_run(p) and any(
             m["single"].get("supported") or m["parallel"].get("supported")
             for m in strata_tiers.values()
         )

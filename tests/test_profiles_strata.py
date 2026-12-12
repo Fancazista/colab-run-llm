@@ -92,16 +92,36 @@ def test_schema_rejects_strata_set_without_equals(tmp_path: Path):
 
 
 def test_list_strata_profiles():
-    expected = [
-        "abiray/qwen4-35b-a3b-uncensored-i1",
-        "atomicchat/qwen4-35b-a3b-uncensored",
-        "bartowski/openuncensored-qwen4-35b-a3b",
+    # a strata: section only counts when Strata can identify the profile's files (see the next test)
+    assert list_strata_profiles(PROFILES_DIR) == [
         "davidau/inkling-2-mini-26b",
-        "davidau/qwen4-35b-a3b-turbo-brilliance-200x",
-        "dealignai/qwen4-35b-a3b-uncensored",
         "ista-daslab/qwen4-35b-a3b-gsq-rco",
-        "openuncensored/qwen4-35b-a3b",
-        "oracomputing/qwen4-35b-a3b-ora",
-        "orcarouter/qwen4-35b-a3b",
     ]
-    assert list_strata_profiles(PROFILES_DIR) == expected
+
+
+@pytest.mark.parametrize(
+    "slug",
+    [
+        "bartowski/openuncensored-qwen4-35b-a3b",
+        "abiray/qwen4-35b-a3b-uncensored-i1",
+        "orcarouter/qwen4-35b-a3b",
+    ],
+)
+def test_resolve_strata_refuses_qwen4_files_strata_cannot_identify(slug: str):
+    # Strata 0.2.29 takes Qwen4 GGUFs only as one of its 10 pinned builds (Unsloth UD-*, ISTA-DASLab
+    # GSQ-RCO-*): any other maker's file ends in exit 5 "not a model size Strata knows" after the download
+    with pytest.raises(
+        ValueError,
+        match=r"cannot identify.*Qwen4.*Strata-compatible profiles:.*ista-daslab/qwen4-35b-a3b-gsq-rco",
+    ):
+        resolve_profile(slug, T4, "single", PROFILES_DIR, engine="strata")
+    assert resolve_profile(slug, T4, "single", PROFILES_DIR).strata is None  # llama.cpp unaffected
+
+
+def test_strata_can_run_needs_a_build_only_for_qwen4():
+    from colab_llm.profiles import strata_can_run
+
+    assert not strata_can_run({"strata": {"family": "qwen4-35b-a3b", "tiers": {}}})
+    assert strata_can_run({"strata": {"family": "qwen4-35b-a3b", "build_prefix": "GSQ-RCO-"}})
+    assert strata_can_run({"strata": {"family": "inkling-2-mini", "tiers": {}}})
+    assert not strata_can_run({})

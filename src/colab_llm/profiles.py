@@ -123,13 +123,30 @@ def list_available_profiles(profiles_dir: Path) -> list[str]:
     return sorted(slugs)
 
 
+# Strata takes a Qwen4 GGUF only as one of its pinned builds, found by file name (Unsloth UD-*,
+# ISTA-DASLab GSQ-RCO-*): any other maker's file ends in exit 5 "not a model size Strata knows".
+# shortcut: Strata 0.2.29 has no structural match for other Qwen4 files; revisit when it adds rows.
+_STRATA_FAMILIES_NEEDING_A_BUILD = frozenset({"qwen4-35b-a3b"})
+
+
+def strata_can_run(data: dict[str, Any]) -> bool:
+    """True when the profile's `strata:` section names files Strata can identify."""
+    strata_cfg = data.get("strata")
+    if not strata_cfg:
+        return False
+    if strata_cfg.get("family") in _STRATA_FAMILIES_NEEDING_A_BUILD:
+        return "build_prefix" in strata_cfg
+    return True
+
+
 def list_strata_profiles(profiles_dir: Path) -> list[str]:
-    """Return sorted slugs of profiles that declare a `strata:` section."""
+    """Return sorted slugs of profiles Strata can run (a `strata:` section naming files it knows)."""
     return [
         slug
         for slug in list_available_profiles(profiles_dir)
-        if "strata"
-        in (yaml.safe_load((profiles_dir / f"{slug}.yaml").read_text(encoding="utf-8")) or {})
+        if strata_can_run(
+            yaml.safe_load((profiles_dir / f"{slug}.yaml").read_text(encoding="utf-8")) or {}
+        )
     ]
 
 
@@ -274,6 +291,14 @@ def _resolve_strata(
         compatible = ", ".join(list_strata_profiles(profiles_dir)) or "none"
         raise ValueError(
             f"Profile {model_slug!r} has no 'strata' section, so it cannot run on Strata. "
+            f"Strata-compatible profiles: {compatible}"
+        )
+    if not strata_can_run(data):
+        compatible = ", ".join(list_strata_profiles(profiles_dir)) or "none"
+        raise ValueError(
+            f"Strata cannot identify the GGUF files of profile {model_slug!r}: it takes Qwen4 "
+            f"models only as its own pinned builds (Unsloth UD-*, ISTA-DASLab GSQ-RCO-*), not "
+            f"other makers' quants. Use ENGINE = 'llama.cpp' for this model, or one of the "
             f"Strata-compatible profiles: {compatible}"
         )
     tiers = strata_cfg["tiers"]
