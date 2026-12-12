@@ -51,12 +51,13 @@ def _match_quant_files(
     candidates: list[str] = []
     for path in repo_files:
         lower = path.lower()
-        if not lower.endswith(".gguf"):
+        if not (lower.endswith(".gguf") or lower.endswith(".strata")):
             continue
         name_lower = Path(path).name.lower()
         if (
             "mmproj" in name_lower
             or name_lower.startswith("mtp-")
+            or (lower.endswith(".strata") and ("-mtp" in name_lower or "-vision" in name_lower))
             or "ngram" in name_lower
             or "-ple-" in name_lower
             or name_lower.startswith("ple-")
@@ -153,7 +154,7 @@ def _find_cached_gguf_files(
         return None
     local_rel_files = [
         p.relative_to(repo_dir).as_posix()
-        for p in repo_dir.rglob("*.gguf")
+        for p in (*repo_dir.rglob("*.gguf"), *repo_dir.rglob("*.strata"))
         if p.is_file() and p.stat().st_size > 0
     ]
     if not local_rel_files:

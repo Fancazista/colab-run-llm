@@ -89,7 +89,7 @@
       "additionalProperties": false,
       "properties": {
         "family": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
-        "build_prefix": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" },
+        "build_prefix": { "type": "string", "pattern": "^[A-Za-z0-9_.-]*$" },
         "tiers": {
           "type": "object",
           "additionalProperties": false,

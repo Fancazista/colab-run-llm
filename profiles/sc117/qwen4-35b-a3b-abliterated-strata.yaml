@@ -1,0 +1,180 @@
+model_id: sc117/qwen4-35b-a3b-abliterated-strata
+hf_repo: SC117/Qwen4-35B-A3B-abliterated-Strata
+architecture: moe
+variant: abliterated
+notes: >-
+  Native Strata v1.2 abliterated Qwen4-35B-A3B packs (Compact 10.7 GiB, Balanced 21.1 GiB,
+  Ultra 26.2 GiB) with Q4 PLE sidecar. Strata-only; for llama.cpp use
+  SC117/Qwen4-35B-A3B-abliterated-UD-GGUF.
+filename_contains: null
+mmproj_filename: null
+ple_filename: Qwen4-35B-A3B-PLE-Q4.gguf
+jinja: true
+sampling:
+  temp: 0.7
+  top_p: 0.95
+  top_k: 20
+  min_p: 0.0
+tiers:
+  t4_16gb:
+    single:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+    parallel:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+  v100_16gb:
+    single:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+    parallel:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+  l4_24gb:
+    single:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+    parallel:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+  a100_40gb:
+    single:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+    parallel:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+  a100_80gb:
+    single:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+    parallel:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+  h100_80gb:
+    single:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+    parallel:
+      supported: false
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+strata:
+  family: qwen4-35b-a3b
+  build_prefix: ""
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: Compact
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 12.5
+      parallel:
+        supported: true
+        quant: Compact
+        context: 131072
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.6
+    v100_16gb:
+      single:
+        supported: true
+        quant: Compact
+        context: 262144
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 13.8
+      parallel:
+        supported: true
+        quant: Compact
+        context: 131072
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.6
+    l4_24gb:
+      single:
+        supported: true
+        quant: Compact
+        context: 524288
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 17.5
+      parallel:
+        supported: true
+        quant: Compact
+        context: 524288
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 18.0
+    a100_40gb:
+      single:
+        supported: true
+        quant: Balanced
+        fallback_quant: Compact
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 33.0
+      parallel:
+        supported: true
+        quant: Balanced
+        fallback_quant: Compact
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 34.0
+    a100_80gb:
+      single:
+        supported: true
+        quant: Ultra
+        fallback_quant: Balanced
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        set:
+        - prefill=8192
+        estimated_vram_gb: 38.0
+      parallel:
+        supported: true
+        quant: Ultra
+        fallback_quant: Balanced
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        set:
+        - prefill=8192
+        estimated_vram_gb: 39.0
+    h100_80gb:
+      single:
+        supported: true
+        quant: Ultra
+        fallback_quant: Balanced
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        set:
+        - prefill=8192
+        estimated_vram_gb: 38.0
+      parallel:
+        supported: true
+        quant: Ultra
+        fallback_quant: Balanced
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        set:
+        - prefill=8192
+        estimated_vram_gb: 39.0

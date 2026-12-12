@@ -2,6 +2,7 @@
 # /// script
 # requires-python = ">=3.10"
 # dependencies = [
+#   "jsonschema",
 #   "pyyaml",
 # ]
 # ///
@@ -60,20 +61,26 @@ def _fmt_mode(cfg: dict[str, Any], label: str) -> str:
     if not cfg.get("supported"):
         return f"**{label}:** *Unsupported*"
     quant = cfg["quant"]
-    ctx = _fmt_ctx(int(cfg["ctx_size"]))
-    kv = cfg["cache_type_k"]
+    is_strata = "context" in cfg and "ctx_size" not in cfg
+    ctx = _fmt_ctx(int(cfg["context"] if is_strata else cfg["ctx_size"]))
+    kv = cfg["kv"] if is_strata else cfg["cache_type_k"]
     vram = cfg["estimated_vram_gb"]
     flags = cfg.get("extra_flags") or []
     extras: list[str] = []
-    if "--n-cpu-moe" in flags:
-        idx = flags.index("--n-cpu-moe")
-        extras.append(f"`--n-cpu-moe {flags[idx + 1]}`")
-    elif cfg.get("ngl", 99) < 99:
-        extras.append(f"`ngl={cfg['ngl']}`")
+    if is_strata:
+        extras.append("Strata")
+        if cfg.get("mtp", "auto") != "off":
+            extras.append("MTP")
     else:
-        extras.append("full GPU")
-    if cfg.get("mtp_filename") or ("--spec-type" in flags and "draft-mtp" in flags):
-        extras.append("MTP")
+        if "--n-cpu-moe" in flags:
+            idx = flags.index("--n-cpu-moe")
+            extras.append(f"`--n-cpu-moe {flags[idx + 1]}`")
+        elif cfg.get("ngl", 99) < 99:
+            extras.append(f"`ngl={cfg['ngl']}`")
+        else:
+            extras.append("full GPU")
+        if cfg.get("mtp_filename") or ("--spec-type" in flags and "draft-mtp" in flags):
+            extras.append("MTP")
     extra_str = ", ".join(extras)
     return f"**{label}:** `{quant}`, {ctx}, `{kv}` KV, {extra_str}, ~{vram:.1f} GB"
 
@@ -110,13 +117,18 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         slug = p["model_id"]
         variant = VARIANT_LABELS.get(p.get("variant", ""), f"`{p.get('variant', 'unknown')}`")
         arch = f"**{p['architecture'].upper()}**"
+        has_llama = any(
+            m["single"].get("supported") or m["parallel"].get("supported")
+            for m in p["tiers"].values()
+        )
         strata_tiers = (p.get("strata") or {}).get("tiers") or {}
         has_strata = strata_can_run(p) and any(
             m["single"].get("supported") or m["parallel"].get("supported")
             for m in strata_tiers.values()
         )
-        engines = "`llama.cpp`, `strata`" if has_strata else "`llama.cpp`"
-        tiers_str = _tier_summary(p["tiers"])
+        engine_list = [e for e, ok in (("`llama.cpp`", has_llama), ("`strata`", has_strata)) if ok]
+        engines = ", ".join(engine_list) if engine_list else "*None*"
+        tiers_str = _tier_summary(p["tiers"] if has_llama else strata_tiers)
         vision = f"Yes (`{p['mmproj_filename']}`)" if p.get("mmproj_filename") else "No"
         if p.get("control_vector_filename"):
             cvec_parts = [f"`{p['control_vector_filename']}`"]
@@ -148,7 +160,11 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
     )
     for p in profiles:
         slug = p["model_id"]
-        t = p["tiers"]
+        has_llama = any(
+            m["single"].get("supported") or m["parallel"].get("supported")
+            for m in p["tiers"].values()
+        )
+        t = p["tiers"] if has_llama else (p.get("strata") or {}).get("tiers") or p["tiers"]
         lines.append(
             f"| **`{slug}`** | {_fmt_tier_cell(t['t4_16gb'])} | {_fmt_tier_cell(t['l4_24gb'])} "
             f"| {_fmt_tier_cell(t['a100_40gb'])} | {_fmt_tier_cell(t['a100_80gb'])} |"

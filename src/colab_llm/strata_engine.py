@@ -171,6 +171,11 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
         last = f"-{int(m.group(2)):05d}-of-{m.group(2)}.gguf"
         name = Path(model_res.shard_paths[-1]).name[: m.start()] + last
         links.append((Path(model_res.ple_path), name))
+    elif (
+        model_res.ple_path is not None
+        and Path(model_res.shard_paths[0]).suffix.lower() == ".strata"
+    ):
+        links.append((Path(model_res.ple_path), Path(model_res.ple_path).name))
     names = [n for _, n in links]
     duplicates = sorted({n for n in names if names.count(n) > 1})
     if duplicates:
