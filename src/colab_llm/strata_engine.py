@@ -298,15 +298,19 @@ def ensure_strata_tokenizer(
     vocab_path = tok_dir / "vocab.json"
     token_type_path = tok_dir / "token_type.json"
     merges_path = tok_dir / "merges.txt"
-    vocab_is_list = False
-    if vocab_path.is_file():
+    vocab_ok = False
+    if vocab_path.is_file() and token_type_path.is_file():
         with contextlib.suppress(OSError, ValueError):
-            vocab_is_list = isinstance(json.loads(vocab_path.read_text(encoding="utf-8")), list)
+            loaded_v = json.loads(vocab_path.read_text(encoding="utf-8"))
+            loaded_t = json.loads(token_type_path.read_text(encoding="utf-8"))
+            vocab_ok = (
+                isinstance(loaded_v, dict)
+                and isinstance(loaded_t, list)
+                and len(loaded_v) == len(loaded_t)
+                and len(loaded_v) > 0
+            )
     has_trailing_nl = merges_path.is_file() and merges_path.read_bytes().endswith(b"\n")
-    if (
-        not (vocab_is_list and token_type_path.is_file() and merges_path.is_file())
-        or has_trailing_nl
-    ):
+    if not (vocab_ok and merges_path.is_file()) or has_trailing_nl:
         from huggingface_hub import snapshot_download
 
         pack_dir.mkdir(parents=True, exist_ok=True)
@@ -331,10 +335,11 @@ def ensure_strata_tokenizer(
                         special_ids.add(tid)
             if vocab:
                 n_tokens = max(vocab.values()) + 1
-                vocab_list = [""] * n_tokens
-                for tok_str, tid in vocab.items():
-                    vocab_list[tid] = tok_str
-                vocab_path.write_text(json.dumps(vocab_list, ensure_ascii=False), encoding="utf-8")
+                used_ids = set(vocab.values())
+                for tid in range(n_tokens):
+                    if tid not in used_ids:
+                        vocab[f"<|unused_{tid}|>"] = tid
+                vocab_path.write_text(json.dumps(vocab, ensure_ascii=False), encoding="utf-8")
                 token_types = [3 if i in special_ids else 1 for i in range(n_tokens)]
                 token_type_path.write_text(json.dumps(token_types), encoding="utf-8")
             if "merges" in tok_model:
