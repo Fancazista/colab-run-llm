@@ -164,7 +164,10 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
     """
     files = [*model_res.shard_paths, model_res.mtp_path]
     sources = [Path(f) for f in files if f is not None]
-    links = [(src, src.name) for src in sources]
+    links = [
+        (src, re.sub(r"-abliterated(?=\.strata$)", "", src.name, flags=re.IGNORECASE))
+        for src in sources
+    ]
     # ISTA GSQ-RCO repos publish shard 1 only; the last shard is the shared ngram PLE table.
     m = _SHARD_RE.search(Path(model_res.shard_paths[-1]).name)
     if m and model_res.ple_path is not None and int(m.group(1)) == int(m.group(2)) - 1:
