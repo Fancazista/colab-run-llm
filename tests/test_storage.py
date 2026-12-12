@@ -645,3 +645,18 @@ def test_prepare_model_keeps_reserve_free_for_engine_prepare(tmp_path, monkeypat
     monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 1_000, 9_000))
     res = prepare_model_for_serving([shard], tmp_path / "ssd", reserve_bytes=8_000)
     assert res.source == "drive_direct"
+
+
+def test_prepare_model_counts_already_staged_files_on_rerun(tmp_path, monkeypatch):
+    # a Cell 3 re-run: the 1 KiB shard is already on the SSD, so 500 B free is enough
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard = drive_dir / "model.gguf"
+    shard.write_bytes(b"0" * 1024)
+    ssd = tmp_path / "ssd"
+    ssd.mkdir()
+    (ssd / "model.gguf").write_bytes(b"0" * 1024)
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 9_500, 500))
+    res = prepare_model_for_serving([shard], ssd)
+    assert res.source == "local_ssd"
+    assert res.model_path == ssd / "model.gguf"

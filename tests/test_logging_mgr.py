@@ -723,3 +723,21 @@ def test_failed_engine_metrics_keep_the_last_reading(tmp_path: Path) -> None:
     mgr.sync()  # the engine is gone at the final sync: keep what it last reported
     summary = json.loads(mgr.summary_path.read_text("utf-8"))
     assert summary["engine_metrics"] == {"totals": {"output_tokens": 5}}
+
+
+def test_sync_survives_an_unreadable_engine_log_folder(tmp_path: Path, monkeypatch) -> None:
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path,
+        storage_logs_dir=None,
+        register_atexit=False,
+    )
+    (tmp_path / "state").mkdir()
+    mgr.add_external_logs(tmp_path / "state", "*.log")
+
+    def boom(self, pattern):
+        raise PermissionError("state folder unreadable")
+
+    monkeypatch.setattr(Path, "glob", boom)
+    assert mgr.finalize() is True
+    assert mgr.summary_path.exists()

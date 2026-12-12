@@ -442,6 +442,12 @@ def prepare_model_for_serving(
     local_ssd_dir.mkdir(parents=True, exist_ok=True)
     _, _, free_bytes = shutil.disk_usage(local_ssd_dir)
 
+    # files a Cell 3 re-run already staged take no new room
+    for src in (*paths, mmproj, mtp, ple, cvec):
+        if src is not None:
+            dst = local_ssd_dir / src.name
+            if dst.is_file() and dst.stat().st_size == src.stat().st_size:
+                total_bytes -= src.stat().st_size
     # reserve_bytes: room the engine still writes after staging (strata's prepared pack)
     if free_bytes >= int(total_bytes * safety_factor) + reserve_bytes:
         staged: list[Path] = []

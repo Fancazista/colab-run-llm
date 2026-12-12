@@ -1040,3 +1040,49 @@ def test_wait_for_server_ready_uses_engine_name_in_errors():
             http_get=lambda url, headers, timeout_s: (503, {}),
             engine_name="strata",
         )
+
+
+def test_stop_server_waits_and_kills_a_process_that_will_not_exit():
+    import subprocess
+
+    from colab_llm.server import stop_server
+
+    class _Proc:
+        def __init__(self, exits: bool) -> None:
+            self.exits, self.calls = exits, []
+
+        def poll(self):
+            return None
+
+        def terminate(self) -> None:
+            self.calls.append("terminate")
+
+        def wait(self, timeout=None):
+            self.calls.append(f"wait {timeout}")
+            if not self.exits and "kill" not in self.calls:
+                raise subprocess.TimeoutExpired("srv", timeout)
+            return 0
+
+        def kill(self) -> None:
+            self.calls.append("kill")
+
+    polite = _Proc(exits=True)
+    stop_server(polite, timeout=30)
+    assert polite.calls == ["terminate", "wait 30"]
+    stubborn = _Proc(exits=False)
+    stop_server(stubborn, timeout=30)
+    assert stubborn.calls == ["terminate", "wait 30", "kill", "wait 10"]
+    stop_server(None)  # nothing started yet
+
+
+def test_stop_server_skips_a_process_that_already_exited():
+    from colab_llm.server import stop_server
+
+    class _Done:
+        def poll(self):
+            return 0
+
+        def terminate(self) -> None:
+            raise AssertionError("must not signal an exited process")
+
+    stop_server(_Done())

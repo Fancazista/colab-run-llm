@@ -173,3 +173,24 @@ def test_notebook_rerun_stops_earlier_tunnel_proxy_and_server() -> None:
     assert 'globals().get("tunnel_proc")' in cell3
     assert 'globals().get("proxy")' in cell4
     assert 'globals().get("server_proc")' in cell4
+
+
+def test_notebook_waits_for_the_old_server_before_reusing_its_port() -> None:
+    # terminate() returns at once: a Cell 4 re-run then found 18080 still taken
+    cell4 = _cell_source_containing("#@title Cell 4")
+    cell7 = _cell_source_containing("#@title Cell 7")
+    assert 'stop_server(globals().get("server_proc"))' in cell4
+    assert "stop_server(server_proc)" in cell7
+
+
+def test_notebook_keeps_the_watchdog_restarted_processes() -> None:
+    # the watchdog replaces crashed processes; later cells must stop the live ones
+    cell5 = _cell_source_containing("#@title Cell 5")
+    assert "server_proc, tunnel_proc = watchdog.server_proc, watchdog.tunnel_proc" in cell5
+
+
+def test_notebook_names_the_fallback_server_log_after_the_engine() -> None:
+    cell4 = _cell_source_containing("#@title Cell 4")
+    cell5 = _cell_source_containing("#@title Cell 5")
+    assert 'Path("/content/llama-server.log")' not in cell4 + cell5
+    assert "FALLBACK_SERVER_LOG" in cell4 and "FALLBACK_SERVER_LOG" in cell5

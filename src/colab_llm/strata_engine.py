@@ -68,7 +68,9 @@ def _default_install(version: str) -> None:
 
 
 def _version_matches(reported: str, version: str) -> bool:
-    return version == "latest" or version.lstrip("v") in reported
+    # the first X.Y.Z in "strata 0.2.29 (build 0.1.78; ...)": a substring test took 0.2.29 for 0.2.2
+    found = re.search(r"\d+(?:\.\d+)+", reported)
+    return version == "latest" or (found is not None and found.group() == version.lstrip("v"))
 
 
 def resolve_strata_binary(
@@ -102,7 +104,7 @@ def resolve_strata_binary(
         except (OSError, tarfile.TarError):
             pass
         reported = version_fn(bin_path)
-        if reported is not None:
+        if reported is not None and _version_matches(reported, version):
             return bin_path, reported
 
     try:
@@ -141,12 +143,17 @@ def needs_cuda12(gpu: GpuInfo) -> bool:
         return True  # unknown driver: the CUDA 12 engine runs on more drivers
 
 
-def strata_prepare_bytes(shard_paths: Sequence[Path]) -> int:
-    """Disk strata's first launch writes: the trunk view (~ the shards) plus the expert pack.
+def strata_prepare_bytes(shard_paths: Sequence[Path], data_dir: Path | None = None) -> int:
+    """Disk strata's first launch still has to write: the trunk view (~ the shards) plus the
+    expert pack, minus what an earlier launch already left in data_dir.
 
     shortcut: 2x the shards is an upper bound from QWEN4_35B.md s.2, not a measurement.
     """
-    return 2 * sum(Path(p).stat().st_size for p in shard_paths)
+    total = 2 * sum(Path(p).stat().st_size for p in shard_paths)
+    if data_dir is not None and Path(data_dir).is_dir():
+        written = sum(f.stat().st_size for f in Path(data_dir).rglob("*") if f.is_file())
+        total -= written
+    return max(0, total)
 
 
 def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
@@ -358,6 +365,20 @@ class StrataServer:
             )
         if self._launcher.poll() is None:
             self._launcher.terminate()
+
+    def wait(self, timeout: float | None = None, interval: float = 0.5) -> int:
+        """Wait until the launcher exited and the port is closed (Popen.wait-like)."""
+        deadline = None if timeout is None else self._clock() + timeout
+        while self._launcher.poll() is None or self._port_probe(self._host, self._port):
+            if deadline is not None and self._clock() >= deadline:
+                raise subprocess.TimeoutExpired("strata launch", timeout)
+            time.sleep(interval)
+        return self._launcher.poll() or 0
+
+    def kill(self) -> None:
+        """Last resort after wait() timed out: kill the launcher."""
+        if self._launcher.poll() is None:
+            self._launcher.kill()
 
 
 def start_strata_server(

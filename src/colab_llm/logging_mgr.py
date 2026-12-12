@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import re
@@ -498,6 +499,13 @@ class SessionLogManager:
         self._engine_metrics_source = source
 
     def _refresh_engine_data(self) -> None:
+        try:
+            self._copy_engine_data()
+        except OSError as exc:  # engine logs are extras: never lose the summary over them
+            with contextlib.suppress(OSError):
+                self.record_event("engine_logs_error", details={"error": str(exc)})
+
+    def _copy_engine_data(self) -> None:
         for directory, pattern, prefix in self._external_logs:
             if not directory.is_dir():
                 continue

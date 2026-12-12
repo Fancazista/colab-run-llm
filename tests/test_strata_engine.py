@@ -574,3 +574,51 @@ def test_fetch_strata_metrics_sends_the_key_and_returns_none_when_down() -> None
         srv.shutdown()
         srv.server_close()
     assert fetch_strata_metrics(port, "k1", timeout=0.5) is None
+
+
+def test_resolve_does_not_take_a_longer_version_for_the_pinned_one(tmp_path: Path):
+    # "0.2.2" is a substring of "0.2.29": the pin must still install 0.2.2
+    fake = _FakeInstall(tmp_path / "home", version="strata 0.2.29 (build 0.1.78)")
+    fake.install("seed")
+    fake.install_calls.clear()
+
+    def install_pinned(version: str) -> None:
+        fake.install(version)
+        fake.version = "strata 0.2.2 (build 0.1.70)"
+
+    assert fake.resolve("v0.2.2", tmp_path / "drive", install_fn=install_pinned)[1] == (
+        "strata 0.2.2 (build 0.1.70)"
+    )
+    assert fake.install_calls == ["v0.2.2"]
+
+
+def test_strata_prepare_bytes_counts_only_what_is_left_to_write(tmp_path: Path):
+    from colab_llm.strata_engine import strata_prepare_bytes
+
+    shard = tmp_path / "m.gguf"
+    shard.write_bytes(b"0" * 100)
+    data = tmp_path / "strata-data"
+    assert strata_prepare_bytes([shard], data) == 200  # no data dir yet
+    (data / "models").mkdir(parents=True)
+    (data / "models" / "trunk.gguf").write_bytes(b"0" * 150)
+    assert strata_prepare_bytes([shard], data) == 50
+    (data / "packs").mkdir()
+    (data / "packs" / "experts.bin").write_bytes(b"0" * 80)
+    assert strata_prepare_bytes([shard], data) == 0
+
+
+def test_strata_server_wait_returns_once_the_port_closes_and_times_out_otherwise():
+    import subprocess
+
+    from colab_llm.strata_engine import StrataServer
+
+    class _Launcher:
+        def poll(self):
+            return 0
+
+    port_open = iter([True, True, False])
+    srv = StrataServer(_Launcher(), Path("strata"), {}, 1, port_probe=lambda h, p: next(port_open))
+    assert srv.wait(timeout=5, interval=0) == 0
+    stuck = StrataServer(_Launcher(), Path("strata"), {}, 1, port_probe=lambda h, p: True)
+    with pytest.raises(subprocess.TimeoutExpired):
+        stuck.wait(timeout=0.05, interval=0.01)

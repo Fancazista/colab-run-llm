@@ -383,3 +383,18 @@ def wait_for_server_ready(
         time.sleep(poll_interval_s)
 
     raise TimeoutError(f"{engine_name} did not become ready at {root} within {timeout_s}s")
+
+
+def stop_server(proc: Any, timeout: float = 30.0) -> None:
+    """Stop a server handle (Popen or StrataServer) and wait until it is gone.
+
+    terminate() only signals: a new server started right after it found the port still taken.
+    """
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait(timeout=10)
