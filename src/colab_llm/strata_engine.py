@@ -296,7 +296,8 @@ def ensure_strata_tokenizer(
     pack_dir = data_dir / "packs" / f"{family_slug}-custom-{slug}"
     tok_dir = pack_dir / "tokenizer"
     vocab_path = tok_dir / "vocab.json"
-    if not vocab_path.is_file():
+    token_type_path = tok_dir / "token_type.json"
+    if not (vocab_path.is_file() and token_type_path.is_file()):
         from huggingface_hub import snapshot_download
 
         pack_dir.mkdir(parents=True, exist_ok=True)
@@ -307,12 +308,24 @@ def ensure_strata_tokenizer(
             token=hf_token,
         )
         tok_json_path = tok_dir / "tokenizer.json"
-        if not vocab_path.is_file() and tok_json_path.is_file():
-            tok_model = json.loads(tok_json_path.read_text(encoding="utf-8")).get("model", {})
-            if "vocab" in tok_model:
-                vocab_path.write_text(
-                    json.dumps(tok_model["vocab"], ensure_ascii=False), encoding="utf-8"
-                )
+        if tok_json_path.is_file():
+            tok_data = json.loads(tok_json_path.read_text(encoding="utf-8"))
+            tok_model = tok_data.get("model", {})
+            vocab = dict(tok_model.get("vocab", {}))
+            special_ids: set[int] = set()
+            for entry in tok_data.get("added_tokens", []):
+                tid = entry.get("id")
+                content = entry.get("content")
+                if isinstance(tid, int) and isinstance(content, str):
+                    vocab.setdefault(content, tid)
+                    if entry.get("special"):
+                        special_ids.add(tid)
+            if not vocab_path.is_file() and vocab:
+                vocab_path.write_text(json.dumps(vocab, ensure_ascii=False), encoding="utf-8")
+            if not token_type_path.is_file() and vocab:
+                n_tokens = max(vocab.values()) + 1
+                token_types = [3 if i in special_ids else 1 for i in range(n_tokens)]
+                token_type_path.write_text(json.dumps(token_types), encoding="utf-8")
             merges_path = tok_dir / "merges.txt"
             if not merges_path.is_file() and "merges" in tok_model:
                 lines = [
