@@ -297,7 +297,12 @@ def ensure_strata_tokenizer(
     tok_dir = pack_dir / "tokenizer"
     vocab_path = tok_dir / "vocab.json"
     token_type_path = tok_dir / "token_type.json"
-    if not (vocab_path.is_file() and token_type_path.is_file()):
+    merges_path = tok_dir / "merges.txt"
+    has_trailing_nl = merges_path.is_file() and merges_path.read_bytes().endswith(b"\n")
+    if (
+        not (vocab_path.is_file() and token_type_path.is_file() and merges_path.is_file())
+        or has_trailing_nl
+    ):
         from huggingface_hub import snapshot_download
 
         pack_dir.mkdir(parents=True, exist_ok=True)
@@ -327,11 +332,11 @@ def ensure_strata_tokenizer(
                 token_types = [3 if i in special_ids else 1 for i in range(n_tokens)]
                 token_type_path.write_text(json.dumps(token_types), encoding="utf-8")
             merges_path = tok_dir / "merges.txt"
-            if not merges_path.is_file() and "merges" in tok_model:
+            if "merges" in tok_model:
                 lines = [
                     " ".join(m) if isinstance(m, list) else str(m) for m in tok_model["merges"]
                 ]
-                merges_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                merges_path.write_text("\n".join(lines), encoding="utf-8")
     return tok_dir
 
 
