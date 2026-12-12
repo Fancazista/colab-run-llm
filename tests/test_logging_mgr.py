@@ -664,3 +664,62 @@ def test_summary_includes_engine_defaulting_to_llama_cpp(tmp_path: Path) -> None
     meta = _sample_metadata()
     assert summary(meta)["engine"] == "llama.cpp"
     assert summary(replace(meta, engine="strata"))["engine"] == "strata"
+
+
+def test_strata_server_log_is_named_after_strata(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    mgr = SessionLogManager(
+        metadata=replace(_sample_metadata(), engine="strata"),
+        live_root=tmp_path,
+        storage_logs_dir=None,
+        register_atexit=False,
+    )
+    assert mgr.server_log_path.name == "strata-launch.log"
+    mgr.server_log_path.write_text("first\n", encoding="utf-8")
+    mgr.next_server_log_path()
+    assert (mgr.live_dir / "strata-launch.restart-1.log").exists()
+
+
+def test_sync_copies_engine_logs_redacted_and_records_engine_metrics(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    (state / "launch").mkdir(parents=True)
+    (state / "launch" / "m-128k.engine.log").write_text("DONE key=super-secret\n", encoding="utf-8")
+    (state / "launch" / "m-128k.json").write_text("{}", encoding="utf-8")
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path / "live",
+        storage_logs_dir=tmp_path / "drive",
+        secrets_to_redact=("super-secret",),
+        register_atexit=False,
+    )
+    mgr.add_external_logs(state / "launch", "*.log", prefix="strata-")
+    mgr.add_external_logs(state / "launch", "*.json", prefix="strata-")
+    mgr.add_external_logs(state / "missing", "*.log", prefix="strata-")
+    metrics = {"engine": {"model": "m"}, "totals": {"output_tokens": 10}, "history": {"x": [1]}}
+    mgr.set_engine_metrics_source(lambda: metrics)
+
+    assert mgr.sync(phase="final")
+
+    copied = mgr.live_dir / "strata-m-128k.engine.log"
+    assert copied.read_text(encoding="utf-8") == "DONE key=***REDACTED***\n"
+    assert (mgr.mirror_dir / "strata-m-128k.json").exists()
+    assert "super-secret" not in (mgr.mirror_dir / "strata-m-128k.engine.log").read_text("utf-8")
+    assert json.loads((mgr.live_dir / "engine_metrics.json").read_text("utf-8")) == metrics
+    summary = json.loads(mgr.summary_path.read_text("utf-8"))
+    assert summary["engine_metrics"] == {"engine": {"model": "m"}, "totals": {"output_tokens": 10}}
+
+
+def test_failed_engine_metrics_keep_the_last_reading(tmp_path: Path) -> None:
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path,
+        storage_logs_dir=None,
+        register_atexit=False,
+    )
+    readings = iter([{"totals": {"output_tokens": 5}}, None])
+    mgr.set_engine_metrics_source(lambda: next(readings))
+    mgr.sync()
+    mgr.sync()  # the engine is gone at the final sync: keep what it last reported
+    summary = json.loads(mgr.summary_path.read_text("utf-8"))
+    assert summary["engine_metrics"] == {"totals": {"output_tokens": 5}}

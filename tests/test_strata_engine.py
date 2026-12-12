@@ -529,3 +529,48 @@ def test_launch_cmd_maps_experts_when_ram_cannot_hold_the_arena(ram_gb, refuse):
     )
     assert ("mmap-experts=on" in cmd) is refuse
     assert "STRATA_ARENA_FILE_CACHE=0" not in cmd
+
+
+def test_strata_log_sources_follow_xdg_state_home(tmp_path: Path) -> None:
+    from colab_llm.strata_engine import strata_log_sources
+
+    sources = strata_log_sources({"XDG_STATE_HOME": str(tmp_path)})
+    assert (tmp_path / "strata" / "launch", "*.log") in sources
+    assert (tmp_path / "strata" / "launch", "*.json") in sources
+    assert (tmp_path / "strata" / "runtime", "*.server.log") in sources
+    # the runtime folder also holds the control token: only its logs are copied
+    assert all(p.endswith(".log") for d, p in sources if d.name == "runtime")
+    home_default = strata_log_sources({})[0][0]
+    assert home_default == Path.home() / ".local" / "state" / "strata" / "launch"
+
+
+def test_fetch_strata_metrics_sends_the_key_and_returns_none_when_down() -> None:
+    import http.server
+    import threading
+
+    from colab_llm.strata_engine import fetch_strata_metrics
+
+    seen: dict[str, str | None] = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            seen["path"], seen["auth"] = self.path, self.headers.get("Authorization")
+            body = json.dumps({"totals": {"output_tokens": 3}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        port = srv.server_address[1]
+        assert fetch_strata_metrics(port, "k1") == {"totals": {"output_tokens": 3}}
+        assert seen == {"path": "/metrics", "auth": "Bearer k1"}
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert fetch_strata_metrics(port, "k1", timeout=0.5) is None

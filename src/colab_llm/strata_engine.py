@@ -383,3 +383,35 @@ def start_strata_server(
             stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,  # an unread PIPE would block
         )  # fmt: skip
     return StrataServer(launcher, binary, env, port, host=host)
+
+
+def strata_log_sources(environ: Mapping[str, str] | None = None) -> list[tuple[Path, str]]:
+    """(folder, glob) pairs of the logs strata keeps in its state folder.
+
+    launch/ holds each launch's run config (<name>.json), setup log and engine log
+    (<name>.engine.log: load, expert tiers, per-request speed); runtime/ holds the server
+    log (<profile>.server.log) next to the control token, so only *.server.log is taken there.
+    """
+    env = os.environ if environ is None else environ
+    state = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "strata"
+    return [
+        (state / "launch", "*.log"),
+        (state / "launch", "*.json"),
+        (state / "runtime", "*.server.log"),
+    ]
+
+
+def fetch_strata_metrics(
+    port: int, api_key: str, host: str = "127.0.0.1", timeout: float = 4.0
+) -> dict | None:
+    """GET /metrics (the Monitor tab's JSON: engine, totals, requests, hardware), or None if down."""
+    req = urllib.request.Request(
+        f"http://{host}:{port}/metrics",
+        headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None

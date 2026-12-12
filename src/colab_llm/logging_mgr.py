@@ -8,7 +8,7 @@ import os
 import re
 import threading
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -383,6 +383,10 @@ def _atomic_write_text(dest: Path, content: str) -> None:
     os.replace(tmp_path, dest)
 
 
+# shortcut: copies only the last 20 MB of an engine log; stream it if longer runs need the start too
+_EXTERNAL_LOG_MAX_BYTES = 20 * 1024 * 1024
+
+
 class SessionLogManager:
     """Manage per-run live SSD logs, redaction, structured summaries, and persistent sync."""
 
@@ -415,6 +419,9 @@ class SessionLogManager:
         self._resource_snapshots: dict[str, dict[str, Any]] = {}
         self._metrics_lock = threading.Lock()
         self._finalized = False
+        self._external_logs: list[tuple[Path, str, str]] = []
+        self._engine_metrics_source: Callable[[], Mapping[str, Any] | None] | None = None
+        self._engine_metrics: dict[str, Any] | None = None
 
         self._live_dir.mkdir(parents=True, exist_ok=True)
         if register_atexit:
@@ -434,7 +441,12 @@ class SessionLogManager:
 
     @property
     def server_log_path(self) -> Path:
-        return self._live_dir / "llama-server.log"
+        return self._live_dir / f"{self._server_log_stem}.log"
+
+    @property
+    def _server_log_stem(self) -> str:
+        # strata launch writes only its start-up report here; the engine's own logs are copied in
+        return "strata-launch" if self._metadata.engine == "strata" else "llama-server"
 
     @property
     def cloudflared_log_path(self) -> Path:
@@ -465,14 +477,50 @@ class SessionLogManager:
         )
 
     def next_server_log_path(self) -> Path:
-        """Rotate an existing llama-server.log to llama-server.restart-N.log and return a clean path."""
+        """Rotate an existing server log to <stem>.restart-N.log and return a clean path."""
         target = self.server_log_path
+        stem = self._server_log_stem
         if target.exists():
             idx = 1
-            while (self._live_dir / f"llama-server.restart-{idx}.log").exists():
+            while (self._live_dir / f"{stem}.restart-{idx}.log").exists():
                 idx += 1
-            os.replace(target, self._live_dir / f"llama-server.restart-{idx}.log")
+            os.replace(target, self._live_dir / f"{stem}.restart-{idx}.log")
         return target
+
+    def add_external_logs(self, directory: Path, pattern: str, prefix: str = "") -> None:
+        """Copy files matching directory/pattern into the run logs (as prefix+name) at every sync."""
+        source = (Path(directory), pattern, prefix)
+        if source not in self._external_logs:  # a re-run of the notebook cell registers it again
+            self._external_logs.append(source)
+
+    def set_engine_metrics_source(self, source: Callable[[], Mapping[str, Any] | None]) -> None:
+        """Read the engine's own metrics at every sync; None (engine gone) keeps the last reading."""
+        self._engine_metrics_source = source
+
+    def _refresh_engine_data(self) -> None:
+        for directory, pattern, prefix in self._external_logs:
+            if not directory.is_dir():
+                continue
+            for src in sorted(directory.glob(pattern)):
+                try:
+                    raw = src.read_bytes()[-_EXTERNAL_LOG_MAX_BYTES:]
+                    text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+                    text = redact_text(text, self._secrets)
+                    _atomic_write_text(self._live_dir / f"{prefix}{src.name}", text)
+                except OSError:
+                    continue  # best effort: a log that vanished mid-copy is not worth failing the sync
+        if self._engine_metrics_source is None:
+            return
+        try:
+            reading = self._engine_metrics_source()
+        except Exception:  # noqa: BLE001 - the engine may be gone at the final sync
+            reading = None
+        if reading:
+            self._engine_metrics = dict(reading)
+            _atomic_write_text(
+                self._live_dir / "engine_metrics.json",
+                redact_text(json.dumps(self._engine_metrics, indent=2) + "\n", self._secrets),
+            )
 
     def set_llama_cmd(self, cmd: Sequence[str]) -> None:
         """Store the redacted llama-server CLI command."""
@@ -581,6 +629,15 @@ class SessionLogManager:
             "hardware": self._hardware_profile,
             "resource_snapshots": dict(self._resource_snapshots),
             "request_metrics": request_summary,
+            "engine_metrics": (
+                {
+                    k: self._engine_metrics[k]
+                    for k in ("engine", "totals")
+                    if k in self._engine_metrics
+                }
+                if self._engine_metrics is not None
+                else None
+            ),
         }
 
     def sync(
@@ -589,6 +646,7 @@ class SessionLogManager:
         status: RunStatus | None = None,
     ) -> bool:
         """Write run_summary.json, copy redacted logs to mirror_dir, and update runs_index.jsonl."""
+        self._refresh_engine_data()
         summary = self.build_summary(status=status)
         summary_json = redact_text(
             json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets
@@ -630,6 +688,7 @@ class SessionLogManager:
         status: RunStatus | None = None,
     ) -> Path:
         """Update run_summary.json in live_dir and write a redacted .zip archive of all live files."""
+        self._refresh_engine_data()
         summary = self.build_summary(status=status)
         summary_json = redact_text(
             json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets

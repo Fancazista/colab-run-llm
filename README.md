@@ -294,6 +294,8 @@ When `ENABLE_ANALYTICS = True`, `SessionLogManager` writes structured, redacted 
 - **Automatic RAM-aware tuning** — `detect_system_ram_gb()` automatically injects `--cache-ram 0` on low-RAM runtimes (`< 24 GB`, e.g. Colab Free T4) and runs `prewarm_ple_page_cache()` for `--ple` tables on High-RAM runtimes (`>= size_gb + 16 GB`).
 - **`runs_index.jsonl`** — append-only cross-run index written at `startup` and `final` sync when `LOG_STORAGE == "drive"`.
 - **`session_events.jsonl`** — timestamped lifecycle and timing events.
+- **Server log** — `llama-server.log` for llama.cpp; for Strata, `strata-launch.log` holds the `strata launch` start-up report.
+- **Strata's own logs** (`ENGINE = "strata"`) — at every sync the run folder gets redacted copies of Strata's state-folder files, prefixed `strata-`: the run config (`<name>.json`), setup log, engine log (`<name>.engine.log`: load, expert tiers, per-request speed) and server log (`<profile>.server.log`), the last 20 MB of each. `engine_metrics.json` keeps the latest `GET /metrics` reading (engine, totals, recent requests, hardware), and `run_summary.json` gets its `engine` and `totals` under `engine_metrics`. Strata's API request monitor, the only part that keeps prompts, stays off and is never read.
 
 Throughput aggregation uses token-weighted averages (`sum(tokens) / sum(ms / 1000)`) and filters out ultra-short samples (`MIN_PROMPT_MS = 50.0`, `MIN_EVAL_MS = 50.0`, `MIN_THROUGHPUT_TOKENS = 2`) to prevent skewed tok/s spikes.
 
