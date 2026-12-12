@@ -59,8 +59,6 @@ tiers:
       supported: false
       reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
 strata:
-  family: qwen4-35b-a3b
-  build_prefix: ""
   tiers:
     t4_16gb:
       single:

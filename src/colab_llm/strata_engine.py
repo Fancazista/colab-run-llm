@@ -164,10 +164,7 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
     """
     files = [*model_res.shard_paths, model_res.mtp_path]
     sources = [Path(f) for f in files if f is not None]
-    links = [
-        (src, re.sub(r"-abliterated(?=\.strata$)", "", src.name, flags=re.IGNORECASE))
-        for src in sources
-    ]
+    links = [(src, src.name) for src in sources]
     # ISTA GSQ-RCO repos publish shard 1 only; the last shard is the shared ngram PLE table.
     m = _SHARD_RE.search(Path(model_res.shard_paths[-1]).name)
     if m and model_res.ple_path is not None and int(m.group(1)) == int(m.group(2)) - 1:
@@ -221,9 +218,14 @@ def build_strata_launch_cmd(
         raise ValueError(
             f"Profile {profile.model_id!r} was not resolved for strata (engine='strata')"
         )
+    model_path_arg = model_dir
+    if cfg.family is None and cfg.build is None and model_dir.is_dir():
+        strata_files = sorted(model_dir.glob("*.strata"))
+        if len(strata_files) == 1:
+            model_path_arg = strata_files[0]
     cmd = [
         str(binary), "launch",
-        "--model-path", str(model_dir),
+        "--model-path", str(model_path_arg),
         "--custom-label", profile.model_id.replace("/", "--"),  # names a settings file
         "--data-dir", str(data_dir),
         "--context", str(profile.ctx_per_slot),  # strata gives every slot the whole --context
@@ -280,6 +282,44 @@ def build_strata_env(
     if needs_cuda12(gpu):
         env["STRATA_CUDA"] = "12"
     return env
+
+
+def ensure_strata_tokenizer(
+    hf_repo: str,
+    data_dir: Path,
+    model_id: str,
+    family_slug: str = "qwen4-35b-a3b",
+    hf_token: str | None = None,
+) -> Path:
+    """Download tokenizer/ from hf_repo into Strata's custom pack dir and materialize vocab.json."""
+    slug = re.sub(r"[^a-z0-9]+", "-", model_id.lower()).strip("-")
+    pack_dir = data_dir / "packs" / f"{family_slug}-custom-{slug}"
+    tok_dir = pack_dir / "tokenizer"
+    vocab_path = tok_dir / "vocab.json"
+    if not vocab_path.is_file():
+        from huggingface_hub import snapshot_download
+
+        pack_dir.mkdir(parents=True, exist_ok=True)
+        snapshot_download(
+            hf_repo,
+            allow_patterns=["tokenizer/*"],
+            local_dir=str(pack_dir),
+            token=hf_token,
+        )
+        tok_json_path = tok_dir / "tokenizer.json"
+        if not vocab_path.is_file() and tok_json_path.is_file():
+            tok_model = json.loads(tok_json_path.read_text(encoding="utf-8")).get("model", {})
+            if "vocab" in tok_model:
+                vocab_path.write_text(
+                    json.dumps(tok_model["vocab"], ensure_ascii=False), encoding="utf-8"
+                )
+            merges_path = tok_dir / "merges.txt"
+            if not merges_path.is_file() and "merges" in tok_model:
+                lines = [
+                    " ".join(m) if isinstance(m, list) else str(m) for m in tok_model["merges"]
+                ]
+                merges_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return tok_dir
 
 
 def write_strata_run_defaults(
