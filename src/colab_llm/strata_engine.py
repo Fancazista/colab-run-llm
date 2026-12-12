@@ -262,10 +262,10 @@ def build_strata_launch_cmd(
         # shortcut: 32 GB stands for "the 20 GiB Q8_0 PLE table + strata's 8 GiB cannot sit in RAM";
         # there strata reads it direct, measured at 10 MB/s on Colab (prompts trip the stall watchdog)
         cmd.extend(["--set", "ple-io=mmap"])
-        # the engine checks RAM before its expert arena only when it can parse the cgroup files; on Colab
-        # it cannot, allocated the 9 GiB arena blindly and was OOM-killed: map the experts instead
-        # (page cache the kernel can drop; the VRAM expert cache still holds the hot ones)
-        cmd.extend(["--set", "mmap-experts=on"])
+        # strata-q4-lite (.strata native packs) has no --mmap-experts flag and fits Compact in VRAM;
+        # only the GGUF engine uses --mmap-experts to avoid a 9 GiB RAM expert arena on T4 Free.
+        if model_path_arg.suffix.lower() != ".strata":
+            cmd.extend(["--set", "mmap-experts=on"])
     for setting in cfg.set_args:
         cmd.extend(["--set", setting])
     return cmd
