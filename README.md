@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-**Serve large GGUF LLMs on Google Colab behind a secure, keepalive-protected OpenAI-compatible endpoint — with fast local-SSD startup, hardware-calibrated YAML profiles, and zero-overhead telemetry.**
+**Turn a Google Colab GPU into a private, OpenAI-compatible endpoint for 26B–35B GGUF models, served by `llama.cpp` or [Strata](https://github.com/Niko1221/Strata) behind a Cloudflare Quick Tunnel — with fast local-SSD startup, per-GPU YAML profiles, an SSE keepalive proxy, and redacted telemetry.**
 
 [Architecture](#architecture--how-it-works) ·
 [Notebook Cells](#notebook-structure-notebookscolab_serveipynb) ·
@@ -15,12 +15,13 @@
 [Tests](#local-development--testing) ·
 [License](#license--third-party-notices)
 
-`colab-run-llm` solves the practical failure modes of running heavy local LLMs (26B–35B) on Google Colab for agentic coding clients (`pi`, Hermes Agent, or any OpenAI-compatible SDK):
+`colab-run-llm` is a Colab notebook plus a small Python package. You pick a model and an engine, run the cells, and get an HTTPS URL and an API key to paste into an agentic coding client (`pi`, Hermes Agent, DeepSeek Harness, or any OpenAI-compatible SDK). It solves the practical failure modes of running heavy local LLMs on Colab:
 
-- **No `ECONNRESET` during long prefills:** a stdlib HTTP/SSE keepalive proxy flushes `200 text/event-stream` immediately and emits `: keepalive` comments every 15s so Cloudflare Quick Tunnel does not drop idle connections while `llama-server` processes large prompts.
-- **Fast cold startup:** downloads GGUF weights via `hf_xet` directly to Colab's local `/content` SSD (avoiding Google Drive FUSE bottlenecks), fetches `llama-server`, `cloudflared`, and model shards in parallel, pre-starts `cloudflared` to hide DNS propagation, and skips warmup.
+- **Two inference engines, one setup:** `ENGINE = "llama.cpp"` (default, every profile) runs `llama-server`; `ENGINE = "strata"` runs the [Strata](https://github.com/Niko1221/Strata) engine headless for profiles that support it. Downloads, proxy, tunnel, watchdog, logs and client configs are shared, see [Inference Engines](#inference-engines-llamacpp-or-strata).
+- **No `ECONNRESET` during long prefills:** a stdlib HTTP/SSE keepalive proxy flushes `200 text/event-stream` immediately and emits `: keepalive` comments every 15s so Cloudflare Quick Tunnel does not drop idle connections while the engine processes large prompts.
+- **Fast cold startup:** downloads GGUF weights via `hf_xet` directly to Colab's local `/content` SSD (avoiding Google Drive FUSE bottlenecks), fetches the engine, `cloudflared`, and model shards in parallel, pre-starts `cloudflared` to hide DNS propagation, and skips warmup where it can.
 - **VRAM-calibrated profiles:** detects the attached NVIDIA GPU via `nvidia-smi` and resolves a JSON-Schema-validated YAML profile for the exact GPU tier and concurrency mode (`single` or `parallel`).
-- **Mandatory authentication & secret redaction:** every session is protected by a Bearer API key (from Colab Secrets or CSPRNG), passed only via `LLAMA_API_KEY`, and redacted across all logs, summaries, and `.zip` exports.
+- **Mandatory authentication & secret redaction:** every session is protected by a Bearer API key (from Colab Secrets or CSPRNG), passed to the engine only through its environment (`LLAMA_API_KEY` or `STRATA_API_KEY`), and redacted across all logs, summaries, and `.zip` exports.
 
 ---
 
@@ -50,9 +51,12 @@
                  | http://127.0.0.1:18080
                  v
 +----------------------------------+
-|   llama-server (llama.cpp)       |
-|   127.0.0.1:18080 (server.py)    |
-|   - Auth via LLAMA_API_KEY env   |
+|   Inference engine (ENGINE)      |
+|   127.0.0.1:18080                |
+|   - llama-server (server.py)     |
+|     auth via LLAMA_API_KEY env   |
+|   - or Strata (strata_engine.py) |
+|     auth via STRATA_API_KEY env  |
 |   - Auto-tuned YAML profile      |
 +----------------------------------+
 ```
@@ -90,11 +94,11 @@ The notebook is organized into 8 cells (**Cell 0** through **Cell 6** in order, 
 | **Cell 0** | Bootstrap Repository & Dependencies | Shallow-clones `REPO_URL` at branch `REPO_BRANCH` (default `main`; on re-run it fetches that branch and checks it out) into `/content/colab-run-llm`, installs missing Python packages (`PyYAML`, `jsonschema`, `huggingface_hub`), and adds `src/` to `sys.path`. Optionally reads `GITHUB_TOKEN` from Colab Secrets for private forks. |
 | **Cell 1** | Session Parameters | Declares all runtime knobs: `MODEL_SLUG`, `MODE` (`single` / `parallel`), `ENGINE` (`llama.cpp` / `strata`, see [Inference Engines](#inference-engines-llamacpp-or-strata)), `STRATA_VERSION` (`latest` or a tag like `v0.2.29`), `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` (`drive` / `none`), `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` (`cached_or_latest` / `latest`), `PORT` (`18080`), `PROXY_PORT` (`18081`), `MAX_INPUT_TOKENS` (`0` = disabled), `MASK_API_KEY` (`True`), `ENABLE_VISION` (`True`; set `False` to skip `mmproj` download/load on text/coding workloads), `ENABLE_CONTROL_VECTOR` (`True`; set `False` to skip control vector download/load), and `ENABLE_BACKEND_SAMPLING` (`True`; `--backend-sampling` GPU sampling, auto-falls back to CPU when unsupported). |
 | **Cell 2** | Storage Setup, Detect GPU & Resolve Profile | Conditionally mounts Google Drive **only** when `USE_DRIVE` is `True` or (`ENABLE_ANALYTICS` is `True` and `LOG_STORAGE == "drive"`). Runs `detect_gpu()`, `resolve_profile()`, and `load_session_secrets()`, then initializes `SessionLogManager` (or sets `log_mgr = None` when `ENABLE_ANALYTICS = False`). |
-| **Cell 3** | Prepare Binaries & GGUF Model | Uses `ThreadPoolExecutor(max_workers=3)` to resolve `llama-server` (Drive cache -> official Ubuntu CUDA 12.8 precompiled release -> CMake source build), fetch `cloudflared` and pre-start the Quick Tunnel, and download/stage GGUF shards. |
-| **Cell 4** | Start `llama-server`, Keepalive Proxy & Tunnel | Launches `llama-server` on `127.0.0.1:18080` and `KeepaliveProxyServer` on `127.0.0.1:18081`, reuses the pre-started tunnel, polls `/health` + authenticated `/v1/models`, verifies public tunnel auth (`401` unauthenticated, `200` with Bearer), and prints ready-to-paste `update_clients.py`, `pi`, and `Hermes` config snippets. |
-| **Cell 5** | Watchdog Keep-Alive Loop | Runs `SessionWatchdog` every 15s, independently restarting `llama-server` (with log rotation `llama-server.restart-N.log`), `cloudflared`, or `KeepaliveProxyServer` if any process exits. Syncs logs periodically (every 20 cycles) and runs `log_mgr.finalize(status="stopped")` on interrupt. |
+| **Cell 3** | Prepare Binaries & GGUF Model | Uses `ThreadPoolExecutor(max_workers=3)` to resolve the engine (`llama-server`: Drive cache -> official Ubuntu CUDA 12.8 precompiled release -> CMake source build; Strata: installed binary -> Drive cache -> upstream `install.sh`), fetch `cloudflared` and pre-start the Quick Tunnel, and download/stage GGUF shards. A re-run stops the earlier tunnel first and does not copy already-staged files again. |
+| **Cell 4** | Start the Engine, Keepalive Proxy & Tunnel | Launches the selected engine on `127.0.0.1:18080` and `KeepaliveProxyServer` on `127.0.0.1:18081`, reuses the pre-started tunnel, polls `/health` + authenticated `/v1/models`, verifies public tunnel auth (`401` unauthenticated, `200` with Bearer), and prints ready-to-paste `update_clients.py`, `pi`, `Hermes` and DeepSeek Harness config snippets. A re-run stops the earlier proxy and engine and waits for them to exit before reusing their ports. |
+| **Cell 5** | Watchdog Keep-Alive Loop | Runs `SessionWatchdog` every 15s, independently restarting the engine (with log rotation `<server log>.restart-N.log`), `cloudflared`, or `KeepaliveProxyServer` if any process exits. Syncs logs periodically (every 20 cycles) and runs `log_mgr.finalize(status="stopped")` on interrupt; restarted processes are handed back to the notebook so Cell 7 and re-runs stop the live ones. |
 | **Cell 6** | Download Redacted Reports & Logs (`.zip`) | Optional on-demand export via `log_mgr.export_redacted_zip()` and `google.colab.files.download()`. Automatically skipped with a notice when `ENABLE_ANALYTICS = False`. |
-| **Cell 7** | Stop Inference Backend | Optional: `server_proc.terminate()` stops `llama-server` or the Strata server (`strata launch --stop`). Proxy and tunnel stay up; re-run Cell 4 to start the backend again. |
+| **Cell 7** | Stop Inference Backend | Optional: `stop_server(server_proc)` stops `llama-server` or the Strata server (`strata launch --stop`) and waits until it has exited (killing it after 30 s). Proxy and tunnel stay up; re-run Cell 4 to start the backend again. |
 
 ### Inference Engines (`llama.cpp` or Strata)
 
@@ -102,15 +106,19 @@ The notebook is organized into 8 cells (**Cell 0** through **Cell 6** in order, 
 
 | `ENGINE` | Backend | Notes |
 | :--- | :--- | :--- |
-| `llama.cpp` (default) | `llama-server` | Unchanged behavior. |
-| `strata` | [Strata](https://github.com/Niko1221/Strata), headless (`strata launch --no-tui`) | Installed with the upstream `install.sh` into `~/.local`. With a pinned `STRATA_VERSION` it is cached on Drive as `bin/strata/<tag>.tar.gz`. |
+| `llama.cpp` (default) | `llama-server` | Works with every profile. |
+| `strata` | [Strata](https://github.com/Niko1221/Strata), headless (`strata launch --no-tui`) | Installed with the upstream `install.sh` into `~/.local`. A pinned `STRATA_VERSION` must match the installed version exactly and is cached on Drive as `bin/strata/<tag>.tar.gz`. |
+
+**Which one to pick:** on a T4 Free runtime with `ista-daslab/qwen4-35b-a3b-gsq-rco` (IQ2_S), Strata generated about 1.8× faster than `llama-server` (≈48 vs ≈26 tok/s output) in one session each. The trade-off: its first launch prepares the model for several minutes, and the first long prompt is slower while the expert cache warms up. Use `llama.cpp` for every other profile, for vision and control vectors, or when startup time matters most.
 
 How the Strata backend runs (`src/colab_llm/strata_engine.py`):
 
 - **Compatible profiles:** only profiles with a `strata:` section (currently `ista-daslab/qwen4-35b-a3b-gsq-rco`). Any other profile stops Cell 2 with the list of compatible ones, before downloading.
-- **Model files:** the shards (plus an MTP file, when the profile downloads one) are hardlinked into `/content/strata-model/<model_id>` and passed with `--model-path`. Strata does not need the llama.cpp MTP sidecar: for Qwen4 it builds its own drafter at install, and `--mtp auto` decides whether it runs. A GSQ-RCO repo publishes only shard 1, so its `ngram/` PLE table is linked under the missing shard-2 name; the llama.cpp `mmproj` is neither downloaded nor linked (Strata reads pictures with its own reader). The build is labelled `<owner>--<model>` and `/v1/models` also lists the profile's `model_id` through `run-defaults.json` `aliases`. Strata never downloads the model. It writes its prepared pack to `/content/strata-data`, and the first launch can take several minutes, so the readiness timeout is 1800 s.
+- **Model files:** the shards (plus an MTP file, when the profile downloads one) are hardlinked into `/content/strata-model/<model_id>` and passed with `--model-path`. Strata does not need the llama.cpp MTP sidecar: for Qwen4 it builds its own drafter at install, and `--mtp auto` decides whether it runs. A GSQ-RCO repo publishes only shard 1, so its `ngram/` PLE table is linked under the missing shard-2 name; the llama.cpp `mmproj` is neither downloaded nor linked (Strata reads pictures with its own reader). The build is labelled `<owner>--<model>` and `/v1/models` also lists the profile's `model_id` through `run-defaults.json` `aliases`. Strata never downloads the model. It writes its prepared pack to `/content/strata-data` (up to twice the shard size; staging to the SSD reserves the part not written yet, and Cell 4 warns when the disk is short), and the first launch can take several minutes, so the readiness timeout is 1800 s.
 - **Launch:** `--access local --port <PORT> --api-key-env STRATA_API_KEY --no-tui --yes --restart`, so the key never appears on the command line and a re-run of Cell 4 replaces an earlier server. Old cards (V100) and NVIDIA drivers older than 580 get `STRATA_CUDA=12`. Profile `sampling` defaults go to `~/.config/strata/run-defaults.json`.
-- **Liveness:** `strata launch` detaches. The watchdog therefore treats the server as dead only after three port checks fail in a row (about 45 s), then re-runs the same command.
+- **Low-RAM runtimes (< 32 GB, e.g. T4 Free):** the launch adds `--set STRATA_RAM_KEEP_GIB=<5..8>` (20% of RAM left free), `--set ple-io=mmap` and `--set mmap-experts=on`, so experts are read through the page cache instead of a 9 GiB RAM arena that would get the process OOM-killed. Settings already in the profile's `set` list win.
+- **Liveness:** `strata launch` detaches. The watchdog therefore treats the server as dead only after its port has stayed closed for 45 s, then re-runs the same command.
+- **Logs:** Strata's own engine, setup and server logs and its `/metrics` totals are copied into the run logs, see [Telemetry](#telemetry-metrics--zero-overhead-mode).
 - **Not used with Strata:** control vectors, the llama.cpp autotune flags and the CUDA JIT cache.
 
 `strata:` section schema: optional `family` and `build_prefix` name Strata's own build (`--family qwen4-35b-a3b --model GSQ-RCO-<quant>`), so Strata takes the files from the folder by the names its catalog pins; then per tier and mode, like `tiers:` (a missing tier means "not supported on Strata"): `quant`, `fallback_quant`, `context` (total tokens shared by all slots; Strata gets `context / parallel` per slot, because every Strata slot reserves the whole `--context`), `kv` (`int8`/`q4_0`/`k8v4`/`fp16`/`fp8`), `parallel`, `mtp` (`on`/`off`/`auto`), `tune` (`quick`/`thorough`/`skip`), `effort` (`off`/`low`/`high`/`xhigh`), `set` (extra `NAME=value` engine settings for `--set`), `estimated_vram_gb`. Strata flags and settings are documented offline in `.agents/skills/strata/`.
@@ -221,7 +229,7 @@ Every profile is automatically audited against these hard rules:
 - **Anti-OOM VRAM margins:** `estimated_vram_gb` must leave at least `2.0 GiB` free on `t4_16gb` (15.0 GiB usable), `v100_16gb` (16.0 GiB), `l4_24gb` (22.5 GiB); `2.5 GiB` on `a100_40gb` (39.5 GiB); `3.0 GiB` on `a100_80gb` / `h100_80gb` (79.5 GiB).
 - **Never hardcode dynamic flags** in `extra_flags`: `--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb` are computed at runtime by `src/colab_llm/autotune.py`.
 - **No `-ot` regexes:** use `--n-cpu-moe <N>` for MoE CPU offloading.
-- **No Strata-only flags:** `--cvec-mode` is rejected (unsupported by upstream `llama-server`).
+- **No flags upstream `llama-server` lacks:** `--cvec-mode` is rejected.
 - **L4 batch sizing:** supported `l4_24gb` modes must explicitly set `-b` and `-ub` in `extra_flags`.
 
 #### 4. Sync & Verify
@@ -236,13 +244,15 @@ uv run --extra dev pytest                # validates schema, guardrails, storage
 
 #### Bundled Agent Skills (`.agents/skills/`)
 
-This repository ships two reusable agent skills compatible with Antigravity, Claude Code, and `pi`:
+This repository ships three reusable agent skills compatible with Antigravity, Claude Code, and `pi`:
 
 - **`.agents/skills/hf-gguf-colab-audit/`** (`SKILL.md` + editable `references/trusted_owners.yaml` + CLI scripts):
   - `scripts/discover_hf_ecosystem.py`: queries trusted HF GGUF owners in parallel and ranks `weights`, `mmproj`, `mtp`, and `ple` artifacts with user overrides (`--variant base|uncensored|any`, `--goal balanced|max_speed|max_quality|max_context`, `--extra-owners`, `--extra-repos`, `--prefer-owners`, `--prefer-repos`, `--exclude-owners`, `--strict-owners`).
   - `scripts/inspect_gguf_header.py`: parses GGUF v3 headers via HTTP Range requests for exact Resident VRAM vs lazy PLE breakdowns, plus `--check-compat <mmproj|mtp|ple>` to validate cross-repo compositions.
 - **`.agents/skills/llama-cpp/`** (`SKILL.md` + `references/`):
   - Complete offline mirror of `ggml-org/llama.cpp` documentation: `references/cli-flags-complete.md` (all 368 CLI flags and 164 `LLAMA_ARG_*` env vars extracted directly from `common/arg.cpp`), `references/server.md`, `references/docs/` (MoE cache, speculative decoding, multimodal, function calling, build/backends), and `references/tools/` (`cvector-generator`, `fit-params`, `quantize`, `llama-bench`, etc.). Used to verify exact `llama-server` flags without guessing from memory.
+- **`.agents/skills/strata/`** (`SKILL.md` + `references/`):
+  - Offline Strata reference: terminal and engine CLI flags, the full environment-variable list, and the upstream docs (models, backends, serving, tuning). Used to check `strata launch` flags and `--set` settings against the engine's documented behavior.
 
 ---
 
@@ -253,7 +263,7 @@ This repository ships two reusable agent skills compatible with Antigravity, Cla
 1. Click the **Open In Colab** badge at the top of this README.
 2. Select a GPU runtime (**Runtime → Change runtime type** — L4 or A100 recommended; enable High-RAM on T4/L4 for `openuncensored/qwen4-35b-a3b` and `orcarouter/qwen4-35b-a3b`).
 3. *(Optional)* Add `LLM_API_KEY` (and `HF_TOKEN` for gated repos) in Colab's **Secrets** sidebar. If `LLM_API_KEY` is omitted, an ephemeral key is generated automatically (set `MASK_API_KEY = False` in Cell 1 to print it).
-4. Pick your storage/telemetry preset in **Cell 1**:
+4. In **Cell 1**, pick `MODEL_SLUG`, `MODE` and `ENGINE` (`llama.cpp`, or `strata` for a profile that supports it), then your storage/telemetry preset:
 
 | Preset | `USE_DRIVE` | `ENABLE_ANALYTICS` | `LOG_STORAGE` | Drive OAuth? | Behavior |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -290,7 +300,7 @@ uv run scripts/update_clients.py \
 When `ENABLE_ANALYTICS = True`, `SessionLogManager` writes structured, redacted telemetry under `/content/logs/<run_id>/` (and mirrors it to `/content/drive/MyDrive/colab-llm/logs/runs/<run_id>/` when `LOG_STORAGE == "drive"`):
 
 - **`requests_metrics.jsonl`** — one JSON record per inference request (`schema_version: 1`): `endpoint`, `model`, `stream`, `status_code`, `ttft_ms` (triggered on first `content`, `reasoning_content`, `tool_calls`, `function_call`, or `text` chunk), `total_duration_ms`, `cached_input_tokens`, `prompt_eval_tokens`, `input_tokens_total`, `output_tokens`, `cache_hit_rate_pct`, `prompt_eval_ms`, `eval_ms`, `prompt_eval_tok_s`, `eval_tok_s`, `finish_reason`, `client_disconnected`.
-- **`run_summary.json`** — session metadata, static `hardware` profile (CPU, RAM, GPU, disk), `resource_snapshots` (`startup`, `after_server_ready`, `before_stop`), redacted `llama_cmd`, per-phase startup timings (`cell0_bootstrap`, `llama_bin`, `cloudflared_bin`, `tunnel_prestart`, `model_download`, `model_stage`, `cell3_total`, `server_ready`, `tunnel_auth`, `cell4_total`), runtime counters (`server_restarts`, `tunnel_restarts`, `proxy_restarts`, `upstream_errors`, `sse_keepalives`, `client_disconnects`), parsed `llama_metrics` (including MTP `mtp_accepted_tokens_total`, `mtp_generated_tokens_total`, `mtp_acceptance_rate_avg`, `mtp_mean_len_avg`), and aggregated `request_metrics`.
+- **`run_summary.json`** — session metadata, static `hardware` profile (CPU, RAM, GPU, disk), `resource_snapshots` (`startup`, `after_server_ready`, `before_stop`), redacted `llama_cmd` (the engine command line, `llama-server` or `strata launch`), per-phase startup timings (`cell0_bootstrap`, `llama_bin` / `strata_bin`, `cloudflared_bin`, `tunnel_prestart`, `model_download`, `model_stage`, `cell3_total`, `server_ready`, `tunnel_auth`, `cell4_total`), runtime counters (`server_restarts`, `tunnel_restarts`, `proxy_restarts`, `upstream_errors`, `sse_keepalives`, `client_disconnects`), parsed `llama_metrics` (including MTP `mtp_accepted_tokens_total`, `mtp_generated_tokens_total`, `mtp_acceptance_rate_avg`, `mtp_mean_len_avg`), aggregated `request_metrics`, and for Strata `engine_metrics`.
 - **Automatic RAM-aware tuning** — `detect_system_ram_gb()` automatically injects `--cache-ram 0` on low-RAM runtimes (`< 24 GB`, e.g. Colab Free T4) and runs `prewarm_ple_page_cache()` for `--ple` tables on High-RAM runtimes (`>= size_gb + 16 GB`).
 - **`runs_index.jsonl`** — append-only cross-run index written at `startup` and `final` sync when `LOG_STORAGE == "drive"`.
 - **`session_events.jsonl`** — timestamped lifecycle and timing events.
@@ -319,16 +329,17 @@ It reliably produces a long, self-contained HTML/JS output that exercises sustai
 colab-run-llm/
 ├── .agents/skills/
 │   ├── hf-gguf-colab-audit/        # Agent skill for cross-repo HF GGUF & Colab tier audits
-│   └── llama-cpp/                  # Offline llama.cpp reference skill (368 CLI flags, server/tool docs)
+│   ├── llama-cpp/                  # Offline llama.cpp reference skill (368 CLI flags, server/tool docs)
+│   └── strata/                     # Offline Strata reference skill (CLI flags, env vars, upstream docs)
 ├── .githooks/
 │   └── pre-commit                  # Local ruff format/lint pre-commit hook
 ├── .github/workflows/test.yml      # GitHub Actions CI (pytest, notebook AST/outputs, skill CLI checks)
 ├── LICENSE                         # MIT License
 ├── pyproject.toml                  # Package metadata, dependencies, pytest config
 ├── notebooks/
-│   └── colab_serve.ipynb           # 7-cell Google Colab serving notebook (Cell 0 -> Cell 6)
+│   └── colab_serve.ipynb           # Google Colab serving notebook (Cell 0 -> Cell 6, optional Cell 7)
 ├── profiles/
-│   ├── schema.json                 # JSON Schema (Draft 2020-12) for model profiles
+│   ├── schema.json                 # JSON Schema (Draft 2020-12) for model profiles (incl. optional strata: section)
 │   ├── abiray/                     # Abiray HF owner profiles (qwen4-35b-a3b-uncensored-i1)
 │   ├── alesha-pro/                 # alesha-pro HF owner profiles (qwen4-35b-a3b-gsq-rco-uncensored)
 │   ├── atomicchat/                 # AtomicChat HF owner profiles (qwen4-35b-a3b-uncensored)
@@ -352,13 +363,14 @@ colab-run-llm/
 │   ├── profiles.py                 # YAML profile loader, JSON Schema validator, resolver
 │   ├── proxy.py                    # Stdlib HTTP/SSE KeepaliveProxyServer & telemetry collector
 │   ├── secrets_mgr.py              # Colab Secrets / env / CSPRNG secret loader & redactor
-│   ├── server.py                   # llama-server CLI builder, env setup, launcher & healthcheck
+│   ├── server.py                   # llama-server CLI builder, env setup, launcher, healthcheck & stop_server
 │   ├── storage.py                  # HF GGUF single/split resolver, hf_xet download & SSD staging
+│   ├── strata_engine.py            # Strata install/cache, model folder, launch command, server handle, logs & metrics
 │   └── tunnel.py                   # cloudflared Quick Tunnel launcher, auth verifier & SessionWatchdog
-└── tests/                          # Unit test suite (14 test modules: core modules, profile audits, notebook & skills)
+└── tests/                          # Unit test suite (16 test modules: core modules, Strata, profile audits, notebook & skills)
 ```
 
-**Tech Stack:** Python 3.10+, `llama.cpp` (`llama-server`), `cloudflared`, `huggingface_hub` + `hf_xet`, `PyYAML`, `jsonschema`, `uv`, `pytest`.
+**Tech Stack:** Python 3.10+, `llama.cpp` (`llama-server`), Strata, `cloudflared`, `huggingface_hub` + `hf_xet`, `PyYAML`, `jsonschema`, `uv`, `pytest`.
 
 ---
 
@@ -386,6 +398,7 @@ This repository is licensed under the **MIT License** — see [LICENSE](LICENSE)
 `colab-run-llm` does **not** redistribute any compiled binaries or model weights. Runtime components downloaded during Colab execution remain subject to their respective licenses and terms:
 
 - **[`llama.cpp` / `llama-server`](https://github.com/ggml-org/llama.cpp)** — MIT License
+- **[Strata](https://github.com/Niko1221/Strata)** — MIT License
 - **[`cloudflared`](https://github.com/cloudflare/cloudflared)** — Apache-2.0 License
 - **GGUF model weights on Hugging Face** — subject to each model's and author's respective license
 - **Google Colab** — subject to the [Google Colab Terms of Service](https://research.google.com/colaboratory/faq.html)
