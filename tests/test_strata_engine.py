@@ -152,6 +152,7 @@ def test_launch_cmd_exact_order():
         "--output", "json",
         # without the build named, launch identifies files by a table that has no Qwen4 GGUF
         "--family", "qwen4-35b-a3b", "--model", "GSQ-RCO-IQ2_S",
+        "--set", "STRATA_SPEC_COST=1",
     ]  # fmt: skip
 
 

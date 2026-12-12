@@ -100,13 +100,19 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         START_MARKER,
         f"### Included Models ({len(profiles)})",
         "",
-        "| Model Slug (`<owner>/<model>`) | Variant | Arch | Tier Support | Vision | Control Vector | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |",
-        "| :--- | :---: | :---: | :--- | :---: | :---: | :--- | :--- |",
+        "| Model Slug (`<owner>/<model>`) | Variant | Arch | Engines | Tier Support | Vision | Control Vector | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |",
+        "| :--- | :---: | :---: | :---: | :--- | :---: | :---: | :--- | :--- |",
     ]
     for p in profiles:
         slug = p["model_id"]
         variant = VARIANT_LABELS.get(p.get("variant", ""), f"`{p.get('variant', 'unknown')}`")
         arch = f"**{p['architecture'].upper()}**"
+        strata_tiers = (p.get("strata") or {}).get("tiers") or {}
+        has_strata = any(
+            m["single"].get("supported") or m["parallel"].get("supported")
+            for m in strata_tiers.values()
+        )
+        engines = "`llama.cpp`, `strata`" if has_strata else "`llama.cpp`"
         tiers_str = _tier_summary(p["tiers"])
         vision = f"Yes (`{p['mmproj_filename']}`)" if p.get("mmproj_filename") else "No"
         if p.get("control_vector_filename"):
@@ -123,7 +129,7 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         s = p["sampling"]
         sampling = f"`{s['temp']} / {s['top_p']} / {s['top_k']} / {s['min_p']}`"
         lines.append(
-            f"| `{slug}` | {variant} | {arch} | {tiers_str} | {vision} | {cvec} | {hf_repo} | {sampling} |"
+            f"| `{slug}` | {variant} | {arch} | {engines} | {tiers_str} | {vision} | {cvec} | {hf_repo} | {sampling} |"
         )
 
     lines.extend(

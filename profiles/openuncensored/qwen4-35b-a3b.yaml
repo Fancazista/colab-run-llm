@@ -60,7 +60,7 @@ tiers:
       quant: Q4_K_M
       fallback_quant: null
       ngl: 99
-      ctx_size: 65536
+      ctx_size: 131072
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -69,19 +69,19 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
-      - '22'
+      - '18'
       - --no-mmproj-offload
       - -b
       - '1024'
       - -ub
       - '256'
-      estimated_vram_gb: 12.6
+      estimated_vram_gb: 13.8
     parallel:
       supported: true
       quant: Q4_K_M
       fallback_quant: null
       ngl: 99
-      ctx_size: 65536
+      ctx_size: 131072
       parallel: 2
       continuous_batching: true
       cache_reuse: 256
@@ -90,13 +90,13 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
-      - '24'
+      - '20'
       - --no-mmproj-offload
       - -b
       - '1024'
       - -ub
       - '256'
-      estimated_vram_gb: 12.5
+      estimated_vram_gb: 13.8
   l4_24gb:
     single:
       supported: true
@@ -151,7 +151,7 @@ tiers:
       quant: Q6_K
       fallback_quant: Q4_K_M
       ngl: 99
-      ctx_size: 262144
+      ctx_size: 524288
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -168,7 +168,7 @@ tiers:
       - draft-mtp
       - --spec-draft-n-max
       - '3'
-      estimated_vram_gb: 34.5
+      estimated_vram_gb: 37.0
     parallel:
       supported: true
       quant: Q6_K
@@ -287,3 +287,122 @@ tiers:
       - '2'
       estimated_vram_gb: 51.2
 mmproj_repo: unsloth/Qwen4-35B-A3B-GGUF
+strata:
+  family: qwen4-35b-a3b
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: Q4_K_M
+        context: 65536
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 12.6
+      parallel:
+        supported: true
+        quant: Q4_K_M
+        context: 65536
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.5
+    v100_16gb:
+      single:
+        supported: true
+        quant: Q4_K_M
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 13.8
+      parallel:
+        supported: true
+        quant: Q4_K_M
+        context: 131072
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 13.8
+    l4_24gb:
+      single:
+        supported: true
+        quant: Q4_K_M
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 20.5
+      parallel:
+        supported: true
+        quant: Q4_K_M
+        context: 131072
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 20.2
+    a100_40gb:
+      single:
+        supported: true
+        quant: Q6_K
+        context: 524288
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 37.0
+        fallback_quant: Q4_K_M
+      parallel:
+        supported: true
+        quant: Q6_K
+        context: 262144
+        kv: int8
+        parallel: 3
+        mtp: auto
+        estimated_vram_gb: 34.8
+        fallback_quant: Q4_K_M
+    a100_80gb:
+      single:
+        supported: true
+        quant: Q8_0
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 60.7
+        fallback_quant: Q6_K
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: Q8_0
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 51.2
+        fallback_quant: Q6_K
+        set:
+        - prefill=8192
+    h100_80gb:
+      single:
+        supported: true
+        quant: Q8_0
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 60.7
+        fallback_quant: Q6_K
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: Q8_0
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 51.2
+        fallback_quant: Q6_K
+        set:
+        - prefill=8192

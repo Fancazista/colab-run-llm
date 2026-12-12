@@ -174,14 +174,14 @@ tiers:
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: f16
+      cache_type_v: f16
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
-      estimated_vram_gb: 37.3
+      - '2048'
+      estimated_vram_gb: 42.0
     parallel:
       supported: true
       quant: Q8_0
@@ -196,9 +196,9 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 38.0
   h100_80gb:
     single:
@@ -211,14 +211,14 @@ tiers:
       continuous_batching: false
       cache_reuse: null
       flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
+      cache_type_k: f16
+      cache_type_v: f16
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
-      estimated_vram_gb: 37.3
+      - '2048'
+      estimated_vram_gb: 42.0
     parallel:
       supported: true
       quant: Q8_0
@@ -233,7 +233,7 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 38.0

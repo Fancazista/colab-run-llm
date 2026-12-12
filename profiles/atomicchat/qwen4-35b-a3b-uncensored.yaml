@@ -172,7 +172,7 @@ tiers:
       quant: AD-Q4_K_M
       fallback_quant: AD-IQ3_S
       ngl: 99
-      ctx_size: 524288
+      ctx_size: 1048576
       parallel: 3
       continuous_batching: true
       cache_reuse: 256
@@ -188,7 +188,7 @@ tiers:
       - draft-mtp
       - --spec-draft-n-max
       - '2'
-      estimated_vram_gb: 30.8
+      estimated_vram_gb: 36.0
   a100_80gb:
     single:
       supported: true
@@ -279,3 +279,128 @@ tiers:
       - --spec-draft-n-max
       - '2'
       estimated_vram_gb: 46.4
+strata:
+  family: qwen4-35b-a3b
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: AD-IQ3_S
+        context: 65536
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 12.3
+        fallback_quant: AD-Q4_K_M
+      parallel:
+        supported: true
+        quant: AD-IQ3_S
+        context: 65536
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.4
+        fallback_quant: AD-Q4_K_M
+    v100_16gb:
+      single:
+        supported: true
+        quant: AD-IQ3_S
+        context: 65536
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 13.0
+        fallback_quant: AD-Q4_K_M
+      parallel:
+        supported: true
+        quant: AD-IQ3_S
+        context: 65536
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 13.1
+        fallback_quant: AD-Q4_K_M
+    l4_24gb:
+      single:
+        supported: true
+        quant: AD-IQ3_S
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 20.4
+        fallback_quant: AD-Q4_K_M
+      parallel:
+        supported: true
+        quant: AD-IQ3_S
+        context: 131072
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 20.0
+        fallback_quant: AD-Q4_K_M
+    a100_40gb:
+      single:
+        supported: true
+        quant: AD-Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 35.5
+        fallback_quant: AD-IQ3_S
+      parallel:
+        supported: true
+        quant: AD-Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 3
+        mtp: auto
+        estimated_vram_gb: 36.0
+        fallback_quant: AD-IQ3_S
+    a100_80gb:
+      single:
+        supported: true
+        quant: AD-Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 45.9
+        fallback_quant: AD-IQ3_S
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: AD-Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 46.4
+        fallback_quant: AD-IQ3_S
+        set:
+        - prefill=8192
+    h100_80gb:
+      single:
+        supported: true
+        quant: AD-Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 45.9
+        fallback_quant: AD-IQ3_S
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: AD-Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 46.4
+        fallback_quant: AD-IQ3_S
+        set:
+        - prefill=8192

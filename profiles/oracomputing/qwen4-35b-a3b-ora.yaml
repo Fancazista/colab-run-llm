@@ -2,10 +2,9 @@ model_id: oracomputing/qwen4-35b-a3b-ora
 hf_repo: oracomputing/Qwen4-35B-A3B-Ora-GGUF
 architecture: moe
 variant: base
-notes: >-
-  Ora Computing calibrated GGUF of Qwen4-35B-A3B (3.5bpw = 99.7% accuracy, 2.6bpw = 97.9% accuracy).
-  Both quants ship as 2-shard GGUF (weights + 10.73 GiB n-gram PLE table) with built-in MTP
-  (blk.40, nextn_predict_layers=1) and native mmproj-Qwen4-35B-A3B-BF16.gguf.
+notes: Ora Computing calibrated GGUF of Qwen4-35B-A3B (3.5bpw = 99.7% accuracy, 2.6bpw
+  = 97.9% accuracy). Both quants ship as 2-shard GGUF (weights + 10.73 GiB n-gram
+  PLE table) with built-in MTP (blk.40, nextn_predict_layers=1) and native mmproj-Qwen4-35B-A3B-BF16.gguf.
   Requires Colab High-RAM for --lazy-mode off (handled automatically by autotune.py).
 filename_contains: null
 mmproj_filename: mmproj-Qwen4-35B-A3B-BF16.gguf
@@ -14,7 +13,7 @@ reasoning:
   supported: true
   thinking_format: qwen-chat-template
   level_map:
-    "off": "off"
+    'off': 'off'
     low: low
     high: high
     xhigh: xhigh
@@ -24,7 +23,7 @@ sampling:
   top_k: 20
   min_p: 0.0
 sampling_by_thinking_level:
-  "off":
+  'off':
     temp: 0.7
     top_p: 0.8
     top_k: 20
@@ -308,3 +307,128 @@ tiers:
       - -ub
       - '2048'
       estimated_vram_gb: 39.8
+strata:
+  family: qwen4-35b-a3b
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: 2.6bpw
+        context: 131072
+        kv: q4_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 12.8
+        fallback_quant: 3.5bpw
+      parallel:
+        supported: true
+        quant: 2.6bpw
+        context: 131072
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.8
+        fallback_quant: 3.5bpw
+    v100_16gb:
+      single:
+        supported: true
+        quant: 2.6bpw
+        context: 262144
+        kv: q4_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 13.7
+        fallback_quant: 3.5bpw
+      parallel:
+        supported: true
+        quant: 2.6bpw
+        context: 196608
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 13.7
+        fallback_quant: 3.5bpw
+    l4_24gb:
+      single:
+        supported: true
+        quant: 3.5bpw
+        context: 524288
+        kv: q4_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 19.4
+        fallback_quant: 2.6bpw
+      parallel:
+        supported: true
+        quant: 3.5bpw
+        context: 524288
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 19.8
+        fallback_quant: 2.6bpw
+    a100_40gb:
+      single:
+        supported: true
+        quant: 3.5bpw
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 32.1
+        fallback_quant: 2.6bpw
+      parallel:
+        supported: true
+        quant: 3.5bpw
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 32.8
+        fallback_quant: 2.6bpw
+    a100_80gb:
+      single:
+        supported: true
+        quant: 3.5bpw
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 39.1
+        fallback_quant: 2.6bpw
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: 3.5bpw
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 39.8
+        fallback_quant: 2.6bpw
+        set:
+        - prefill=8192
+    h100_80gb:
+      single:
+        supported: true
+        quant: 3.5bpw
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 39.1
+        fallback_quant: 2.6bpw
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: 3.5bpw
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 39.8
+        fallback_quant: 2.6bpw
+        set:
+        - prefill=8192

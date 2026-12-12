@@ -292,3 +292,128 @@ tiers:
       - --spec-draft-n-max
       - '2'
       estimated_vram_gb: 44.0
+strata:
+  family: qwen4-35b-a3b
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: IQ2_S
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 13.0
+        fallback_quant: Q2_K_XL
+      parallel:
+        supported: true
+        quant: IQ2_S
+        context: 131072
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.7
+        fallback_quant: Q2_K_XL
+    v100_16gb:
+      single:
+        supported: true
+        quant: IQ2_S
+        context: 131072
+        kv: q4_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 13.8
+        fallback_quant: Q2_K_XL
+      parallel:
+        supported: true
+        quant: IQ2_S
+        context: 131072
+        kv: q4_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 13.9
+        fallback_quant: Q2_K_XL
+    l4_24gb:
+      single:
+        supported: true
+        quant: IQ3_XXS
+        context: 262144
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 18.3
+        fallback_quant: IQ2_S
+      parallel:
+        supported: true
+        quant: IQ3_XXS
+        context: 262144
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 18.4
+        fallback_quant: IQ2_S
+    a100_40gb:
+      single:
+        supported: true
+        quant: Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 33.5
+        fallback_quant: IQ3_XXS
+      parallel:
+        supported: true
+        quant: Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 34.0
+        fallback_quant: IQ3_XXS
+    a100_80gb:
+      single:
+        supported: true
+        quant: Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 43.6
+        fallback_quant: IQ3_XXS
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 44.0
+        fallback_quant: IQ3_XXS
+        set:
+        - prefill=8192
+    h100_80gb:
+      single:
+        supported: true
+        quant: Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 43.6
+        fallback_quant: IQ3_XXS
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: Q4_K_M
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 44.0
+        fallback_quant: IQ3_XXS
+        set:
+        - prefill=8192

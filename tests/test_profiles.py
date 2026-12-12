@@ -144,7 +144,7 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
     p_a40 = resolve_profile("orcarouter/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
     assert p_a40.quant == "Mix-33G"
     assert p_a40.fallback_quant == "Mix-31G"
-    assert p_a40.ctx_size == 262144
+    assert p_a40.ctx_size == 524288
     assert p_a40.ngl == 99
     assert p_a40.extra_flags == (
         "-b",
@@ -156,7 +156,7 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
         "--spec-draft-n-max",
         "2",
     )
-    assert p_a40.estimated_vram_gb == 34.5
+    assert p_a40.estimated_vram_gb == 37.0
 
     p_a80 = resolve_profile("orcarouter/qwen4-35b-a3b", a100_80, "single", PROFILES_DIR)
     assert p_a80.quant == "Mix-33G"
@@ -213,7 +213,7 @@ def test_inkling_profiles_across_t4_l4_and_a100():
     p_a80 = resolve_profile("davidau/inkling-2-mini-26b", a100_80, "single", PROFILES_DIR)
     assert p_a80.quant == "Q8_0"
     assert p_a80.ctx_size == 524288
-    assert p_a80.extra_flags == ("-b", "4096", "-ub", "1024")
+    assert p_a80.extra_flags == ("-b", "8192", "-ub", "2048")
 
 
 def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
@@ -291,7 +291,7 @@ def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
     )
     assert prof_a80_single.quant == "Q8_0"
     assert prof_a80_single.ctx_size == 262144
-    assert prof_a80_single.extra_flags == (*mtp_flags, "-b", "4096", "-ub", "1024")
+    assert prof_a80_single.extra_flags == (*mtp_flags, "-b", "8192", "-ub", "2048")
     assert prof_a80_single.mmproj_filename == "mmproj-F16.gguf"
 
 
@@ -357,7 +357,7 @@ def test_glm47_flash_profile_across_tiers():
         "davidau/glm-4.7-flash-heretic-neo-code", a100_80, "single", PROFILES_DIR
     )
     assert p_a80.ctx_size == 202752
-    assert p_a80.cache_type_k == "q8_0"
+    assert p_a80.cache_type_k == "f16"
 
 
 def test_deepseek_v4_pro_qwen35_9b_profile_across_tiers():
@@ -451,7 +451,7 @@ def test_openuncensored_qwen4_profile_across_tiers():
     assert (
         "--n-cpu-moe" in p_v100_par.extra_flags and "--no-mmproj-offload" in p_v100_par.extra_flags
     )
-    assert p_v100_par.estimated_vram_gb == 12.5
+    assert p_v100_par.estimated_vram_gb == 13.8
 
     p_l4 = resolve_profile("openuncensored/qwen4-35b-a3b", l4, "single", PROFILES_DIR)
     assert p_l4.quant == "Q4_K_M"
@@ -469,7 +469,7 @@ def test_openuncensored_qwen4_profile_across_tiers():
     p_a40 = resolve_profile("openuncensored/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
     assert p_a40.quant == "Q6_K"
     assert p_a40.fallback_quant == "Q4_K_M"
-    assert p_a40.ctx_size == 262144
+    assert p_a40.ctx_size == 524288
     assert p_a40.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"
     assert p_a40.extra_flags == (
         "-b",
@@ -481,7 +481,7 @@ def test_openuncensored_qwen4_profile_across_tiers():
         "--spec-draft-n-max",
         "3",
     )
-    assert p_a40.estimated_vram_gb == 34.5
+    assert p_a40.estimated_vram_gb == 37.0
 
     p_a40_par = resolve_profile("openuncensored/qwen4-35b-a3b", a100_40, "parallel", PROFILES_DIR)
     assert p_a40_par.mtp_filename == "mtp-Qwen4-35B-A3B-Uncensored-Q8_0.gguf"

@@ -77,3 +77,14 @@ def test_profile_schema_and_guardrails(profile_path: str) -> None:
                 assert "-b" in extra_flags and "-ub" in extra_flags, (
                     f"{profile_path} {tier}.{mode}: l4_24gb must specify -b and -ub"
                 )
+
+    strata = data.get("strata")
+    if strata is not None:
+        for tier, modes in strata["tiers"].items():
+            for mode, cfg in modes.items():
+                if not cfg.get("supported"):
+                    continue
+                margin = USABLE_VRAM[tier] - cfg["estimated_vram_gb"]
+                assert margin >= MIN_MARGIN[tier], (
+                    f"{profile_path} strata.{tier}.{mode}: margin {margin:.2f} GiB < {MIN_MARGIN[tier]} GiB"
+                )

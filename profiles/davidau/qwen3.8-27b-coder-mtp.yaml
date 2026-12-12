@@ -169,9 +169,9 @@ tiers:
       - --spec-draft-n-max
       - '4'
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 39.5
     parallel:
       supported: true
@@ -191,9 +191,9 @@ tiers:
       - --spec-draft-n-max
       - '4'
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 46.0
   h100_80gb:
     single:
@@ -214,9 +214,9 @@ tiers:
       - --spec-draft-n-max
       - '4'
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 39.5
     parallel:
       supported: true
@@ -236,8 +236,8 @@ tiers:
       - --spec-draft-n-max
       - '4'
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 46.0
 mmproj_filename: mmproj-F16.gguf

@@ -47,7 +47,11 @@ def test_resolve_strata_maps_tier_fields():
     )  # strata never checked Q2_K_XL
     assert p.ctx_per_slot == 65536
     assert p.strata == StrataTierConfig(
-        kv="int8", mtp="auto", family="qwen4-35b-a3b", build="GSQ-RCO-IQ2_S"
+        kv="int8",
+        mtp="auto",
+        set_args=("STRATA_SPEC_COST=1",),
+        family="qwen4-35b-a3b",
+        build="GSQ-RCO-IQ2_S",
     )
     assert p.extra_flags == ()
     assert p.mtp_filename is None
@@ -88,4 +92,16 @@ def test_schema_rejects_strata_set_without_equals(tmp_path: Path):
 
 
 def test_list_strata_profiles():
-    assert list_strata_profiles(PROFILES_DIR) == [ISTA]
+    expected = [
+        "abiray/qwen4-35b-a3b-uncensored-i1",
+        "atomicchat/qwen4-35b-a3b-uncensored",
+        "bartowski/openuncensored-qwen4-35b-a3b",
+        "davidau/inkling-2-mini-26b",
+        "davidau/qwen4-35b-a3b-turbo-brilliance-200x",
+        "dealignai/qwen4-35b-a3b-uncensored",
+        "ista-daslab/qwen4-35b-a3b-gsq-rco",
+        "openuncensored/qwen4-35b-a3b",
+        "oracomputing/qwen4-35b-a3b-ora",
+        "orcarouter/qwen4-35b-a3b",
+    ]
+    assert list_strata_profiles(PROFILES_DIR) == expected

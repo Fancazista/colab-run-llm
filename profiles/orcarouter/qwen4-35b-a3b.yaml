@@ -58,7 +58,7 @@ tiers:
       quant: Mix-31G
       fallback_quant: Mix-33G
       ngl: 99
-      ctx_size: 65536
+      ctx_size: 131072
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -67,13 +67,13 @@ tiers:
       cache_type_v: q8_0
       extra_flags:
       - --n-cpu-moe
-      - '20'
+      - '16'
       - --no-mmproj-offload
       - -b
       - '1024'
       - -ub
       - '256'
-      estimated_vram_gb: 12.2
+      estimated_vram_gb: 13.8
     parallel:
       supported: true
       quant: Mix-31G
@@ -150,7 +150,7 @@ tiers:
       quant: Mix-33G
       fallback_quant: Mix-31G
       ngl: 99
-      ctx_size: 262144
+      ctx_size: 524288
       parallel: 1
       continuous_batching: false
       cache_reuse: null
@@ -166,7 +166,7 @@ tiers:
       - draft-mtp
       - --spec-draft-n-max
       - '2'
-      estimated_vram_gb: 34.5
+      estimated_vram_gb: 37.0
       mtp_repo: ggml-org/Qwen4-35B-A3B-GGUF
       mtp_filename: mtp-Qwen4-35B-A3B-Q8_0.gguf
     parallel:
@@ -293,3 +293,128 @@ tiers:
       mtp_filename: mtp-Qwen4-35B-A3B-Q8_0.gguf
 mmproj_repo: ggml-org/Qwen4-35B-A3B-GGUF
 mmproj_filename: mmproj-Qwen4-35B-A3B-Q8_0.gguf
+strata:
+  family: qwen4-35b-a3b
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: Mix-31G
+        context: 65536
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 12.2
+        fallback_quant: Mix-33G
+      parallel:
+        supported: true
+        quant: Mix-31G
+        context: 65536
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.8
+        fallback_quant: Mix-33G
+    v100_16gb:
+      single:
+        supported: true
+        quant: Mix-31G
+        context: 131072
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 13.8
+        fallback_quant: Mix-33G
+      parallel:
+        supported: true
+        quant: Mix-31G
+        context: 65536
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 12.8
+        fallback_quant: Mix-33G
+    l4_24gb:
+      single:
+        supported: true
+        quant: Mix-31G
+        context: 196608
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 20.5
+        fallback_quant: Mix-33G
+      parallel:
+        supported: true
+        quant: Mix-31G
+        context: 131072
+        kv: int8
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 20.2
+        fallback_quant: Mix-33G
+    a100_40gb:
+      single:
+        supported: true
+        quant: Mix-33G
+        context: 524288
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 37.0
+        fallback_quant: Mix-31G
+      parallel:
+        supported: true
+        quant: Mix-33G
+        context: 262144
+        kv: int8
+        parallel: 3
+        mtp: auto
+        estimated_vram_gb: 35.0
+        fallback_quant: Mix-31G
+    a100_80gb:
+      single:
+        supported: true
+        quant: Mix-33G
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 52.2
+        fallback_quant: Mix-31G
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: Mix-33G
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 45.9
+        fallback_quant: Mix-31G
+        set:
+        - prefill=8192
+    h100_80gb:
+      single:
+        supported: true
+        quant: Mix-33G
+        context: 1048576
+        kv: int8
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 52.2
+        fallback_quant: Mix-31G
+        set:
+        - prefill=8192
+      parallel:
+        supported: true
+        quant: Mix-33G
+        context: 1048576
+        kv: int8
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 45.9
+        fallback_quant: Mix-31G
+        set:
+        - prefill=8192

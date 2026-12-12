@@ -178,9 +178,9 @@ tiers:
       cache_type_v: f16
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 28.0
     parallel:
       supported: true
@@ -196,9 +196,9 @@ tiers:
       cache_type_v: f16
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 28.6
   h100_80gb:
     single:
@@ -215,9 +215,9 @@ tiers:
       cache_type_v: f16
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 28.0
     parallel:
       supported: true
@@ -233,7 +233,7 @@ tiers:
       cache_type_v: f16
       extra_flags:
       - -b
-      - '4096'
+      - '8192'
       - -ub
-      - '1024'
+      - '2048'
       estimated_vram_gb: 28.6
