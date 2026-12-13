@@ -130,7 +130,7 @@ How the Strata backend runs (`src/colab_llm/strata_engine.py`):
 All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging Face repo owner** to prevent collisions across quantizers/maintainers of the same base model) and are validated against `profiles/schema.json` across 6 GPU tiers (`t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`) and 2 modes (`single`, `parallel`).
 
 <!-- PROFILES_TABLE_START -->
-### Included Models (17)
+### Included Models (19)
 
 | Model Slug (`<owner>/<model>`) | Variant | Arch | Engines | Tier Support | Vision | Control Vector | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |
 | :--- | :---: | :---: | :---: | :--- | :---: | :---: | :--- | :--- |
@@ -151,6 +151,8 @@ All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging
 | `oracomputing/qwen4-35b-a3b-ora` | `base` | **MOE** | `llama.cpp` | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-Qwen4-35B-A3B-BF16.gguf`) | No | [`oracomputing/Qwen4-35B-A3B-Ora-GGUF`](https://huggingface.co/oracomputing/Qwen4-35B-A3B-Ora-GGUF) | `1.0 / 0.95 / 20 / 0.0` |
 | `orcarouter/qwen4-35b-a3b` | `abliterated` | **MOE** | `llama.cpp` | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-Qwen4-35B-A3B-Q8_0.gguf`) | No | [`orcarouter/Qwen4-35B-A3B-abliterated-GGUF`](https://huggingface.co/orcarouter/Qwen4-35B-A3B-abliterated-GGUF) | `0.6 / 0.95 / 20 / 0.0` |
 | `sc117/qwen4-35b-a3b-abliterated-strata` | `abliterated` | **MOE** | `strata` | All 6 tiers (`t4_16gb` → `h100_80gb`) | No | No | [`SC117/Qwen4-35B-A3B-abliterated-Strata`](https://huggingface.co/SC117/Qwen4-35B-A3B-abliterated-Strata) | `0.7 / 0.95 / 20 / 0.0` |
+| `unsloth/medgemma-2-26b-a4b-it` | `base` | **MOE** | `llama.cpp` | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-F16.gguf`) | No | [`unsloth/medgemma-2-26B-A4B-it-GGUF`](https://huggingface.co/unsloth/medgemma-2-26B-A4B-it-GGUF) | `1.0 / 0.95 / 64 / 0.0` |
+| `unsloth/medgemma-2-e4b-it` | `base` | **DENSE** | `llama.cpp` | All 6 tiers (`t4_16gb` → `h100_80gb`) | Yes (`mmproj-F16.gguf`) | No | [`unsloth/medgemma-2-E4B-it-GGUF`](https://huggingface.co/unsloth/medgemma-2-E4B-it-GGUF) | `1.0 / 0.95 / 64 / 0.0` |
 
 ### Key Tier Configurations (`single` / `parallel`)
 
@@ -175,6 +177,8 @@ All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging
 | **`oracomputing/qwen4-35b-a3b-ora`** | **S:** `2.6bpw`, 128k, `q4_0` KV, full GPU, MTP, ~12.8 GB<br>**P (2):** `2.6bpw`, 128k, `q4_0` KV, `--n-cpu-moe 2`, MTP, ~12.8 GB | **S:** `3.5bpw`, 512k, `q4_0` KV, full GPU, MTP, ~19.4 GB<br>**P (2):** `3.5bpw`, 512k, `q4_0` KV, full GPU, MTP, ~19.8 GB | **S:** `3.5bpw`, 1M, `q8_0` KV, full GPU, MTP, ~32.1 GB<br>**P (4):** `3.5bpw`, 1M, `q8_0` KV, full GPU, MTP, ~32.8 GB | **S:** `3.5bpw`, 1M, `f16` KV, full GPU, MTP, ~39.1 GB<br>**P (4):** `3.5bpw`, 1M, `f16` KV, full GPU, MTP, ~39.8 GB |
 | **`orcarouter/qwen4-35b-a3b`** | **S:** `Mix-31G`, 64k, `q8_0` KV, `--n-cpu-moe 20`, ~12.2 GB<br>**P (2):** `Mix-31G`, 64k, `q8_0` KV, `--n-cpu-moe 18`, ~12.8 GB | **S:** `Mix-31G`, 192k, `q8_0` KV, `--n-cpu-moe 2`, MTP, ~20.5 GB<br>**P (2):** `Mix-31G`, 128k, `q8_0` KV, `--n-cpu-moe 4`, ~20.2 GB | **S:** `Mix-33G`, 512k, `q8_0` KV, full GPU, MTP, ~37.0 GB<br>**P (3):** `Mix-33G`, 256k, `q8_0` KV, full GPU, MTP, ~35.0 GB | **S:** `Mix-33G`, 1M, `f16` KV, full GPU, MTP, ~52.2 GB<br>**P (4):** `Mix-33G`, 1M, `q8_0` KV, full GPU, MTP, ~45.9 GB |
 | **`sc117/qwen4-35b-a3b-abliterated-strata`** | **S:** `Compact`, 128k, `int8` KV, Strata, MTP, ~12.5 GB<br>**P (2):** `Compact`, 128k, `q4_0` KV, Strata, MTP, ~12.6 GB | **S:** `Compact`, 512k, `int8` KV, Strata, MTP, ~17.5 GB<br>**P (2):** `Compact`, 512k, `int8` KV, Strata, MTP, ~18.0 GB | **S:** `Balanced`, 1M, `int8` KV, Strata, MTP, ~33.0 GB<br>**P (4):** `Balanced`, 1M, `int8` KV, Strata, MTP, ~34.0 GB | **S:** `Ultra`, 1M, `int8` KV, Strata, MTP, ~38.0 GB<br>**P (4):** `Ultra`, 1M, `int8` KV, Strata, MTP, ~39.0 GB |
+| **`unsloth/medgemma-2-26b-a4b-it`** | **S:** `UD-Q4_K_XL`, 128k, `q8_0` KV, `--n-cpu-moe 12`, ~12.7 GB<br>**P (2):** `UD-Q4_K_XL`, 128k, `q8_0` KV, `--n-cpu-moe 13`, ~12.5 GB | **S:** `UD-Q6_K_XL`, 128k, `q8_0` KV, `--n-cpu-moe 6`, ~20.2 GB<br>**P (2):** `UD-Q5_K_XL`, 128k, `q8_0` KV, `--n-cpu-moe 4`, ~20.1 GB | **S:** `UD-Q8_K_XL`, 256k, `f16` KV, full GPU, ~33.8 GB<br>**P (3):** `UD-Q8_K_XL`, 256k, `q8_0` KV, full GPU, ~31.7 GB | **S:** `BF16`, 256k, `f16` KV, full GPU, ~55.9 GB<br>**P (4):** `BF16`, 256k, `f16` KV, full GPU, ~56.7 GB |
+| **`unsloth/medgemma-2-e4b-it`** | **S:** `UD-Q8_K_XL`, 128k, `f16` KV, full GPU, ~10.9 GB<br>**P (2):** `UD-Q8_K_XL`, 128k, `q8_0` KV, full GPU, ~9.7 GB | **S:** `BF16`, 128k, `f16` KV, full GPU, ~14.7 GB<br>**P (3):** `BF16`, 128k, `q8_0` KV, full GPU, ~13.6 GB | **S:** `BF16`, 128k, `f16` KV, full GPU, ~15.2 GB<br>**P (4):** `BF16`, 128k, `f16` KV, full GPU, ~16.5 GB | **S:** `BF16`, 128k, `f16` KV, full GPU, ~16.0 GB<br>**P (8):** `BF16`, 128k, `f16` KV, full GPU, ~18.5 GB |
 <!-- PROFILES_TABLE_END -->
 
 ### Adding a New Model

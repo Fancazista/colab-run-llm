@@ -16,7 +16,7 @@ PROFILES_DIR = Path("profiles")
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
     yaml_files = sorted(PROFILES_DIR.rglob("*.yaml"))
-    assert len(yaml_files) == 17
+    assert len(yaml_files) == 19
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
         rel_slug = profile_path.relative_to(PROFILES_DIR).with_suffix("").as_posix()
@@ -45,6 +45,8 @@ def test_list_available_profiles_returns_sorted_namespaced_slugs():
         "oracomputing/qwen4-35b-a3b-ora",
         "orcarouter/qwen4-35b-a3b",
         "sc117/qwen4-35b-a3b-abliterated-strata",
+        "unsloth/medgemma-2-26b-a4b-it",
+        "unsloth/medgemma-2-e4b-it",
     ]
 
 
