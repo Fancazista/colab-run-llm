@@ -29,6 +29,14 @@ def load_trusted_owners(path: Path = DEFAULT_REGISTRY_PATH) -> list[dict[str, An
     return [dict(item) for item in data["owners"] if isinstance(item, dict) and item.get("owner")]
 
 
+def load_trusted_repos(path: Path = DEFAULT_REGISTRY_PATH) -> list[str]:
+    """Load trusted HF repo IDs from the registry YAML."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("trusted_repos"), list):
+        return []
+    return [str(r).strip() for r in data["trusted_repos"] if isinstance(r, str) and "/" in r]
+
+
 def classify_gguf_files(paths: Sequence[str]) -> dict[str, list[str]]:
     """Classify repository GGUF paths into weights, mmproj, mtp, and ple buckets."""
     buckets: dict[str, list[str]] = {"weights": [], "mmproj": [], "mtp": [], "ple": []}
@@ -248,6 +256,12 @@ def main(argv: list[str] | None = None) -> int:
             owner_variants[o.lower()] = "base"
 
     candidate_repo_ids: set[str] = set(_parse_csv(args.extra_repos))
+    if not args.strict_owners and args.registry.is_file():
+        q = args.query.strip().lower()
+        for repo_id in load_trusted_repos(args.registry):
+            owner = repo_id.split("/", 1)[0].lower()
+            if owner not in exclude and (not q or q in repo_id.lower()):
+                candidate_repo_ids.add(repo_id)
     with ThreadPoolExecutor(max_workers=4) as pool:
         futs = {pool.submit(_query_owner_repos, owner, args.query): owner for owner in owners}
         for fut in as_completed(futs):

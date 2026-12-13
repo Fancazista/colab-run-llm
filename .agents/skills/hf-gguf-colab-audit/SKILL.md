@@ -18,7 +18,7 @@ Design empirically verified, cross-repo `llama-server` configurations across all
 ## 5-Phase Workflow
 
 ### Phase 1A: Cross-Repo Ecosystem Discovery
-1. Run the bundled discovery script against `references/trusted_owners.yaml` (plus any user overrides):
+1. Run the bundled discovery script against `references/trusted_owners.yaml` (which includes both trusted `owners` and curated `trusted_repos` from `profiles/`):
    ```bash
    uv run --no-project --with pyyaml python .agents/skills/hf-gguf-colab-audit/scripts/discover_hf_ecosystem.py \
      --query "<BaseModel>" --variant any|base|uncensored --goal balanced|max_speed|max_quality|max_context
