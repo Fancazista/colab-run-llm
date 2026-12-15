@@ -5,9 +5,11 @@ import pytest
 
 from colab_llm.tunnel import (
     SessionWatchdog,
+    _doh_resolve_a,
     build_cloudflared_cmd,
     extract_trycloudflare_url,
     start_quick_tunnel,
+    verify_or_restart_quick_tunnel,
     verify_tunnel_auth,
 )
 
@@ -283,3 +285,105 @@ def test_start_quick_tunnel_retries_early_exit_and_succeeds(
     assert proc is not None
     assert attempts["count"] == 2
     assert sleeps == [1.0]
+
+
+def test_verify_tunnel_auth_fails_fast_when_process_exited():
+    dead_proc = MagicMock()
+    dead_proc.poll.return_value = 1
+    dead_proc.returncode = 1
+    sleeps: list[float] = []
+
+    with pytest.raises(RuntimeError, match="cloudflared exited with code 1"):
+        verify_tunnel_auth(
+            "https://alpha-beta-gamma.trycloudflare.com",
+            api_key="valid-key",
+            http_get=lambda url, headers, timeout_s: (0, {}),
+            timeout_s=45.0,
+            poll_interval_s=1.0,
+            sleep_fn=sleeps.append,
+            process=dead_proc,
+        )
+    assert sleeps == []
+
+
+def test_verify_or_restart_quick_tunnel_restarts_on_timeout():
+    stale_proc = MagicMock()
+    stale_proc.poll.return_value = None
+    fresh_proc = MagicMock()
+    fresh_proc.poll.return_value = None
+
+    restart_calls = {"count": 0}
+
+    def fake_restart():
+        restart_calls["count"] += 1
+        return fresh_proc, "https://fresh-url.trycloudflare.com"
+
+    def fake_get(url: str, headers: dict[str, str], timeout_s: float):
+        if "stale-url" in url:
+            return (0, {})
+        if headers.get("Authorization") == "Bearer valid-key":
+            return (200, {"data": [{"id": "model-1"}]})
+        return (401, {})
+
+    proc, url, payload = verify_or_restart_quick_tunnel(
+        stale_proc,
+        "https://stale-url.trycloudflare.com",
+        api_key="valid-key",
+        restart_tunnel=fake_restart,
+        http_get=fake_get,
+        timeout_s=0.0,
+        poll_interval_s=0.1,
+        sleep_fn=lambda _: None,
+    )
+    assert proc is fresh_proc
+    assert url == "https://fresh-url.trycloudflare.com"
+    assert payload == {"data": [{"id": "model-1"}]}
+    assert restart_calls["count"] == 1
+    stale_proc.terminate.assert_called_once()
+
+
+def test_verify_or_restart_quick_tunnel_does_not_restart_on_security_failure():
+    proc = MagicMock()
+    proc.poll.return_value = None
+    restart = MagicMock()
+
+    with pytest.raises(RuntimeError, match="without authentication"):
+        verify_or_restart_quick_tunnel(
+            proc,
+            "https://stale-url.trycloudflare.com",
+            api_key="valid-key",
+            restart_tunnel=restart,
+            http_get=lambda url, headers, timeout_s: (200, {}),
+            timeout_s=5.0,
+            sleep_fn=lambda _: None,
+        )
+    restart.assert_not_called()
+
+
+def test_doh_resolve_a_parses_cloudflare_json(monkeypatch: pytest.MonkeyPatch):
+    import json
+
+    payload = json.dumps(
+        {
+            "Status": 0,
+            "Answer": [
+                {"name": "demo.trycloudflare.com", "type": 5, "data": "cname.example."},
+                {"name": "demo.trycloudflare.com", "type": 1, "data": "104.16.1.2"},
+            ],
+        }
+    ).encode("utf-8")
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return payload
+
+    monkeypatch.setattr(
+        "colab_llm.tunnel.urllib.request.urlopen", lambda req, timeout=5.0: _FakeResp()
+    )
+    assert _doh_resolve_a("demo.trycloudflare.com") == "104.16.1.2"

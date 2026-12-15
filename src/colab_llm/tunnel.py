@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import http.client
+import json
 import queue
 import re
+import socket
 import subprocess
 import threading
 import time
+import urllib.parse
+import urllib.request
 from collections import deque
 from collections.abc import Callable
 from pathlib import Path
@@ -120,13 +125,67 @@ def start_quick_tunnel(
 _TRANSIENT_TUNNEL_STATUSES = frozenset({0, 502, 503, 530})
 
 
+def _doh_resolve_a(hostname: str, timeout_s: float = 5.0) -> str | None:
+    """Resolve an IPv4 A record via Cloudflare DoH to bypass stale local NXDOMAIN caches."""
+    doh_url = f"https://1.1.1.1/dns-query?name={urllib.parse.quote(hostname)}&type=A"
+    req = urllib.request.Request(doh_url, headers={"Accept": "application/dns-json"}, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return None
+    for ans in data.get("Answer") or []:
+        if ans.get("type") == 1 and isinstance(ans.get("data"), str):
+            return ans["data"]
+    return None
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, ip: str, hostname: str, port: int = 443, timeout: float = 10.0) -> None:
+        super().__init__(hostname, port=port, timeout=timeout)
+        self._connect_ip = ip
+
+    def connect(self) -> None:
+        raw = socket.create_connection((self._connect_ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
+
+
+def _default_tunnel_http_get(
+    url: str, headers: dict[str, str], timeout_s: float
+) -> tuple[int, dict[str, Any]]:
+    status, payload = _default_http_get(url, headers, timeout_s)
+    if status != 0:
+        return status, payload
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        return (0, {})
+    ip = _doh_resolve_a(parsed.hostname, timeout_s=min(timeout_s, 5.0))
+    if not ip:
+        return (0, {})
+    path = parsed.path or "/"
+    if parsed.query:
+        path = f"{path}?{parsed.query}"
+    conn = _PinnedHTTPSConnection(ip, parsed.hostname, port=parsed.port or 443, timeout=timeout_s)
+    try:
+        conn.request("GET", path, headers={"Host": parsed.hostname, **headers})
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8", errors="replace")
+        body = json.loads(raw) if raw.strip() and resp.status == 200 else {}
+        return (resp.status, body)
+    except (OSError, ValueError, http.client.HTTPException):
+        return (0, {})
+    finally:
+        conn.close()
+
+
 def verify_tunnel_auth(
     tunnel_url: str,
     api_key: str,
-    http_get: HttpGetFn = _default_http_get,
+    http_get: HttpGetFn = _default_tunnel_http_get,
     timeout_s: float = 45.0,
     poll_interval_s: float = 0.5,
     sleep_fn: Callable[[float], None] = time.sleep,
+    process: subprocess.Popen | None = None,
 ) -> dict[str, Any]:
     """Verify public tunnel rejects unauthenticated requests (401) and accepts Bearer auth (200)."""
     models_url = f"{tunnel_url.rstrip('/')}/v1/models"
@@ -134,6 +193,10 @@ def verify_tunnel_auth(
     last_status = 0
 
     while True:
+        if process is not None and process.poll() is not None:
+            raise RuntimeError(
+                f"cloudflared exited with code {process.returncode} during tunnel verification"
+            )
         unauth_status, _ = http_get(models_url, {}, 10.0)
         last_status = unauth_status
         if unauth_status in _TRANSIENT_TUNNEL_STATUSES:
@@ -166,6 +229,47 @@ def verify_tunnel_auth(
                 f"Authenticated check failed: {models_url} returned HTTP {auth_status}"
             )
         return payload
+
+
+def verify_or_restart_quick_tunnel(
+    tunnel_proc: subprocess.Popen,
+    tunnel_url: str,
+    api_key: str,
+    restart_tunnel: Callable[[], tuple[subprocess.Popen, str]],
+    http_get: HttpGetFn = _default_tunnel_http_get,
+    timeout_s: float = 45.0,
+    poll_interval_s: float = 0.5,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[subprocess.Popen, str, dict[str, Any]]:
+    """Verify a Quick Tunnel; on timeout or dead cloudflared, restart it once and re-verify."""
+    try:
+        payload = verify_tunnel_auth(
+            tunnel_url,
+            api_key=api_key,
+            http_get=http_get,
+            timeout_s=timeout_s,
+            poll_interval_s=poll_interval_s,
+            sleep_fn=sleep_fn,
+            process=tunnel_proc,
+        )
+        return tunnel_proc, tunnel_url, payload
+    except RuntimeError as exc:
+        msg = str(exc)
+        if "timed out" not in msg and "cloudflared exited" not in msg:
+            raise
+        if tunnel_proc.poll() is None:
+            tunnel_proc.terminate()
+        new_proc, new_url = restart_tunnel()
+        payload = verify_tunnel_auth(
+            new_url,
+            api_key=api_key,
+            http_get=http_get,
+            timeout_s=timeout_s,
+            poll_interval_s=poll_interval_s,
+            sleep_fn=sleep_fn,
+            process=new_proc,
+        )
+        return new_proc, new_url, payload
 
 
 class SessionWatchdog:
