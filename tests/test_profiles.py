@@ -185,38 +185,40 @@ def test_inkling_profiles_across_t4_l4_and_a100():
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
 
     p_t4 = resolve_profile("davidau/inkling-2-mini-26b", t4, "single", PROFILES_DIR)
-    assert p_t4.quant == "Q4_K_M"
-    assert p_t4.extra_flags == ("--n-cpu-moe", "6")
-    assert p_t4.estimated_vram_gb == 12.8
+    assert p_t4.quant == "Q2_K"
+    assert p_t4.ctx_size == 131072
+    assert p_t4.extra_flags == ("-b", "2048", "-ub", "256")
+    assert p_t4.estimated_vram_gb == 12.7
 
     p_t4_par = resolve_profile("davidau/inkling-2-mini-26b", t4, "parallel", PROFILES_DIR)
-    assert p_t4_par.quant == "IQ4_XS"
+    assert p_t4_par.quant == "Q2_K"
     assert p_t4_par.cache_type_k == "q8_0"
-    assert p_t4_par.extra_flags == ("--n-cpu-moe", "4")
-    assert p_t4_par.estimated_vram_gb == 12.6
+    assert p_t4_par.ctx_size == 131072
+    assert p_t4_par.extra_flags == ("-b", "2048", "-ub", "256")
+    assert p_t4_par.estimated_vram_gb == 12.9
 
     p_l4 = resolve_profile("davidau/inkling-2-mini-26b", l4, "single", PROFILES_DIR)
-    assert p_l4.quant == "Q5_K_M"
-    assert p_l4.fallback_quant == "Q4_K_M"
-    assert p_l4.ctx_size == 131072
-    assert p_l4.estimated_vram_gb == 20.5
+    assert p_l4.quant == "IQ4_XS"
+    assert p_l4.fallback_quant == "Q3_K_M"
+    assert p_l4.ctx_size == 262144
+    assert p_l4.estimated_vram_gb == 18.5
 
     p_l4_par = resolve_profile("davidau/inkling-2-mini-26b", l4, "parallel", PROFILES_DIR)
-    assert p_l4_par.quant == "Q4_K_M"
+    assert p_l4_par.quant == "IQ4_XS"
     assert p_l4_par.cache_type_k == "q8_0"
-    assert p_l4_par.ctx_size == 131072
-    assert p_l4_par.estimated_vram_gb == 18.5
+    assert p_l4_par.ctx_size == 262144
+    assert p_l4_par.estimated_vram_gb == 18.8
 
     p_a40 = resolve_profile("davidau/inkling-2-mini-26b", a100_40, "single", PROFILES_DIR)
-    assert p_a40.quant == "Q8_0"
-    assert p_a40.ctx_size == 524288
-    assert p_a40.extra_flags == ("-b", "4096", "-ub", "1024")
-    assert p_a40.estimated_vram_gb == 31.0
+    assert p_a40.quant == "Q4_K_M"
+    assert p_a40.ctx_size == 1048576
+    assert p_a40.extra_flags == ("-b", "4096", "-ub", "512")
+    assert p_a40.estimated_vram_gb == 33.8
 
     p_a80 = resolve_profile("davidau/inkling-2-mini-26b", a100_80, "single", PROFILES_DIR)
     assert p_a80.quant == "Q8_0"
-    assert p_a80.ctx_size == 524288
-    assert p_a80.extra_flags == ("-b", "8192", "-ub", "2048")
+    assert p_a80.ctx_size == 1048576
+    assert p_a80.extra_flags == ("-b", "8192", "-ub", "1024")
 
 
 def test_qwen38_16gb_uses_iq3_m_and_max_mtp_filter():
