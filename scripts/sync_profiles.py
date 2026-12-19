@@ -6,7 +6,7 @@
 #   "pyyaml",
 # ]
 # ///
-"""Synchronize notebooks/colab_serve.ipynb and README.md from profiles/*/*.yaml."""
+"""Synchronize notebooks/colab_serve.ipynb and docs/models.md from profiles/*/*.yaml."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from colab_llm.profiles import strata_can_run  # noqa: E402
 
 PROFILES_DIR = REPO_ROOT / "profiles"
 NOTEBOOK_PATH = REPO_ROOT / "notebooks" / "colab_serve.ipynb"
-README_PATH = REPO_ROOT / "README.md"
+MODELS_DOC_PATH = REPO_ROOT / "docs" / "models.md"
 
 START_MARKER = "<!-- PROFILES_TABLE_START -->"
 END_MARKER = "<!-- PROFILES_TABLE_END -->"
@@ -196,7 +196,7 @@ def sync_notebook_text(nb_text: str, slugs: list[str]) -> str:
 
 def sync_readme_text(readme_text: str, profiles: list[dict[str, Any]]) -> str:
     if START_MARKER not in readme_text or END_MARKER not in readme_text:
-        raise RuntimeError(f"Missing {START_MARKER} / {END_MARKER} markers in README.md")
+        raise RuntimeError(f"Missing {START_MARKER} / {END_MARKER} markers in docs/models.md")
     new_block = render_readme_section(profiles)
     pattern = re.compile(
         rf"{re.escape(START_MARKER)}.*?{re.escape(END_MARKER)}",
@@ -206,7 +206,9 @@ def sync_readme_text(readme_text: str, profiles: list[dict[str, Any]]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Sync notebook & README from profiles/*/*.yaml")
+    parser = argparse.ArgumentParser(
+        description="Sync notebook & docs/models.md from profiles/*/*.yaml"
+    )
     parser.add_argument(
         "--check", action="store_true", help="Exit non-zero if files are out of sync"
     )
@@ -218,14 +220,14 @@ def main(argv: list[str] | None = None) -> int:
     nb_old = NOTEBOOK_PATH.read_text(encoding="utf-8")
     nb_new = sync_notebook_text(nb_old, slugs)
 
-    readme_old = README_PATH.read_text(encoding="utf-8")
-    readme_new = sync_readme_text(readme_old, profiles)
+    models_old = MODELS_DOC_PATH.read_text(encoding="utf-8")
+    models_new = sync_readme_text(models_old, profiles)
 
     out_of_sync: list[str] = []
     if nb_old != nb_new:
         out_of_sync.append(str(NOTEBOOK_PATH.relative_to(REPO_ROOT)))
-    if readme_old != readme_new:
-        out_of_sync.append(str(README_PATH.relative_to(REPO_ROOT)))
+    if models_old != models_new:
+        out_of_sync.append(str(MODELS_DOC_PATH.relative_to(REPO_ROOT)))
 
     if args.check:
         if out_of_sync:
@@ -237,8 +239,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if nb_old != nb_new:
         NOTEBOOK_PATH.write_text(nb_new, encoding="utf-8")
-    if readme_old != readme_new:
-        README_PATH.write_text(readme_new, encoding="utf-8")
+    if models_old != models_new:
+        MODELS_DOC_PATH.write_text(models_new, encoding="utf-8")
     print(f"Synced {len(profiles)} profiles -> updated: {out_of_sync or ['(no changes)']}")
     return 0
 

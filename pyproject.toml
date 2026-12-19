@@ -36,7 +36,7 @@ include = [
     ".agents/skills/hf-gguf-colab-audit/scripts/**/*.py",
 ]
 extend-exclude = [
-    "docs",
+    "notes",
     ".venv",
     "notebooks",
 ]

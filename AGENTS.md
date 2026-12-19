@@ -44,7 +44,7 @@ Every change maps to one or more features below. Read the matching verification 
 - `KeepaliveProxyServer._fetch_upstream` keeps `except Exception` so background-thread failures propagate through `chunk_queue` instead of hanging the request handler.
 - `SessionLogManager._refresh_engine_data` keeps `except Exception` around the injected `_engine_metrics_source` callback during final sync.
 - Never hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.
-- Keep `README.md` tables and `notebooks/colab_serve.ipynb` `MODEL_SLUG` synced via `scripts/sync_profiles.py`.
+- Keep `docs/models.md` tables and `notebooks/colab_serve.ipynb` `MODEL_SLUG` synced via `scripts/sync_profiles.py`.
 - Keep all code-cell outputs in `notebooks/colab_serve.ipynb` empty (`outputs == []`).
 - Never edit upstream vendored reference docs under `.agents/skills/llama-cpp/` or `.agents/skills/strata/`.
 - Keep client config tests isolated with disposable `HOME`, `USERPROFILE` (Windows), and `--dsh-home`.

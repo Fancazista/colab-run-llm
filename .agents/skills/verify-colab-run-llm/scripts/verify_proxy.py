@@ -151,7 +151,6 @@ def main(argv: list[str] | None = None) -> int:
         proxy.start()
         report["proxy_port"] = proxy.port
 
-        # Doctor: stub upstream health and proxy liveness
         up_status, _, up_body = _request(upstream_port, "GET", "/health")
         doctor_ok = up_status == 200 and proxy.is_alive()
         report["doctor"] = {
@@ -163,7 +162,6 @@ def main(argv: list[str] | None = None) -> int:
         if not doctor_ok:
             raise RuntimeError("Doctor check failed")
 
-        # 1. Unauthenticated streaming POST /v1/chat/completions -> 401 (enforced by proxy)
         sse_body = json.dumps(
             {
                 "model": "stub-model",
@@ -187,7 +185,6 @@ def main(argv: list[str] | None = None) -> int:
             "ok": status_401 == 401,
         }
 
-        # 2. Authenticated transparent GET /v1/models -> 200
         auth_headers = {"Authorization": f"Bearer {api_key}"}
         status_200, _, body_200 = _request(proxy.port, "GET", "/v1/models", headers=auth_headers)
         models_payload = json.loads(body_200.decode("utf-8"))
@@ -197,7 +194,6 @@ def main(argv: list[str] | None = None) -> int:
             "ok": status_200 == 200 and models_payload.get("data", [{}])[0].get("id") == "stub-model",
         }
 
-        # 3. Streaming SSE keepalive
         sse_headers = {
             **auth_headers,
             "Content-Type": "application/json",
@@ -223,7 +219,6 @@ def main(argv: list[str] | None = None) -> int:
             ),
         }
 
-        # 4. Oversized prompt -> 413
         oversized = json.dumps(
             {
                 "model": "stub-model",
@@ -245,7 +240,6 @@ def main(argv: list[str] | None = None) -> int:
             "ok": ov_status == 413,
         }
 
-        # 5. Redaction check on proxy-events.jsonl
         log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         leaked = api_key in log_text
         report["checks"]["log_redaction"] = {

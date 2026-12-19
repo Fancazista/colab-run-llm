@@ -6,10 +6,11 @@
 !.agents/skills/llama-cpp/
 !.agents/skills/strata/
 !.agents/skills/verify-colab-run-llm/
-/docs/
-/docs/plans/
-/docs/audits/
-/docs/logs/
+# Local notes & planning workspace
+/notes/
+/notes/plans/
+/notes/audits/
+/notes/logs/
 
 # Python & virtual environments
 __pycache__/

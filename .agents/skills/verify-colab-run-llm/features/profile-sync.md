@@ -1,10 +1,10 @@
 # Profile sync and schema validation
 
-Profile sync ensures every model YAML under `profiles/<owner>/<model>.yaml` conforms to `profiles/schema.json` and stays synchronized with `README.md` model tables and the `MODEL_SLUG` dropdown in `notebooks/colab_serve.ipynb`.
+Profile sync ensures every model YAML under `profiles/<owner>/<model>.yaml` conforms to `profiles/schema.json` and stays synchronized with `docs/models.md` model tables and the `MODEL_SLUG` dropdown in `notebooks/colab_serve.ipynb`.
 
 ## Sub-features
 
-- `profile-sync-check` verifies `README.md` and `notebooks/colab_serve.ipynb` match `profiles/*/*.yaml`.
+- `profile-sync-check` verifies `docs/models.md` and `notebooks/colab_serve.ipynb` match `profiles/*/*.yaml`.
 - `profile-schema` validates all YAML profiles against `profiles/schema.json` (Draft 2020-12).
 - `profile-audit` enforces anti-OOM VRAM margins, no hardcoded dynamic autotune flags, and Strata compatibility rules.
 
@@ -26,5 +26,5 @@ Preconditions:
 
 ## Gotchas
 
-- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass; it rewrites `README.md` and `notebooks/colab_serve.ipynb`.
+- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass; it rewrites `docs/models.md` and `notebooks/colab_serve.ipynb`.
 - Profile slugs must match `<owner>/<model>` file paths exactly.

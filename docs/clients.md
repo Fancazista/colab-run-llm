@@ -1,0 +1,50 @@
+# Client configuration
+
+Cell 4 of `notebooks/colab_serve.ipynb` prints a ready-to-run command using `scripts/update_clients.py`. It updates local client configs atomically with `.bak` backups and `0600` permissions on POSIX.
+
+```bash
+uv run scripts/update_clients.py \
+  --url "https://<your-tunnel>.trycloudflare.com" \
+  --api-key "<YOUR_SESSION_API_KEY>" \
+  --model "openuncensored/qwen4-35b-a3b" \
+  --ctx 131072 \
+  --profile "openuncensored/qwen4-35b-a3b" \
+  --client all
+```
+
+## Supported clients
+
+- **`--client pi`** updates `~/.pi/agent/models.json` under `providers.colab-llm` (customizable via `--provider-name`) with `api: "openai-completions"`, `authHeader: true`, `llama-server` compatibility flags (`supportsStore: false`, `supportsDeveloperRole: false`, `supportsReasoningEffort`, `supportsUsageInStreaming: true`, `maxTokensField: "max_tokens"`, `thinkingFormat`, `thinkingTokenBudgetField: "thinking_budget_tokens"`), `reasoning`, `thinkingLevelMap`, `input` (`["text", "image"]` for vision profiles), `maxTokens` (default `min(32768, max(1024, ctx // 2))`), and optional `samplingParamsByThinkingLevel`.
+- **`--client hermes`** updates the 5 managed keys (`default`, `provider`, `base_url`, `api_key`, `context_length`) under `model:` in `~/.hermes/config.yaml` and warns if `context_length < 64000` (`HERMES_MIN_CONTEXT`).
+- **`--client dsh`** (included in `--client all`) atomically updates `~/.dsh/.credentials.yaml` (`version: 1`, `refs.<PROVIDER>_API_KEY`, preserving existing `records` and `refs`) and `~/.dsh/profiles/{web,desktop}/cordis.patch.yml` (`DSH_DEFAULT_PROFILES`, default stream idle timeout `900_000 ms`, under `llm-pi-ai.config.providers.<provider_name>`, preserving other providers and `!!js` tags; override `$DSH_HOME` with `--dsh-home`).
+- **Any OpenAI-compatible SDK.** Set `base_url` to `https://<your-tunnel>.trycloudflare.com/v1`, `api_key` to your session key, and `model` to the alias printed in Cell 4.
+
+## Profile capability flags
+
+- `--profile <owner>/<model>` loads vision, reasoning, and per-thinking-level sampling metadata from `profiles/<owner>/<model>.yaml`.
+- Explicit `--vision`, `--no-reasoning`, and `--max-tokens` flags override the profile defaults.
+
+## Storage and CLI options
+
+| Flag | Required | Purpose |
+| :--- | :---: | :--- |
+| `--url` | Yes | Cloudflare Quick Tunnel URL (with or without `/v1`). |
+| `--api-key` | Yes | Session Bearer API key. |
+| `--model` | Yes | Model alias exposed by `/v1/models`. |
+| `--ctx` | Yes | Per-slot context window in tokens. |
+| `--profile` | No | Local `<owner>/<model>` slug to load vision/reasoning/sampling metadata. |
+| `--client` | No | `pi`, `hermes`, `dsh`, or `all` (default: `all`). |
+| `--provider-name` | No | Provider slug in `pi` `models.json` and DSH `cordis.patch.yml` (default: `colab-llm`). |
+| `--dsh-home` | No | Override DeepSeek Harness home directory (default: `$DSH_HOME` or `~/.dsh`). |
+| `--vision` | No | Force `input: ["text", "image"]` in `pi`. |
+| `--no-reasoning` | No | Disable reasoning support in `pi`. |
+| `--max-tokens` | No | Override `maxTokens` for `pi`. |
+
+## Testing safely
+
+When running `scripts/update_clients.py` for verification, always pass a disposable `HOME`, `USERPROFILE` (on Windows), and `--dsh-home` so real client configs are untouched.
+
+## Related docs
+
+- [Models and GPU profiles](models.md)
+- [Inference engines and notebook cells](engines.md)
