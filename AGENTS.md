@@ -74,3 +74,18 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 - add, rename, or remove a module or public entry point in `src/colab_llm/`
 - add a user-facing CLI flag, env var, or notebook parameter
 - change a proxy, auth, or profile schema invariant
+
+## Learned User Preferences
+
+- When a request ends with "do not make changes" (or asks to `/architect`, `/how`, or review first), present the plan/analysis only and wait for explicit approval before editing files.
+- Keep architecture documentation separated from engine-specific docs and split topics out of `README.md` into focused `docs/` pages.
+- Keep Colab automation ToS-compliant: use `google-colab-cli` default auth (`oauth2`), auto-terminate benchmark VMs (never pass `--keep`), and document official CLI install paths.
+- Ensure long-running remote CLI commands stream live progress (stages, heartbeats, inspect/stop commands) instead of buffering output until exit.
+- Keep benchmark tooling flexible with custom prompts and domain presets (not only Voxel Pagoda) so specialized models like MedGemma can be tested appropriately.
+- Commit changes only when explicitly requested, after verification passes.
+
+## Learned Workspace Facts
+
+- Local `google-colab-cli` (`colab`) uses default `oauth2` auth (`--auth=adc` fails with Unauthorized); `colab run` defaults to a 30s kernel-silence timeout, so `scripts/bench_colab.py` passes `--timeout 1800`.
+- `scripts/bench_colab.py` supports `--prompt`, `--prompt-file`, and `--prompt-preset` (e.g., `medical`), streaming live `[1/6]`–`[6/6]` stages and 15s heartbeats while framing the final JSON report with a sentinel.
+- Project write-up URL: `https://samuele.lol/writing/colab-run-llm/`.
