@@ -25,7 +25,9 @@ from colab_llm.logging_mgr import (
     redact_text,
 )
 
-_SSE_STREAM_PATHS = frozenset({"/v1/chat/completions", "/v1/completions"})
+_OPENAI_SSE_STREAM_PATHS = frozenset({"/v1/chat/completions", "/v1/completions"})
+_ANTHROPIC_SSE_STREAM_PATHS = frozenset({"/v1/messages"})
+_SSE_STREAM_PATHS = _OPENAI_SSE_STREAM_PATHS | _ANTHROPIC_SSE_STREAM_PATHS
 _HOP_BY_HOP_HEADERS = frozenset(
     {
         "connection",
@@ -210,8 +212,44 @@ class _SseMetricsCollector:
 
         if isinstance(obj.get("timings"), dict):
             self.timings = obj["timings"]
-        if isinstance(obj.get("usage"), dict):
+        if isinstance(obj.get("usage"), dict) and "type" not in obj:
             self.usage = obj["usage"]
+
+        event_type = obj.get("type")
+        if event_type == "message_start":
+            msg = obj.get("message")
+            msg_usage = msg.get("usage") if isinstance(msg, dict) else None
+            if isinstance(msg_usage, dict):
+                merged = dict(self.usage) if isinstance(self.usage, dict) else {}
+                in_tok = msg_usage.get("input_tokens")
+                cache_read = msg_usage.get("cache_read_input_tokens")
+                if isinstance(in_tok, int):
+                    total_prompt = in_tok + (cache_read if isinstance(cache_read, int) else 0)
+                    merged["prompt_tokens"] = total_prompt
+                if isinstance(cache_read, int):
+                    merged["prompt_tokens_details"] = {"cached_tokens": cache_read}
+                self.usage = merged
+            return False
+        if event_type == "content_block_delta":
+            if self.ttft_ms is None:
+                delta = obj.get("delta")
+                if isinstance(delta, dict) and (
+                    delta.get("text") or delta.get("thinking") or delta.get("partial_json")
+                ):
+                    self.ttft_ms = (time.monotonic() - self._start_monotonic) * 1_000.0
+            return False
+        if event_type == "message_delta":
+            delta = obj.get("delta")
+            if isinstance(delta, dict):
+                sr = delta.get("stop_reason")
+                if isinstance(sr, str) and sr:
+                    self.finish_reason = sr
+            d_usage = obj.get("usage")
+            if isinstance(d_usage, dict) and isinstance(d_usage.get("output_tokens"), int):
+                merged = dict(self.usage) if isinstance(self.usage, dict) else {}
+                merged["completion_tokens"] = d_usage["output_tokens"]
+                self.usage = merged
+            return False
 
         choices = obj.get("choices")
         if isinstance(choices, list):
@@ -478,7 +516,11 @@ class KeepaliveProxyServer:
                         else None
                     )
                     strip_synthetic_usage = False
-                    if proxy._inject_include_usage and isinstance(req_payload, dict):
+                    if (
+                        proxy._inject_include_usage
+                        and endpoint in _OPENAI_SSE_STREAM_PATHS
+                        and isinstance(req_payload, dict)
+                    ):
                         stream_opts = req_payload.get("stream_options")
                         client_requested_usage = (
                             isinstance(stream_opts, dict)

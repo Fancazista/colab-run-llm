@@ -13,7 +13,7 @@ Every change maps to one or more features below. Read the matching verification 
 | Feature | Owners | Verification recipe |
 | :--- | :--- | :--- |
 | Profile schema and sync | `profiles/<owner>/<model>.yaml`, `profiles/schema.json`, `src/colab_llm/profiles.py`, `scripts/sync_profiles.py` | `.agents/skills/verify-colab-run-llm/features/profile-sync.md` |
-| Client config updater (`pi`, Hermes, DSH) | `src/colab_llm/client_config.py`, `scripts/update_clients.py` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
+| Client config updater (`pi`, Hermes, DSH, Claude Code) | `src/colab_llm/client_config.py`, `scripts/update_clients.py` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
 | Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md` |
 | Notebook orchestration | `notebooks/colab_serve.ipynb` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
 | HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
@@ -27,7 +27,7 @@ Every change maps to one or more features below. Read the matching verification 
 | :--- | :--- | :--- |
 | `autotune.py` | Pure runtime flag tuning (`--lazy-mode`, `--load-mode`, `--cache-ram`, threads, batches, warmup, speculative decoding) | `AutoTuneDecision`, `compute_autotune_decision` |
 | `binaries.py` | `llama-server` and `cloudflared` resolution, Drive cache, CUDA precompiled fetch, CMake fallback | `resolve_latest_llama_release_tag`, `validate_llama_server_binary`, `resolve_llama_server_binary`, `ensure_cloudflared_binary` |
-| `client_config.py` | Atomic JSON/YAML updaters for `pi`, Hermes Agent, and DeepSeek Harness (`!!js` preserved) | `build_pi_provider_entry`, `update_pi_models_json`, `update_hermes_config_yaml`, `update_dsh_config` |
+| `client_config.py` | Atomic JSON/YAML updaters for `pi`, Hermes Agent, DeepSeek Harness (`!!js` preserved), and Claude Code | `build_pi_provider_entry`, `update_pi_models_json`, `update_hermes_config_yaml`, `update_dsh_config`, `normalize_anthropic_base_url`, `update_claude_code_settings_json` |
 | `hardware.py` | `nvidia-smi` parser, 6-tier GPU classifier, RAM/disk stats, resource snapshots | `GpuInfo`, `parse_nvidia_smi`, `detect_gpu`, `detect_system_ram_gb`, `collect_hardware_profile`, `collect_resource_snapshot` |
 | `logging_mgr.py` | Secret redaction, `llama-server` metrics parsing, token-weighted aggregation, redacted `.zip` export | `SessionLogManager`, `build_run_id`, `redact_text`, `parse_llama_server_metrics`, `aggregate_request_metrics` |
 | `profiles.py` | YAML loader, Draft 2020-12 JSON Schema validator, Strata compatibility gate | `ResolvedProfile`, `StrataTierConfig`, `load_and_validate_profile`, `list_available_profiles`, `strata_can_run`, `resolve_profile` |
@@ -41,7 +41,7 @@ Every change maps to one or more features below. Read the matching verification 
 ## Invariants
 
 - Pass `LLAMA_API_KEY` and `STRATA_API_KEY` only through subprocess env, never CLI flags.
-- `KeepaliveProxyServer` checks Bearer auth on streaming SSE requests (`_handle_sse_stream`). Non-streaming transparent routes (`_handle_transparent`, including `GET /v1/models`) rely on the upstream engine for auth.
+- `KeepaliveProxyServer` checks Bearer auth on streaming SSE requests (`_handle_sse_stream`, including OpenAI `/v1/chat/completions`, `/v1/completions`, and Anthropic `/v1/messages`). Non-streaming transparent routes (`_handle_transparent`, including `GET /v1/models`) rely on the upstream engine for auth. Never inject `stream_options.include_usage` into `/v1/messages`.
 - `KeepaliveProxyServer._fetch_upstream` keeps `except Exception` so background-thread failures propagate through `chunk_queue` instead of hanging the request handler.
 - `SessionLogManager._refresh_engine_data` keeps `except Exception` around the injected `_engine_metrics_source` callback during final sync.
 - Never hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.

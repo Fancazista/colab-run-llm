@@ -48,6 +48,14 @@ def normalize_v1_base_url(url: str) -> str:
     return clean if clean.endswith("/v1") else f"{clean}/v1"
 
 
+def normalize_anthropic_base_url(url: str) -> str:
+    """Strip trailing slashes and /v1 so Anthropic SDK appends /v1/messages cleanly."""
+    clean = url.strip().rstrip("/")
+    if clean.endswith("/v1"):
+        clean = clean[:-3].rstrip("/")
+    return clean
+
+
 def _restrict_file_permissions(path: Path) -> None:
     if os.name == "posix":
         os.chmod(path, 0o600)
@@ -422,3 +430,35 @@ def update_dsh_config(
         )
         patch_paths.append(patch_path)
     return creds_path, patch_paths
+
+
+def update_claude_code_settings_json(
+    config_path: Path,
+    base_url: str,
+    api_key: str,
+    model_id: str,
+) -> Path:
+    """Atomically update managed ANTHROPIC_* keys in ~/.claude/settings.json."""
+    if config_path.exists():
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected JSON object in {config_path}")
+    else:
+        data = {}
+
+    env_block = data.get("env")
+    if env_block is None:
+        env_block = {}
+    elif not isinstance(env_block, dict):
+        raise ValueError(f"Expected 'env' object in {config_path}")
+
+    env_block["ANTHROPIC_BASE_URL"] = normalize_anthropic_base_url(base_url)
+    env_block["ANTHROPIC_AUTH_TOKEN"] = api_key
+    env_block["ANTHROPIC_MODEL"] = model_id
+    env_block["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model_id
+    env_block["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model_id
+    env_block["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model_id
+    data["env"] = env_block
+
+    _atomic_write_text(config_path, json.dumps(data, indent=2) + "\n")
+    return config_path

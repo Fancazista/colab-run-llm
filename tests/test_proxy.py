@@ -65,7 +65,7 @@ def _start_fake_upstream(state: _FakeUpstreamState) -> tuple[ThreadingHTTPServer
             body = json.loads(raw.decode("utf-8")) if raw else {}
             state.received_post_bodies.append(body)
 
-            if self.path == "/v1/chat/completions" and body.get("stream") is True:
+            if self.path in ("/v1/chat/completions", "/v1/messages") and body.get("stream") is True:
                 state.stream_requests += 1
                 if state.delay_s > 0:
                     time.sleep(state.delay_s)
@@ -1037,6 +1037,106 @@ def test_sse_client_disconnect_aborts_upstream_during_prefill() -> None:
         assert upstream_closed.wait(timeout=1.5), (
             "Upstream prefill was not aborted after client disconnect"
         )
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_anthropic_messages_sse_keepalive_no_include_usage_and_metrics() -> None:
+    state = _FakeUpstreamState()
+    state.delay_s = 0.2
+    state.sse_chunks = [
+        b'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":40,"cache_read_input_tokens":10}}}\n\n',
+        b'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n',
+        b'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}\n\n',
+        b'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.05,
+        on_request_metrics=collected.append,
+        inject_include_usage=True,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {
+                "model": "test-model",
+                "max_tokens": 128,
+                "stream": True,
+                "messages": [{"role": "user", "content": "hi"}],
+            }
+        ).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/messages",
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {state.api_key}",
+            },
+        )
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+
+        assert resp.status == 200
+        assert ": keepalive\n\n" in raw
+        assert "event: message_stop" in raw
+        assert len(state.received_post_bodies) == 1
+        assert "stream_options" not in state.received_post_bodies[0]
+        assert len(collected) == 1
+        assert collected[0]["endpoint"] == "/v1/messages"
+        assert collected[0]["ttft_ms"] is not None
+        assert collected[0]["input_tokens_total"] == 50
+        assert collected[0]["cached_input_tokens"] == 10
+        assert collected[0]["output_tokens"] == 7
+        assert collected[0]["finish_reason"] == "end_turn"
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_anthropic_messages_rejects_unauthenticated_stream() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {
+                "model": "test-model",
+                "max_tokens": 16,
+                "stream": True,
+                "messages": [{"role": "user", "content": "hi"}],
+            }
+        ).encode("utf-8")
+        conn.request(
+            "POST", "/v1/messages", body=body, headers={"Content-Type": "application/json"}
+        )
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.status == 401
+        assert state.stream_requests == 0
     finally:
         proxy.stop()
         upstream.shutdown()

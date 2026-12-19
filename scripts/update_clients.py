@@ -23,6 +23,7 @@ if str(_REPO_SRC) not in sys.path:
 
 from colab_llm.client_config import (  # noqa: E402
     DEFAULT_THINKING_LEVEL_MAP,
+    update_claude_code_settings_json,
     update_dsh_config,
     update_hermes_config_yaml,
     update_pi_models_json,
@@ -70,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Update local pi (~/.pi/agent/models.json), Hermes (~/.hermes/config.yaml), "
-            "and DeepSeek Harness (~/.dsh/)."
+            "DeepSeek Harness (~/.dsh/), and Claude Code (~/.claude/settings.json)."
         )
     )
     parser.add_argument(
@@ -95,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--client",
-        choices=("pi", "hermes", "dsh", "all"),
+        choices=("pi", "hermes", "dsh", "claude", "all"),
         default="all",
         help="Target client config to update (default: all)",
     )
@@ -108,6 +109,11 @@ def main(argv: list[str] | None = None) -> int:
         "--dsh-home",
         default=None,
         help="Override DeepSeek Harness home directory (default: $DSH_HOME or ~/.dsh)",
+    )
+    parser.add_argument(
+        "--claude-settings",
+        default=None,
+        help="Override Claude Code settings.json path (default: ~/.claude/settings.json)",
     )
     args = parser.parse_args(argv)
 
@@ -169,6 +175,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Updated DeepSeek Harness credentials: {creds_path}")
         for patch_path in patch_paths:
             print(f"Updated DeepSeek Harness profile patch: {patch_path}")
+
+    if args.client in ("claude", "all"):
+        claude_path = (
+            Path(args.claude_settings)
+            if args.claude_settings
+            else home / ".claude" / "settings.json"
+        )
+        update_claude_code_settings_json(
+            config_path=claude_path,
+            base_url=args.url,
+            api_key=args.api_key,
+            model_id=args.model,
+        )
+        print(f"Updated Claude Code settings: {claude_path}")
 
     return 0
 

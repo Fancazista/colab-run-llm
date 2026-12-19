@@ -4,7 +4,8 @@ Keepalive SSE proxy sits between `cloudflared` and the inference engine on `127.
 
 ## Sub-features
 
-- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions` with HTTP `401` and emits an `auth_failed` event.
+- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions` and `POST /v1/messages` with HTTP `401` and emits an `auth_failed` event.
+- `proxy-anthropic-messages` streams `/v1/messages` with `: keepalive` comments, parses Anthropic SSE usage/stop_reason, and never injects `stream_options.include_usage`.
 - `proxy-transparent-models` forwards `GET /v1/models` transparently to the upstream engine (which enforces auth for non-streaming requests in production).
 - `proxy-sse-keepalive` returns `200 text/event-stream` immediately and emits `: keepalive` comments while the upstream delays before sending `[DONE]`.
 - `proxy-max-input-tokens` rejects oversized `POST /v1/chat/completions` payloads with HTTP `413`.

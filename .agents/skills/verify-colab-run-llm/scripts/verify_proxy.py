@@ -40,6 +40,20 @@ class _StubUpstreamHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or "0")
         if length > 0:
             self.rfile.read(length)
+        if self.path.startswith("/v1/messages"):
+            time.sleep(self.sse_delay_s)
+            body = (
+                b'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n'
+                b'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            return
         if self.path.startswith("/v1/chat/completions"):
             time.sleep(self.sse_delay_s)
             body = (
@@ -216,6 +230,48 @@ def main(argv: list[str] | None = None) -> int:
                 and "text/event-stream" in content_type
                 and keepalive_count >= 1
                 and has_done
+            ),
+        }
+
+        msg_body = json.dumps(
+            {
+                "model": "stub-model",
+                "max_tokens": 32,
+                "stream": True,
+                "messages": [{"role": "user", "content": "hi"}],
+            }
+        ).encode("utf-8")
+        msg_unauth_status, _, _ = _request(
+            proxy.port,
+            "POST",
+            "/v1/messages",
+            headers={"Content-Type": "application/json", "Content-Length": str(len(msg_body))},
+            body=msg_body,
+        )
+        msg_status, msg_resp_headers, msg_raw = _request(
+            proxy.port,
+            "POST",
+            "/v1/messages",
+            headers={
+                **auth_headers,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(msg_body)),
+            },
+            body=msg_body,
+        )
+        msg_text = msg_raw.decode("utf-8", errors="replace")
+        report["checks"]["anthropic_messages_sse"] = {
+            "unauth_status": msg_unauth_status,
+            "status": msg_status,
+            "content_type": msg_resp_headers.get("content-type", ""),
+            "keepalive_count": msg_text.count(": keepalive"),
+            "has_message_stop": "event: message_stop" in msg_text,
+            "ok": (
+                msg_unauth_status == 401
+                and msg_status == 200
+                and "text/event-stream" in msg_resp_headers.get("content-type", "")
+                and msg_text.count(": keepalive") >= 1
+                and "event: message_stop" in msg_text
             ),
         }
 

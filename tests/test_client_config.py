@@ -10,7 +10,9 @@ from colab_llm.client_config import (
     build_dsh_provider_entry,
     build_pi_provider_entry,
     derive_dsh_api_key_env,
+    normalize_anthropic_base_url,
     resolve_dsh_home,
+    update_claude_code_settings_json,
     update_dsh_config,
     update_dsh_credentials_yaml,
     update_dsh_profile_patch,
@@ -390,3 +392,105 @@ def test_update_clients_cli_updates_dsh_on_all_and_dsh_only(tmp_path):
     assert "https://other.trycloudflare.com/v1" in (
         custom_dsh / "profiles" / "web" / "cordis.patch.yml"
     ).read_text(encoding="utf-8")
+
+
+def test_normalize_anthropic_base_url_strips_v1_and_trailing_slash() -> None:
+    assert (
+        normalize_anthropic_base_url("https://demo.trycloudflare.com/v1/")
+        == "https://demo.trycloudflare.com"
+    )
+    assert (
+        normalize_anthropic_base_url("https://demo.trycloudflare.com/v1")
+        == "https://demo.trycloudflare.com"
+    )
+    assert (
+        normalize_anthropic_base_url("https://demo.trycloudflare.com/")
+        == "https://demo.trycloudflare.com"
+    )
+
+
+def test_update_claude_code_settings_preserves_existing_keys_and_creates_backup(tmp_path) -> None:
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(
+        json.dumps({"permissions": {"allow": ["Bash"]}, "env": {"FOO": "bar"}}),
+        encoding="utf-8",
+    )
+
+    update_claude_code_settings_json(
+        config_path=settings,
+        base_url="https://demo.trycloudflare.com/v1",
+        api_key="tok-123",
+        model_id="ista-daslab/qwen4-35b-a3b-gsq-rco",
+    )
+    backup = settings.with_suffix(".json.bak")
+    assert backup.exists()
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    assert data["permissions"] == {"allow": ["Bash"]}
+    assert data["env"]["FOO"] == "bar"
+    assert data["env"]["ANTHROPIC_BASE_URL"] == "https://demo.trycloudflare.com"
+    assert data["env"]["ANTHROPIC_AUTH_TOKEN"] == "tok-123"
+    assert data["env"]["ANTHROPIC_MODEL"] == "ista-daslab/qwen4-35b-a3b-gsq-rco"
+    assert data["env"]["ANTHROPIC_DEFAULT_SONNET_MODEL"] == "ista-daslab/qwen4-35b-a3b-gsq-rco"
+    assert data["env"]["ANTHROPIC_DEFAULT_OPUS_MODEL"] == "ista-daslab/qwen4-35b-a3b-gsq-rco"
+    assert data["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] == "ista-daslab/qwen4-35b-a3b-gsq-rco"
+
+
+def test_update_clients_cli_updates_claude_on_all_and_claude_only(tmp_path) -> None:
+    env = dict(**__import__("os").environ)
+    env["HOME"] = str(tmp_path)
+    env["USERPROFILE"] = str(tmp_path)
+    env.pop("DSH_HOME", None)
+
+    proc_all = subprocess.run(
+        [
+            sys.executable,
+            "scripts/update_clients.py",
+            "--url",
+            "https://demo.trycloudflare.com/v1",
+            "--api-key",
+            "secret-key",
+            "--model",
+            "openuncensored/qwen4-35b-a3b",
+            "--ctx",
+            "131072",
+            "--client",
+            "all",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc_all.returncode == 0, proc_all.stderr
+    default_claude = tmp_path / ".claude" / "settings.json"
+    assert default_claude.exists()
+    data_all = json.loads(default_claude.read_text(encoding="utf-8"))
+    assert data_all["env"]["ANTHROPIC_BASE_URL"] == "https://demo.trycloudflare.com"
+
+    custom_claude = tmp_path / "custom-claude" / "settings.json"
+    proc_claude = subprocess.run(
+        [
+            sys.executable,
+            "scripts/update_clients.py",
+            "--url",
+            "https://other.trycloudflare.com/v1",
+            "--api-key",
+            "other-key",
+            "--model",
+            "openuncensored/qwen4-35b-a3b",
+            "--ctx",
+            "65536",
+            "--client",
+            "claude",
+            "--claude-settings",
+            str(custom_claude),
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc_claude.returncode == 0, proc_claude.stderr
+    assert custom_claude.exists()
+    data_custom = json.loads(custom_claude.read_text(encoding="utf-8"))
+    assert data_custom["env"]["ANTHROPIC_BASE_URL"] == "https://other.trycloudflare.com"
+    assert data_custom["env"]["ANTHROPIC_AUTH_TOKEN"] == "other-key"
