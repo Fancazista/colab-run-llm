@@ -1230,3 +1230,42 @@ def test_proxy_chat_ui_disabled_passes_root_to_upstream() -> None:
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2)
+
+
+def test_proxy_sse_emits_error_event_when_upstream_refused() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        dead_port = s.getsockname()[1]
+
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=dead_port,
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key="test-secret-key",
+        keepalive_interval_s=0.1,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {"model": "demo/model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+        ).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": "Bearer test-secret-key",
+            },
+        )
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+        assert resp.status == 200
+        assert "data: " in raw
+        assert '"type": "upstream_error"' in raw
+        assert "still starting up" in raw
+    finally:
+        proxy.stop()

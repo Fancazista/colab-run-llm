@@ -463,6 +463,19 @@ footer {{
     }}
   }}
 
+  async function probeHealth() {{
+    try {{
+      const resp = await fetch("/health", {{ cache: "no-store" }});
+      if (!resp.ok && !activeController) {{
+        statusEl.textContent = "model is still starting up. wait for colab cell 4 to finish.";
+      }}
+    }} catch (_) {{
+      if (!activeController) {{
+        statusEl.textContent = "model is still starting up. wait for colab cell 4 to finish.";
+      }}
+    }}
+  }}
+
   function showApp(key) {{
     apiKey = key.trim();
     if (!apiKey) return;
@@ -472,6 +485,7 @@ footer {{
     messagesEl.classList.remove("hidden");
     composerArea.classList.remove("hidden");
     promptInput.focus();
+    probeHealth();
   }}
 
   function lockApp(errMsg) {{
@@ -622,6 +636,12 @@ footer {{
           if (data === "[DONE]") continue;
           try {{
             const obj = JSON.parse(data);
+            if (obj.error && obj.error.message) {{
+              botEl.textContent = "error: " + obj.error.message;
+              history.pop();
+              setBusy(false, "upstream error");
+              return;
+            }}
             const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
             const piece = delta && (delta.content || "");
             if (piece) {{

@@ -403,6 +403,37 @@ def test_wait_for_server_ready_redacts_extra_secrets_and_auth_headers(tmp_path: 
     assert "***REDACTED***" in err
 
 
+def test_wait_for_server_ready_emits_redacted_progress(tmp_path: Path):
+    log_file = tmp_path / "strata-launch.log"
+    log_file.write_text("preparing pack secret-key-123\n", encoding="utf-8")
+    calls = {"n": 0}
+    progress_events: list[tuple[float, str]] = []
+
+    def _http_get(url: str, headers: dict[str, str], timeout_s: float):
+        calls["n"] += 1
+        if url.endswith("/health"):
+            return (200 if calls["n"] >= 3 else 503, {})
+        return (200, {"data": [{"id": "m"}]})
+
+    result = wait_for_server_ready(
+        "http://127.0.0.1:18080",
+        api_key="secret-key-123",
+        timeout_s=5.0,
+        poll_interval_s=0.01,
+        http_get=_http_get,
+        log_path=log_file,
+        engine_name="strata",
+        on_progress=lambda elapsed_s, line: progress_events.append((elapsed_s, line)),
+        progress_interval_s=0.0,
+    )
+    assert result == {"data": [{"id": "m"}]}
+    assert progress_events
+    elapsed, line = progress_events[0]
+    assert elapsed >= 0.0
+    assert "secret-key-123" not in line
+    assert "***REDACTED***" in line
+
+
 def test_build_llama_server_cmd_mmproj_flag_handling():
     prof = _sample_profile(parallel=1, cache_reuse=None)
     mres = ModelPathResult(

@@ -155,6 +155,34 @@ def test_ready_card_html_escapes_untrusted_values() -> None:
     assert "131,072 tokens" in rendered
 
 
+def test_notebook_cell4_hides_tunnel_url_until_server_ready() -> None:
+    cell4 = _cell_source_containing("#@title Cell 4")
+    assert 'print(f"Reusing pre-started Cloudflare Quick Tunnel: {tunnel_url}")' not in cell4
+    assert "on_progress=" in cell4
+
+
+def test_ready_card_reveal_and_copy_real_key() -> None:
+    rendered = render_ready_card_html(
+        tunnel_url="https://demo.trycloudflare.com",
+        api_key_display="<YOUR_SESSION_API_KEY>",
+        api_key_is_masked=True,
+        api_key_secret='real"key<1>',
+        model_id="owner/model",
+        ctx_per_slot=131072,
+        engine="strata",
+        update_clients_cmd="uv run scripts/update_clients.py",
+        pi_snippet="{}",
+        hermes_snippet="model: {}",
+        dsh_snippet="[]",
+        claude_snippet="{}",
+    )
+    assert "••••••••••••" in rendered
+    assert "cr-reveal" in rendered
+    assert 'data-secret="real&quot;key&lt;1&gt;"' in rendered
+    assert 'data-copy="real&quot;key&lt;1&gt;"' in rendered
+    assert ">reveal</button>" in rendered
+
+
 def test_notebook_log_mgr_methods_exist() -> None:
     from colab_llm.logging_mgr import SessionLogManager
 

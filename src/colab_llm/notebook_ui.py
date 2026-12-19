@@ -26,6 +26,7 @@ def render_ready_card_html(
     dsh_snippet: str,
     claude_snippet: str,
     chat_url: str | None = None,
+    api_key_secret: str | None = None,
 ) -> str:
     """Render a flat dual-theme Ready Card with per-field copy buttons."""
     root = tunnel_url.rstrip("/")
@@ -33,11 +34,24 @@ def render_ready_card_html(
     e = html.escape
     effective_chat_url = chat_url or f"{root}/"
     card_id = f"cr-card-{uuid.uuid4().hex[:8]}"
+    can_reveal = bool(api_key_is_masked and api_key_secret)
+    copy_key_value = api_key_secret if can_reveal and api_key_secret else api_key_display
+    shown_key_text = "••••••••••••" if can_reveal else api_key_display
+    reveal_btn_html = (
+        f'<button type="button" class="cr-copy cr-reveal" '
+        f'data-secret="{e(api_key_secret or "", quote=True)}" data-revealed="false">reveal</button>'
+        if can_reveal
+        else ""
+    )
 
     key_note = (
-        "Using a secret from Colab Secrets (hidden). Paste your own secret into the app."
-        if api_key_is_masked
-        else "Keep this key private. Anyone with the URL and key can use your GPU."
+        "Hidden on screen. Click reveal to view, or copy to copy the real key."
+        if can_reveal
+        else (
+            "Using a secret from Colab Secrets (hidden). Paste your own secret into the app."
+            if api_key_is_masked
+            else "Keep this key private. Anyone with the URL and key can use your GPU."
+        )
     )
 
     return f"""
@@ -127,6 +141,11 @@ def render_ready_card_html(
   user-select: all;
   word-break: break-all;
 }}
+#{card_id} .cr-actions {{
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}}
 #{card_id} .cr-copy {{
   background: var(--cr-bg);
   color: var(--cr-muted);
@@ -185,7 +204,12 @@ def render_ready_card_html(
   }}
 }}
 @media (prefers-reduced-motion: reduce) {{
-  #{card_id} .cr-copy {{ transition: none; }}
+  #{card_id} .cr-actions {{
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}}
+#{card_id} .cr-copy {{ transition: none; }}
 }}
 </style>
 <div id="{card_id}">
@@ -207,8 +231,8 @@ def render_ready_card_html(
     <code class="cr-val">{e(root)}</code>
     {_copy_button(root)}
     <span class="cr-label">api key</span>
-    <code class="cr-val">{e(api_key_display)}</code>
-    {_copy_button(api_key_display)}
+    <code class="cr-val cr-key-val">{e(shown_key_text)}</code>
+    <span class="cr-actions">{reveal_btn_html}{_copy_button(copy_key_value)}</span>
     <span class="cr-label">model name</span>
     <code class="cr-val">{e(model_id)}</code>
     {_copy_button(model_id)}
@@ -239,7 +263,23 @@ def render_ready_card_html(
 (() => {{
   const root = document.getElementById("{card_id}");
   if (!root) return;
-  root.querySelectorAll(".cr-copy").forEach((btn) => {{
+  const revealBtn = root.querySelector(".cr-reveal");
+  const keyVal = root.querySelector(".cr-key-val");
+  if (revealBtn && keyVal) {{
+    revealBtn.addEventListener("click", () => {{
+      const isShown = revealBtn.getAttribute("data-revealed") === "true";
+      if (isShown) {{
+        keyVal.textContent = "••••••••••••";
+        revealBtn.textContent = "reveal";
+        revealBtn.setAttribute("data-revealed", "false");
+      }} else {{
+        keyVal.textContent = revealBtn.getAttribute("data-secret") || "";
+        revealBtn.textContent = "hide";
+        revealBtn.setAttribute("data-revealed", "true");
+      }}
+    }});
+  }}
+  root.querySelectorAll(".cr-copy:not(.cr-reveal)").forEach((btn) => {{
     btn.addEventListener("click", async () => {{
       const val = btn.getAttribute("data-copy") || "";
       const prev = btn.textContent;

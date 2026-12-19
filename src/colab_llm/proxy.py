@@ -659,6 +659,17 @@ class KeepaliveProxyServer:
                                 "upstream_error",
                                 {"path": endpoint, "error": str(item)},
                             )
+                            err_msg = (
+                                "Model server is still starting up or unreachable. "
+                                "Wait until Colab Cell 4 finishes."
+                                if isinstance(item, ConnectionRefusedError)
+                                else "Upstream model server error."
+                            )
+                            err_payload = json.dumps(
+                                {"error": {"message": err_msg, "type": "upstream_error"}}
+                            ).encode("utf-8")
+                            self.wfile.write(b"data: " + err_payload + b"\n\n")
+                            self.wfile.flush()
                             break
                         forwarded = collector.feed(item) if collector is not None else item
                         if forwarded:

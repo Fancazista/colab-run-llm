@@ -24,6 +24,7 @@ class PollableProcess(Protocol):
 
 
 HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
+ProgressFn = Callable[[float, str], None]
 
 
 def _default_http_get(
@@ -353,6 +354,25 @@ def start_llama_server(
     return subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
 
+def _read_redacted_last_line(
+    log_path: Path | None, secrets: Sequence[str | None], max_chars: int = 120
+) -> str:
+    if log_path is None or not log_path.exists():
+        return ""
+    try:
+        lines = [
+            line.strip()
+            for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.strip()
+        ]
+    except OSError:
+        return ""
+    if not lines:
+        return ""
+    redacted = redact_text(lines[-1], secrets)
+    return redacted[:max_chars]
+
+
 def wait_for_server_ready(
     base_url: str,
     api_key: str,
@@ -363,10 +383,14 @@ def wait_for_server_ready(
     log_path: Path | None = None,
     extra_secrets: Sequence[str | None] = (),
     engine_name: str = "llama-server",
+    on_progress: ProgressFn | None = None,
+    progress_interval_s: float = 20.0,
 ) -> dict[str, Any]:
     """Poll /health until HTTP 200, then verify authenticated GET /v1/models."""
     root = base_url.rstrip("/")
-    deadline = time.monotonic() + timeout_s
+    started_at = time.monotonic()
+    deadline = started_at + timeout_s
+    next_progress = started_at + progress_interval_s
     auth_headers = {"Authorization": f"Bearer {api_key}"}
 
     while time.monotonic() < deadline:
@@ -386,6 +410,11 @@ def wait_for_server_ready(
             m_status, models_payload = http_get(f"{root}/v1/models", auth_headers, 10.0)
             if m_status == 200:
                 return models_payload
+        now = time.monotonic()
+        if on_progress is not None and now >= next_progress:
+            last_line = _read_redacted_last_line(log_path, [api_key, *extra_secrets])
+            on_progress(now - started_at, last_line)
+            next_progress = now + progress_interval_s
         time.sleep(poll_interval_s)
 
     raise TimeoutError(f"{engine_name} did not become ready at {root} within {timeout_s}s")
