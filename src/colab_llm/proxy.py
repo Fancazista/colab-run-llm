@@ -365,6 +365,7 @@ class KeepaliveProxyServer:
         on_request_metrics: Callable[[dict[str, Any]], None] | None = None,
         inject_include_usage: bool = True,
         max_input_tokens: int | None = None,
+        chat_ui_html: bytes | None = None,
     ) -> None:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
@@ -378,6 +379,7 @@ class KeepaliveProxyServer:
         self._on_request_metrics = on_request_metrics
         self._inject_include_usage = inject_include_usage
         self._max_input_tokens = max_input_tokens
+        self._chat_ui_html = chat_ui_html
         self._log_lock = threading.Lock()
         self._server: _ReusableThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -462,9 +464,36 @@ class KeepaliveProxyServer:
                 self.wfile.write(payload)
                 self.wfile.flush()
 
+            def _send_chat_ui(self) -> None:
+                payload = proxy._chat_ui_html or b""
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header(
+                    "Content-Security-Policy",
+                    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+                    "connect-src 'self'; img-src 'self' data:",
+                )
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                if self.command.upper() != "HEAD":
+                    self.wfile.write(payload)
+                    self.wfile.flush()
+
             def _handle(self) -> None:
                 body = self._read_request_body()
                 endpoint = urlsplit(self.path).path
+                if (
+                    proxy._chat_ui_html is not None
+                    and self.command.upper() in ("GET", "HEAD")
+                    and endpoint in ("/", "/chat")
+                ):
+                    self._send_chat_ui()
+                    return
                 if (
                     proxy._max_input_tokens is not None
                     and proxy._max_input_tokens > 0

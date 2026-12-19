@@ -6,6 +6,8 @@ import inspect
 import json
 from pathlib import Path
 
+from colab_llm.notebook_ui import render_ready_card_html
+
 NOTEBOOK_PATH = Path(__file__).resolve().parent.parent / "notebooks" / "colab_serve.ipynb"
 
 
@@ -124,10 +126,33 @@ def _cell_source_containing(marker: str) -> str:
     return next(src for src in sources if marker in src)
 
 
-def test_notebook_engine_param_defaults_to_llama_cpp() -> None:
+def test_notebook_engine_param_defaults_to_auto_and_safe_ux_defaults() -> None:
     src = _cell_source_containing("#@title Cell 1")
-    assert 'ENGINE = "llama.cpp"  #@param ["llama.cpp", "strata"]' in src
+    assert 'ENGINE = "auto"  #@param ["auto", "llama.cpp", "strata"]' in src
     assert 'STRATA_VERSION = "latest"  #@param {type:"string"}' in src
+    assert 'LOG_STORAGE = "none"  #@param ["drive", "none"]' in src
+    assert 'ENABLE_CHAT_UI = True  #@param {type:"boolean"}' in src
+
+
+def test_ready_card_html_escapes_untrusted_values() -> None:
+    rendered = render_ready_card_html(
+        tunnel_url="https://demo.trycloudflare.com",
+        api_key_display="k<1>",
+        api_key_is_masked=False,
+        model_id="owner/model",
+        ctx_per_slot=131072,
+        engine="strata",
+        update_clients_cmd="uv run scripts/update_clients.py",
+        pi_snippet="{}",
+        hermes_snippet="model: {}",
+        dsh_snippet="[]",
+        claude_snippet="{}",
+    )
+    assert "https://demo.trycloudflare.com/" in rendered
+    assert "k&lt;1&gt;" in rendered
+    assert 'data-copy="k&lt;1&gt;"' in rendered
+    assert "k<1>" not in rendered
+    assert "131,072 tokens" in rendered
 
 
 def test_notebook_log_mgr_methods_exist() -> None:

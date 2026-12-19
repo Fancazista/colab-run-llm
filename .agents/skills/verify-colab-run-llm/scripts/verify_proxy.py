@@ -18,6 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from colab_llm.proxy import KeepaliveProxyServer  # noqa: E402
+from colab_llm.web_ui import render_chat_html  # noqa: E402
 
 
 class _StubUpstreamHandler(BaseHTTPRequestHandler):
@@ -150,6 +151,7 @@ def main(argv: list[str] | None = None) -> int:
         on_request_metrics=None,
         inject_include_usage=False,
         max_input_tokens=args.max_input_tokens,
+        chat_ui_html=render_chat_html(model_id="stub-model"),
     )
 
     report: dict[str, Any] = {
@@ -205,7 +207,8 @@ def main(argv: list[str] | None = None) -> int:
         report["checks"]["transparent_models"] = {
             "status": status_200,
             "model_ids": [m.get("id") for m in models_payload.get("data", [])],
-            "ok": status_200 == 200 and models_payload.get("data", [{}])[0].get("id") == "stub-model",
+            "ok": status_200 == 200
+            and models_payload.get("data", [{}])[0].get("id") == "stub-model",
         }
 
         sse_headers = {
@@ -303,6 +306,31 @@ def main(argv: list[str] | None = None) -> int:
             "log_bytes": len(log_text.encode("utf-8")),
             "api_key_leaked": leaked,
             "ok": log_path.exists() and not leaked,
+        }
+
+        ui_status, ui_headers, ui_raw = _request(proxy.port, "GET", "/")
+        chat_status, _, _ = _request(proxy.port, "GET", "/chat")
+        ui_leaked = api_key.encode("utf-8") in ui_raw
+        ui_csp = ui_headers.get("content-security-policy", "")
+        report["checks"]["chat_ui_root"] = {
+            "root_status": ui_status,
+            "chat_status": chat_status,
+            "content_type": ui_headers.get("content-type", ""),
+            "cache_control": ui_headers.get("cache-control", ""),
+            "referrer_policy": ui_headers.get("referrer-policy", ""),
+            "nosniff": ui_headers.get("x-content-type-options", ""),
+            "has_csp_connect_self": "connect-src 'self'" in ui_csp,
+            "api_key_leaked": ui_leaked,
+            "ok": (
+                ui_status == 200
+                and chat_status == 200
+                and "text/html" in ui_headers.get("content-type", "")
+                and ui_headers.get("cache-control") == "no-store"
+                and ui_headers.get("referrer-policy") == "no-referrer"
+                and ui_headers.get("x-content-type-options") == "nosniff"
+                and "connect-src 'self'" in ui_csp
+                and not ui_leaked
+            ),
         }
 
         report["passed"] = all(c["ok"] for c in report["checks"].values())

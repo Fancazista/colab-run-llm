@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -7,6 +8,7 @@ from colab_llm.profiles import (
     ResolvedProfile,
     list_available_profiles,
     load_and_validate_profile,
+    resolve_engine,
     resolve_profile,
 )
 
@@ -779,3 +781,22 @@ def test_schema_rejects_invalid_control_vector_layer_range(
 
     with pytest.raises(jsonschema.ValidationError):
         load_and_validate_profile(target, tmp_path / "schema.json")
+
+
+def test_resolve_engine_auto_and_explicit() -> None:
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    assert (
+        resolve_engine("ista-daslab/qwen4-35b-a3b-gsq-rco", t4, "single", PROFILES_DIR, "auto")
+        == "strata"
+    )
+    assert (
+        resolve_engine("ista-daslab/qwen4-35b-a3b-gsq-rco", t4, "single", PROFILES_DIR, "llama.cpp")
+        == "llama.cpp"
+    )
+    assert (
+        resolve_engine("unsloth/medgemma-2-e4b-it", t4, "single", PROFILES_DIR, "auto")
+        == "llama.cpp"
+    )
+    bad_engine: Any = "bad"
+    with pytest.raises(ValueError, match="ENGINE must be"):
+        resolve_engine("unsloth/medgemma-2-e4b-it", t4, "single", PROFILES_DIR, bad_engine)

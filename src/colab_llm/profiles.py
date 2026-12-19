@@ -15,6 +15,7 @@ from colab_llm.hardware import GpuInfo
 
 Mode = Literal["single", "parallel"]
 Engine = Literal["llama.cpp", "strata"]
+RequestedEngine = Literal["auto", "llama.cpp", "strata"]
 
 _MODEL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$")
 DEFAULT_REASONING_LEVEL_MAP: dict[str, str | None] = {"off": "none", "minimal": None}
@@ -163,6 +164,37 @@ def _validate_model_slug(model_slug: str) -> None:
             f"Invalid model slug {model_slug!r}: expected '<owner>/<model>' "
             f"matching {_MODEL_SLUG_RE.pattern!r}"
         )
+
+
+def resolve_engine(
+    model_slug: str,
+    gpu: GpuInfo,
+    mode: Mode,
+    profiles_dir: Path,
+    requested_engine: RequestedEngine = "auto",
+) -> Engine:
+    """Resolve ``auto`` to ``strata`` when supported for the model, GPU tier, and mode."""
+    if requested_engine in ("llama.cpp", "strata"):
+        return requested_engine
+    if requested_engine != "auto":
+        raise ValueError(
+            f"ENGINE must be 'auto', 'llama.cpp', or 'strata', got {requested_engine!r}"
+        )
+    _validate_model_slug(model_slug)
+    profile_path = profiles_dir / f"{model_slug}.yaml"
+    if not profile_path.is_file():
+        return "llama.cpp"
+    data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not strata_can_run(data):
+        return "llama.cpp"
+    strata_tiers = (data.get("strata") or {}).get("tiers") or {}
+    tier_cfg = strata_tiers.get(gpu.tier)
+    if not isinstance(tier_cfg, dict):
+        return "llama.cpp"
+    mode_cfg = tier_cfg.get(mode)
+    if isinstance(mode_cfg, dict) and mode_cfg.get("supported", False):
+        return "strata"
+    return "llama.cpp"
 
 
 def resolve_profile(

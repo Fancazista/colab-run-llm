@@ -30,10 +30,13 @@ uv run scripts/bench_colab.py --profile unsloth/medgemma-2-e4b-it --gpu T4 --eng
 
 1. Click **Open In Colab** above.
 2. Select a GPU runtime (**Runtime**, then **Change runtime type**; free T4 works out of the box, L4 or A100 recommended for larger quants).
-3. *(Optional)* Add `LLM_API_KEY` (and `HF_TOKEN` for gated repos) in Colab's **Secrets** sidebar. Otherwise an ephemeral 256-bit key is generated (set `MASK_API_KEY = False` in Cell 1 to print it).
-4. In **Cell 1**, pick `MODEL_SLUG`, `MODE`, `ENGINE`, and your preset (see [docs/telemetry.md](docs/telemetry.md); `USE_DRIVE = False` skips Drive OAuth completely).
-5. Run **Cell 0** through **Cell 4**, then start **Cell 5** to keep the watchdog active.
-6. Connect your coding client in one command (printed by Cell 4):
+3. In **Cell 1**, pick `MODEL_SLUG`. Leave `ENGINE = "auto"`, `USE_DRIVE = False`, `LOG_STORAGE = "none"`, and `ENABLE_CHAT_UI = True`. These defaults do not mount Google Drive.
+   - To run API-only without the browser chat page, set `ENABLE_CHAT_UI = False`. Cell 4 then prints plain text and leaves `/` unintercepted.
+4. Click **Runtime**, then **Run all** to execute Cell 0 through Cell 5. Keep the Colab tab open so the watchdog keeps the tunnel alive.
+5. In **Cell 4**, pick how you want to connect:
+   - Browser chat. Click **Open Web Chat** and paste your session API key. Messages stay in browser memory.
+   - Desktop apps (Chatbox, Cherry Studio, Jan, Msty). Add a custom OpenAI-compatible provider with the `OpenAI Base URL`, `API Key`, and `Model Name` shown on the card.
+   - Coding clients (Claude Code, `pi`, Hermes, DeepSeek Harness). Run the printed command (see [docs/clients.md](docs/clients.md)):
 
 ```bash
 uv run scripts/update_clients.py \

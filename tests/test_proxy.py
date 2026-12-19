@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from colab_llm.proxy import KeepaliveProxyServer
+from colab_llm.web_ui import render_chat_html
 
 
 class _FakeUpstreamState:
@@ -1137,6 +1138,93 @@ def test_proxy_anthropic_messages_rejects_unauthenticated_stream() -> None:
         conn.close()
         assert resp.status == 401
         assert state.stream_requests == 0
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_serves_chat_ui_without_leaking_api_key() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    html_bytes = render_chat_html(model_id="demo/model")
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        chat_ui_html=html_bytes,
+    )
+    proxy.start()
+    try:
+        for path in ("/", "/chat"):
+            conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+            conn.request("GET", path)
+            resp = conn.getresponse()
+            body = resp.read()
+            conn.close()
+            assert resp.status == 200
+            assert "text/html" in (resp.getheader("Content-Type") or "")
+            assert resp.getheader("Cache-Control") == "no-store"
+            assert resp.getheader("Referrer-Policy") == "no-referrer"
+            assert resp.getheader("X-Content-Type-Options") == "nosniff"
+            csp = resp.getheader("Content-Security-Policy") or ""
+            assert "connect-src 'self'" in csp
+            assert state.api_key.encode("utf-8") not in body
+            assert b"demo/model" in body
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request("HEAD", "/")
+        resp = conn.getresponse()
+        head_body = resp.read()
+        conn.close()
+        assert resp.status == 200
+        assert head_body == b""
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        stream_body = json.dumps(
+            {"model": "demo/model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+        ).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=stream_body,
+            headers={"Content-Type": "application/json"},
+        )
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.status == 401
+        assert state.stream_requests == 0
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_chat_ui_disabled_passes_root_to_upstream() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        chat_ui_html=None,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request("GET", "/")
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.status == 404
+        assert len(state.received_connections) == 1
     finally:
         proxy.stop()
         upstream.shutdown()

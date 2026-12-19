@@ -12,7 +12,20 @@ uv run scripts/update_clients.py \
   --client all
 ```
 
-## Supported clients
+## Use it like ChatGPT (no coding CLI needed)
+
+Consumer `chatgpt.com` and `claude.ai` web apps do not support custom API endpoints. Use either option below:
+
+1. **Built-in Web Chat.** Leave `ENABLE_CHAT_UI = True` in Cell 1, click **Open Web Chat** in Cell 4, and paste your session API key. Messages stay in browser memory and stream through `KeepaliveProxyServer` with Bearer auth on both `llama.cpp` and `strata`. Set `ENABLE_CHAT_UI = False` in Cell 1 to skip the HTML page and print plain text in Cell 4.
+2. **Desktop chat apps (Chatbox, Cherry Studio, Jan, Msty).** Choose **Custom OpenAI-compatible provider** and paste these 3 values from Cell 4:
+
+| Field | Value from Cell 4 |
+| :--- | :--- |
+| **Base URL** | `https://<your-tunnel>.trycloudflare.com/v1` |
+| **API Key** | Session key printed in Cell 4 (or your `LLM_API_KEY` Colab Secret) |
+| **Model** | Model alias printed in Cell 4 |
+
+## Supported CLI clients
 
 - **`--client pi`** updates `~/.pi/agent/models.json` under `providers.colab-llm` (customizable via `--provider-name`) with `api: "openai-completions"`, `authHeader: true`, `llama-server` compatibility flags (`supportsStore: false`, `supportsDeveloperRole: false`, `supportsReasoningEffort`, `supportsUsageInStreaming: true`, `maxTokensField: "max_tokens"`, `thinkingFormat`, `thinkingTokenBudgetField: "thinking_budget_tokens"`), `reasoning`, `thinkingLevelMap`, `input` (`["text", "image"]` for vision profiles), `maxTokens` (default `min(32768, max(1024, ctx // 2))`), and optional `samplingParamsByThinkingLevel`.
 - **`--client hermes`** updates the 5 managed keys (`default`, `provider`, `base_url`, `api_key`, `context_length`) under `model:` in `~/.hermes/config.yaml` and warns if `context_length < 64000` (`HERMES_MIN_CONTEXT`).

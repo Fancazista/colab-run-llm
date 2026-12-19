@@ -54,6 +54,17 @@ The notebook has 8 cells (**Cell 0** through **Cell 6** in order, plus the optio
 | **Cell 6** | Download redacted reports and logs (`.zip`) | Optional on-demand export via `log_mgr.export_redacted_zip()` and `google.colab.files.download()`. Skipped with a notice when `ENABLE_ANALYTICS = False`. |
 | **Cell 7** | Stop inference backend | Optional: `stop_server(server_proc)` stops `llama-server` or Strata (`strata launch --stop`) and waits until exit (killing after `30 s`). Proxy and tunnel stay up; re-run Cell 4 to restart the backend. |
 
+## Native engine web UIs (`ENABLE_CHAT_UI = False`)
+
+When `ENABLE_CHAT_UI = True` (default), `KeepaliveProxyServer` intercepts `GET` and `HEAD` `/` and `/chat` to serve the single-file chat page in `src/colab_llm/web_ui.py`.
+
+When `ENABLE_CHAT_UI = False`, `KeepaliveProxyServer` receives `chat_ui_html=None` and forwards `/` straight to the running engine:
+
+- **`llama.cpp`:** `llama-server` ships a built-in SvelteKit web UI at `/`. Some upstream releases returned `401` on hashed static assets when `--api-key` was enabled.
+- **`strata`:** Strata ships a built-in web UI at `/` with no external CDN. Strata checks `Origin` and `trusted_origins` on state-changing routes such as `/load` and `/unload`, so those actions may fail behind a non-`localhost` Quick Tunnel URL.
+
+Neither native UI has been verified through `cloudflared` and `KeepaliveProxyServer` in a live Colab session. Both lack the proxy's `Content-Security-Policy`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` headers.
+
 ## Related docs
 
 - [Architecture](architecture.md)

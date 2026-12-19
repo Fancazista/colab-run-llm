@@ -1,0 +1,257 @@
+"""Pure HTML renderers for Colab notebook Ready Card output (no IPython dependency)."""
+
+from __future__ import annotations
+
+import html
+import uuid
+
+
+def _copy_button(value: str, label: str = "copy") -> str:
+    safe_value = html.escape(value, quote=True)
+    safe_label = html.escape(label, quote=True)
+    return f'<button type="button" class="cr-copy" data-copy="{safe_value}">{safe_label}</button>'
+
+
+def render_ready_card_html(
+    *,
+    tunnel_url: str,
+    api_key_display: str,
+    api_key_is_masked: bool,
+    model_id: str,
+    ctx_per_slot: int,
+    engine: str,
+    update_clients_cmd: str,
+    pi_snippet: str,
+    hermes_snippet: str,
+    dsh_snippet: str,
+    claude_snippet: str,
+    chat_url: str | None = None,
+) -> str:
+    """Render a flat dual-theme Ready Card with per-field copy buttons."""
+    root = tunnel_url.rstrip("/")
+    base_v1 = f"{root}/v1"
+    e = html.escape
+    effective_chat_url = chat_url or f"{root}/"
+    card_id = f"cr-card-{uuid.uuid4().hex[:8]}"
+
+    key_note = (
+        "Using a secret from Colab Secrets (hidden). Paste your own secret into the app."
+        if api_key_is_masked
+        else "Keep this key private. Anyone with the URL and key can use your GPU."
+    )
+
+    return f"""
+<style>
+#{card_id} {{
+  --cr-bg: #ffffff;
+  --cr-surface: #f5f5f5;
+  --cr-border: #e5e5e5;
+  --cr-primary: #000000;
+  --cr-on-primary: #ffffff;
+  --cr-heading: #171717;
+  --cr-prose: #333333;
+  --cr-muted: #666666;
+  --cr-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --cr-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 400 15px/1.6 var(--cr-sans);
+  background: var(--cr-bg);
+  color: var(--cr-prose);
+  border: 1px solid var(--cr-border);
+  border-radius: 8px;
+  padding: 20px;
+  max-width: 680px;
+}}
+@media (prefers-color-scheme: dark) {{
+  #{card_id} {{
+    --cr-bg: #000000;
+    --cr-surface: #1a1a1a;
+    --cr-border: #1f1f1f;
+    --cr-primary: #ffffff;
+    --cr-on-primary: #000000;
+    --cr-heading: #ededed;
+    --cr-prose: #a1a1a1;
+    --cr-muted: #888888;
+  }}
+}}
+#{card_id} * {{ box-sizing: border-box; }}
+#{card_id} .cr-head {{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--cr-border);
+}}
+#{card_id} .cr-title {{
+  font: 700 16px/1.5 var(--cr-mono);
+  color: var(--cr-primary);
+  letter-spacing: -0.01em;
+}}
+#{card_id} .cr-meta {{
+  font: 400 13px/1.5 var(--cr-mono);
+  color: var(--cr-muted);
+}}
+#{card_id} .cr-open {{
+  display: inline-block;
+  background: var(--cr-primary);
+  color: var(--cr-on-primary);
+  text-decoration: none;
+  font: 500 13px/1.5 var(--cr-mono);
+  padding: 8px 14px;
+  border-radius: 6px;
+}}
+#{card_id} .cr-note {{
+  font: 400 13px/1.5 var(--cr-mono);
+  color: var(--cr-muted);
+  margin: 12px 0;
+}}
+#{card_id} .cr-grid {{
+  display: grid;
+  grid-template-columns: 140px 1fr auto;
+  gap: 10px 12px;
+  align-items: center;
+  padding: 14px;
+  background: var(--cr-surface);
+  border: 1px solid var(--cr-border);
+  border-radius: 8px;
+  font-size: 13px;
+}}
+#{card_id} .cr-label {{
+  font: 400 13px/1.5 var(--cr-mono);
+  color: var(--cr-muted);
+}}
+#{card_id} .cr-val {{
+  font: 400 13px/1.5 var(--cr-mono);
+  color: var(--cr-heading);
+  user-select: all;
+  word-break: break-all;
+}}
+#{card_id} .cr-copy {{
+  background: var(--cr-bg);
+  color: var(--cr-muted);
+  border: 1px solid var(--cr-border);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font: 400 13px/1.3 var(--cr-mono);
+  cursor: pointer;
+  transition: color 150ms ease-out;
+}}
+#{card_id} .cr-copy:hover {{ color: var(--cr-primary); }}
+#{card_id} .cr-copy:focus-visible,
+#{card_id} .cr-open:focus-visible {{
+  outline: 2px solid var(--cr-primary);
+  outline-offset: 2px;
+}}
+#{card_id} details {{
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cr-border);
+}}
+#{card_id} summary {{
+  cursor: pointer;
+  font: 600 14px/1.43 var(--cr-mono);
+  color: var(--cr-heading);
+}}
+#{card_id} .cr-snip-head {{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 4px;
+  font: 400 13px/1.5 var(--cr-mono);
+  color: var(--cr-muted);
+}}
+#{card_id} pre {{
+  margin: 0;
+  padding: 12px;
+  background: var(--cr-surface);
+  border: 1px solid var(--cr-border);
+  border-radius: 8px;
+  color: var(--cr-heading);
+  font: 400 13px/1.54 var(--cr-mono);
+  overflow: auto;
+}}
+#{card_id} .cr-p {{
+  margin: 8px 0 0;
+  font: 400 15px/1.6 var(--cr-sans);
+  color: var(--cr-prose);
+}}
+@media (max-width: 560px) {{
+  #{card_id} .cr-grid {{
+    grid-template-columns: 1fr auto;
+  }}
+  #{card_id} .cr-label {{
+    grid-column: 1 / -1;
+  }}
+}}
+@media (prefers-reduced-motion: reduce) {{
+  #{card_id} .cr-copy {{ transition: none; }}
+}}
+</style>
+<div id="{card_id}">
+  <div class="cr-head">
+    <div>
+      <div class="cr-title">ready to chat</div>
+      <div class="cr-meta">{e(model_id)} &middot; {e(engine)} &middot; {ctx_per_slot:,} tokens</div>
+    </div>
+    <a class="cr-open" href="{e(effective_chat_url, quote=True)}" target="_blank" rel="noopener noreferrer">open web chat</a>
+  </div>
+
+  <p class="cr-note">Keep this Colab tab open while using the model. Cell 5 keeps the tunnel alive.</p>
+
+  <div class="cr-grid">
+    <span class="cr-label">openai base url</span>
+    <code class="cr-val">{e(base_v1)}</code>
+    {_copy_button(base_v1)}
+    <span class="cr-label">anthropic url</span>
+    <code class="cr-val">{e(root)}</code>
+    {_copy_button(root)}
+    <span class="cr-label">api key</span>
+    <code class="cr-val">{e(api_key_display)}</code>
+    {_copy_button(api_key_display)}
+    <span class="cr-label">model name</span>
+    <code class="cr-val">{e(model_id)}</code>
+    {_copy_button(model_id)}
+  </div>
+
+  <p class="cr-note">{e(key_note)}</p>
+
+  <details>
+    <summary>desktop apps (chatbox, cherry studio, jan, msty)</summary>
+    <p class="cr-p">Choose a custom OpenAI-compatible provider and paste <code>openai base url</code>, <code>api key</code>, and <code>model name</code> from above.</p>
+  </details>
+
+  <details>
+    <summary>cli and config snippets (claude code, pi, hermes, dsh)</summary>
+    <div class="cr-snip-head"><span>one-liner</span>{_copy_button(update_clients_cmd)}</div>
+    <pre>{e(update_clients_cmd)}</pre>
+    <div class="cr-snip-head"><span>claude code (~/.claude/settings.json)</span>{_copy_button(claude_snippet)}</div>
+    <pre>{e(claude_snippet)}</pre>
+    <div class="cr-snip-head"><span>pi (~/.pi/agent/models.json)</span>{_copy_button(pi_snippet)}</div>
+    <pre>{e(pi_snippet)}</pre>
+    <div class="cr-snip-head"><span>hermes (~/.hermes/config.yaml)</span>{_copy_button(hermes_snippet)}</div>
+    <pre>{e(hermes_snippet)}</pre>
+    <div class="cr-snip-head"><span>deepseek harness (~/.dsh/profiles/{{web,desktop}}/cordis.patch.yml)</span>{_copy_button(dsh_snippet)}</div>
+    <pre>{e(dsh_snippet)}</pre>
+  </details>
+</div>
+<script>
+(() => {{
+  const root = document.getElementById("{card_id}");
+  if (!root) return;
+  root.querySelectorAll(".cr-copy").forEach((btn) => {{
+    btn.addEventListener("click", async () => {{
+      const val = btn.getAttribute("data-copy") || "";
+      const prev = btn.textContent;
+      try {{
+        await navigator.clipboard.writeText(val);
+        btn.textContent = "copied";
+      }} catch (_) {{
+        btn.textContent = "select";
+      }}
+      window.setTimeout(() => {{ btn.textContent = prev; }}, 1400);
+    }});
+  }});
+}})();
+</script>
+""".strip()

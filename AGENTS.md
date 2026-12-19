@@ -14,8 +14,8 @@ Every change maps to one or more features below. Read the matching verification 
 | :--- | :--- | :--- |
 | Profile schema and sync | `profiles/<owner>/<model>.yaml`, `profiles/schema.json`, `src/colab_llm/profiles.py`, `scripts/sync_profiles.py` | `.agents/skills/verify-colab-run-llm/features/profile-sync.md` |
 | Client config updater (`pi`, Hermes, DSH, Claude Code) | `src/colab_llm/client_config.py`, `scripts/update_clients.py` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
-| Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md` |
-| Notebook orchestration | `notebooks/colab_serve.ipynb` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
+| Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py`, `src/colab_llm/web_ui.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md` |
+| Notebook orchestration | `notebooks/colab_serve.ipynb`, `src/colab_llm/notebook_ui.py` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
 | HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
 | Colab benchmark CLI | `scripts/bench_colab.py`, `docs/benchmarking.md` | `.agents/skills/verify-colab-run-llm/features/bench-colab.md` |
 | Inference backends | `src/colab_llm/server.py`, `src/colab_llm/strata_engine.py`, `src/colab_llm/autotune.py`, `src/colab_llm/binaries.py` | `tests/test_server.py`, `tests/test_strata_engine.py`, `tests/test_autotune.py`, `tests/test_binaries.py` |
@@ -30,13 +30,15 @@ Every change maps to one or more features below. Read the matching verification 
 | `client_config.py` | Atomic JSON/YAML updaters for `pi`, Hermes Agent, DeepSeek Harness (`!!js` preserved), and Claude Code | `build_pi_provider_entry`, `update_pi_models_json`, `update_hermes_config_yaml`, `update_dsh_config`, `normalize_anthropic_base_url`, `update_claude_code_settings_json` |
 | `hardware.py` | `nvidia-smi` parser, 6-tier GPU classifier, RAM/disk stats, resource snapshots | `GpuInfo`, `parse_nvidia_smi`, `detect_gpu`, `detect_system_ram_gb`, `collect_hardware_profile`, `collect_resource_snapshot` |
 | `logging_mgr.py` | Secret redaction, `llama-server` metrics parsing, token-weighted aggregation, redacted `.zip` export | `SessionLogManager`, `build_run_id`, `redact_text`, `parse_llama_server_metrics`, `aggregate_request_metrics` |
-| `profiles.py` | YAML loader, Draft 2020-12 JSON Schema validator, Strata compatibility gate | `ResolvedProfile`, `StrataTierConfig`, `load_and_validate_profile`, `list_available_profiles`, `strata_can_run`, `resolve_profile` |
-| `proxy.py` | Stdlib HTTP/SSE keepalive proxy, SSE Bearer auth, `max_input_tokens` `413` guard, client-disconnect abort, optional metrics | `KeepaliveProxyServer` |
+| `notebook_ui.py` | Pure HTML Ready Card renderer for Colab Cell 4 (no IPython dep) | `render_ready_card_html` |
+| `profiles.py` | YAML loader, Draft 2020-12 JSON Schema validator, auto engine resolver, Strata compatibility gate | `ResolvedProfile`, `StrataTierConfig`, `load_and_validate_profile`, `list_available_profiles`, `strata_can_run`, `resolve_engine`, `resolve_profile` |
+| `proxy.py` | Stdlib HTTP/SSE keepalive proxy, optional static chat UI at `/` & `/chat`, SSE Bearer auth, `max_input_tokens` `413` guard, client-disconnect abort, optional metrics | `KeepaliveProxyServer` |
 | `secrets_mgr.py` | Colab Secrets / env / CSPRNG loader and redaction helper | `SessionSecrets`, `load_session_secrets`, `redact` |
 | `server.py` | `llama-server` command/env builder, port guard, launcher, readiness poll, `stop_server` | `ensure_port_available`, `build_llama_server_cmd`, `build_llama_server_env`, `start_llama_server`, `wait_for_server_ready`, `stop_server` |
 | `storage.py` | HF GGUF single/multi-shard resolver, auxiliary files (`mmproj`, `mtp`, `ple`, `control_vector`), `hf_xet` download, SSD staging | `ModelPathResult`, `ensure_drive_layout`, `resolve_gguf_files`, `download_gguf_to_drive`, `prepare_model_for_serving`, `prewarm_ple_page_cache` |
 | `strata_engine.py` | Strata install/cache, hardlink model dir, launch command/env, tokenizer/defaults, detached server handle, log/metrics hooks | `resolve_strata_binary`, `needs_cuda12`, `build_strata_model_dir`, `build_strata_launch_cmd`, `StrataServer`, `start_strata_server`, `fetch_strata_metrics` |
 | `tunnel.py` | `cloudflared` Quick Tunnel launcher, DoH-pinned auth verification, watchdog loop | `extract_trycloudflare_url`, `build_cloudflared_cmd`, `start_quick_tunnel`, `verify_tunnel_auth`, `SessionWatchdog` |
+| `web_ui.py` | Zero-dependency single-file temporary browser chat UI (no CDN, no embedded secret) | `render_chat_html` |
 
 ## Invariants
 
@@ -82,10 +84,13 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 - Keep Colab automation ToS-compliant: use `google-colab-cli` default auth (`oauth2`), auto-terminate benchmark VMs (never pass `--keep`), and document official CLI install paths.
 - Ensure long-running remote CLI commands stream live progress (stages, heartbeats, inspect/stop commands) instead of buffering output until exit.
 - Keep benchmark tooling flexible with custom prompts and domain presets (not only Voxel Pagoda) so specialized models like MedGemma can be tested appropriately.
+- Keep optional browser UI features opt-out via a toggle (e.g., `ENABLE_CHAT_UI`) so developers using CLI/API clients (`pi`, Claude Code, etc.) can serve the plain API endpoint without UI interception.
+- Style repo web UIs with the `samuele.lol` dual-theme design system (light/dark tokens, flat single-column layout, monospace headings/status) using zero external CDNs.
 - Commit changes only when explicitly requested, after verification passes.
 
 ## Learned Workspace Facts
 
 - Local `google-colab-cli` (`colab`) uses default `oauth2` auth (`--auth=adc` fails with Unauthorized); `colab run` defaults to a 30s kernel-silence timeout, so `scripts/bench_colab.py` passes `--timeout 1800`.
 - `scripts/bench_colab.py` supports `--prompt`, `--prompt-file`, and `--prompt-preset` (e.g., `medical`), streaming live `[1/6]`–`[6/6]` stages and 15s heartbeats while framing the final JSON report with a sentinel.
+- When `ENABLE_CHAT_UI = True` (default), `KeepaliveProxyServer` intercepts `GET`/`HEAD` `/` and `/chat` to serve `src/colab_llm/web_ui.py`; when `False`, it passes `chat_ui_html=None` so `/` passes through transparently to the running engine (`llama-server` or `strata`).
 - Project write-up URL: `https://samuele.lol/writing/colab-run-llm/`.
