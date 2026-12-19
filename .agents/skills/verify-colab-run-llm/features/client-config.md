@@ -1,0 +1,32 @@
+# Client config updater
+
+Client config updater writes atomic configuration updates for `pi`, Hermes Agent, and DeepSeek Harness (`dsh`) from a tunnel URL, API key, model alias, context window, and optional profile slug.
+
+## Sub-features
+
+- `client-pi` creates or updates `~/.pi/agent/models.json` under `providers.<provider_name>`.
+- `client-hermes` updates the managed keys under `model:` in `~/.hermes/config.yaml`.
+- `client-dsh` updates `~/.dsh/.credentials.yaml` and profile patch files under `--dsh-home`.
+- `client-profile-caps` loads vision, reasoning, and per-thinking-level sampling metadata from `--profile <owner>/<model>`.
+
+## How to get to it (user POV)
+
+- Run `uv run scripts/update_clients.py --url <url> --api-key <key> --model <model> --ctx <tokens> --client all`.
+
+## Driving it with uv
+
+Preconditions:
+
+- Create a disposable directory `TMP_HOME="$(mktemp -d)"` so the user's real `~/.pi`, `~/.hermes`, and `~/.dsh` are never touched.
+- Working directory is the repository root.
+
+- **Update all clients (isolated home).** Run `HOME="$TMP_HOME" USERPROFILE="$TMP_HOME" uv run --no-project --with pyyaml scripts/update_clients.py --url "https://example.trycloudflare.com" --api-key "verify-key-123" --model "ista-daslab/qwen4-35b-a3b-gsq-rco" --ctx 131072 --profile "ista-daslab/qwen4-35b-a3b-gsq-rco" --dsh-home "$TMP_HOME/.dsh" --client all`. Exit code `0` and stdout lists updated `pi`, Hermes, and DSH paths inside `$TMP_HOME`.
+- **Inspect written files.** Confirm `$TMP_HOME/.pi/agent/models.json`, `$TMP_HOME/.hermes/config.yaml`, and `$TMP_HOME/.dsh/.credentials.yaml` exist and contain `https://example.trycloudflare.com` and `ista-daslab/qwen4-35b-a3b-gsq-rco`.
+- **Unit tests.** Run `uv run --no-project --with pytest --with pyyaml pytest tests/test_client_config.py -v`. Exit code `0`.
+- **Proof.** Copy the command output and sanitized file excerpts (redact `verify-key-123`) to `$EVIDENCE_DIR/client-config.txt`, then delete `$TMP_HOME`.
+
+## Gotchas
+
+- On Windows, Python's `Path.home()` reads `USERPROFILE` rather than `HOME`; set both `HOME` and `USERPROFILE` to `$TMP_HOME`.
+- Never point `--dsh-home` at the user's real `~/.dsh`.
+- Low context windows (`--ctx < 64000`) emit a warning to stderr for Hermes; that is expected behavior.

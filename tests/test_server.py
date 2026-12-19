@@ -283,7 +283,7 @@ def test_wait_for_server_ready_fails_fast_when_process_exits(tmp_path: Path):
             timeout_s=60.0,
             poll_interval_s=5.0,
             http_get=lambda url, headers, timeout_s: (503, {}),
-            process=_ExitedProc(),  # type: ignore[arg-type]
+            process=_ExitedProc(),
             log_path=log_file,
         )
 
@@ -391,7 +391,7 @@ def test_wait_for_server_ready_redacts_extra_secrets_and_auth_headers(tmp_path: 
             timeout_s=5.0,
             poll_interval_s=0.0,
             http_get=lambda url, headers, timeout_s: (503, {}),
-            process=_ExitedProc(),  # type: ignore[arg-type]
+            process=_ExitedProc(),
             log_path=log_file,
             extra_secrets=["extra-secret-val"],
         )

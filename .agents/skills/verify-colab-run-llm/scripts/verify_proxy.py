@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Isolated local verification harness for KeepaliveProxyServer."""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import secrets
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from colab_llm.proxy import KeepaliveProxyServer  # noqa: E402
+
+
+class _StubUpstreamHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    sse_delay_s = 0.6
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        return
+
+    def do_GET(self) -> None:
+        if self.path.startswith("/health"):
+            self._send_json(200, {"status": "ok"})
+            return
+        if self.path.startswith("/v1/models"):
+            self._send_json(200, {"object": "list", "data": [{"id": "stub-model"}]})
+            return
+        self._send_json(404, {"error": {"message": "not found"}})
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or "0")
+        if length > 0:
+            self.rfile.read(length)
+        if self.path.startswith("/v1/chat/completions"):
+            time.sleep(self.sse_delay_s)
+            body = (
+                b'data: {"id":"stub-1","choices":[{"delta":{"content":"hello"}}]}\n\n'
+                b"data: [DONE]\n\n"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            return
+        self._send_json(404, {"error": {"message": "not found"}})
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        raw = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+def _request(
+    port: int,
+    method: str,
+    path: str,
+    headers: dict[str, str] | None = None,
+    body: bytes | None = None,
+    timeout: float = 10.0,
+) -> tuple[int, dict[str, str], bytes]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        data = resp.read()
+        resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, resp_headers, data
+    finally:
+        conn.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Verify KeepaliveProxyServer locally.")
+    parser.add_argument(
+        "--evidence-dir",
+        required=True,
+        type=Path,
+        help="Directory to write report.json and proxy-events.jsonl",
+    )
+    parser.add_argument(
+        "--keepalive-interval-s",
+        type=float,
+        default=0.15,
+        help="Keepalive comment interval in seconds (default: 0.15)",
+    )
+    parser.add_argument(
+        "--sse-delay-s",
+        type=float,
+        default=0.55,
+        help="Stub upstream prefill delay in seconds (default: 0.55)",
+    )
+    parser.add_argument(
+        "--max-input-tokens",
+        type=int,
+        default=64,
+        help="Proxy max_input_tokens guard for 413 test (default: 64)",
+    )
+    args = parser.parse_args(argv)
+
+    evidence_dir: Path = args.evidence_dir
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    log_path = evidence_dir / "proxy-events.jsonl"
+    report_path = evidence_dir / "report.json"
+
+    _StubUpstreamHandler.sse_delay_s = args.sse_delay_s
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), _StubUpstreamHandler)
+    upstream_port = int(upstream.server_address[1])
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+
+    api_key = f"verify-{secrets.token_urlsafe(18)}"
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream_port,
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=api_key,
+        keepalive_interval_s=args.keepalive_interval_s,
+        log_path=log_path,
+        on_request_metrics=None,
+        inject_include_usage=False,
+        max_input_tokens=args.max_input_tokens,
+    )
+
+    report: dict[str, Any] = {
+        "upstream_port": upstream_port,
+        "proxy_port": None,
+        "api_key_redacted": "REDACTED",
+        "doctor": {},
+        "checks": {},
+        "passed": False,
+    }
+
+    try:
+        proxy.start()
+        report["proxy_port"] = proxy.port
+
+        # Doctor: stub upstream health and proxy liveness
+        up_status, _, up_body = _request(upstream_port, "GET", "/health")
+        doctor_ok = up_status == 200 and proxy.is_alive()
+        report["doctor"] = {
+            "upstream_health_status": up_status,
+            "upstream_health_body": up_body.decode("utf-8", errors="replace"),
+            "proxy_alive": proxy.is_alive(),
+            "ok": doctor_ok,
+        }
+        if not doctor_ok:
+            raise RuntimeError("Doctor check failed")
+
+        # 1. Unauthenticated streaming POST /v1/chat/completions -> 401 (enforced by proxy)
+        sse_body = json.dumps(
+            {
+                "model": "stub-model",
+                "stream": True,
+                "messages": [{"role": "user", "content": "hi"}],
+            }
+        ).encode("utf-8")
+        unauth_sse_headers = {
+            "Content-Type": "application/json",
+            "Content-Length": str(len(sse_body)),
+        }
+        status_401, _, _ = _request(
+            proxy.port,
+            "POST",
+            "/v1/chat/completions",
+            headers=unauth_sse_headers,
+            body=sse_body,
+        )
+        report["checks"]["auth_unauthenticated_sse"] = {
+            "status": status_401,
+            "ok": status_401 == 401,
+        }
+
+        # 2. Authenticated transparent GET /v1/models -> 200
+        auth_headers = {"Authorization": f"Bearer {api_key}"}
+        status_200, _, body_200 = _request(proxy.port, "GET", "/v1/models", headers=auth_headers)
+        models_payload = json.loads(body_200.decode("utf-8"))
+        report["checks"]["transparent_models"] = {
+            "status": status_200,
+            "model_ids": [m.get("id") for m in models_payload.get("data", [])],
+            "ok": status_200 == 200 and models_payload.get("data", [{}])[0].get("id") == "stub-model",
+        }
+
+        # 3. Streaming SSE keepalive
+        sse_headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Content-Length": str(len(sse_body)),
+        }
+        sse_status, sse_resp_headers, sse_raw = _request(
+            proxy.port, "POST", "/v1/chat/completions", headers=sse_headers, body=sse_body
+        )
+        sse_text = sse_raw.decode("utf-8", errors="replace")
+        keepalive_count = sse_text.count(": keepalive")
+        has_done = "data: [DONE]" in sse_text
+        content_type = sse_resp_headers.get("content-type", "")
+        report["checks"]["sse_keepalive"] = {
+            "status": sse_status,
+            "content_type": content_type,
+            "keepalive_count": keepalive_count,
+            "has_done": has_done,
+            "ok": (
+                sse_status == 200
+                and "text/event-stream" in content_type
+                and keepalive_count >= 1
+                and has_done
+            ),
+        }
+
+        # 4. Oversized prompt -> 413
+        oversized = json.dumps(
+            {
+                "model": "stub-model",
+                "stream": False,
+                "messages": [{"role": "user", "content": "x" * (args.max_input_tokens * 5)}],
+            }
+        ).encode("utf-8")
+        ov_headers = {
+            **auth_headers,
+            "Content-Type": "application/json",
+            "Content-Length": str(len(oversized)),
+        }
+        ov_status, _, ov_raw = _request(
+            proxy.port, "POST", "/v1/chat/completions", headers=ov_headers, body=oversized
+        )
+        report["checks"]["max_input_tokens_413"] = {
+            "status": ov_status,
+            "body": ov_raw.decode("utf-8", errors="replace"),
+            "ok": ov_status == 413,
+        }
+
+        # 5. Redaction check on proxy-events.jsonl
+        log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+        leaked = api_key in log_text
+        report["checks"]["log_redaction"] = {
+            "log_exists": log_path.exists(),
+            "log_bytes": len(log_text.encode("utf-8")),
+            "api_key_leaked": leaked,
+            "ok": log_path.exists() and not leaked,
+        }
+
+        report["passed"] = all(c["ok"] for c in report["checks"].values())
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=5.0)
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

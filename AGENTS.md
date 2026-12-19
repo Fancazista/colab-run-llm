@@ -1,0 +1,75 @@
+# AGENTS.md
+
+Repo map and operating guide for `colab-run-llm`. Read this before making changes.
+
+## What this repo is
+
+`colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint for 26B to 35B GGUF models, served by `llama-server` (`llama.cpp`) or headless `strata` behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel.
+
+## Feature map
+
+Every change maps to one or more features below. Read the matching verification recipe under [.agents/skills/verify-colab-run-llm/features/README.md](.agents/skills/verify-colab-run-llm/features/README.md) before and after editing:
+
+| Feature | Owners | Verification recipe |
+| :--- | :--- | :--- |
+| Profile schema and sync | `profiles/<owner>/<model>.yaml`, `profiles/schema.json`, `src/colab_llm/profiles.py`, `scripts/sync_profiles.py` | `.agents/skills/verify-colab-run-llm/features/profile-sync.md` |
+| Client config updater (`pi`, Hermes, DSH) | `src/colab_llm/client_config.py`, `scripts/update_clients.py` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
+| Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md` |
+| Notebook orchestration | `notebooks/colab_serve.ipynb` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
+| HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
+| Inference backends | `src/colab_llm/server.py`, `src/colab_llm/strata_engine.py`, `src/colab_llm/autotune.py`, `src/colab_llm/binaries.py` | `tests/test_server.py`, `tests/test_strata_engine.py`, `tests/test_autotune.py`, `tests/test_binaries.py` |
+| Storage, hardware, secrets, logging, tunnel | `src/colab_llm/storage.py`, `src/colab_llm/hardware.py`, `src/colab_llm/secrets_mgr.py`, `src/colab_llm/logging_mgr.py`, `src/colab_llm/tunnel.py` | `tests/test_storage.py`, `tests/test_hardware.py`, `tests/test_secrets_mgr.py`, `tests/test_logging_mgr.py`, `tests/test_tunnel.py` |
+
+## Module map (`src/colab_llm/`)
+
+| Module | Responsibility | Key entry points |
+| :--- | :--- | :--- |
+| `autotune.py` | Pure runtime flag tuning (`--lazy-mode`, `--load-mode`, `--cache-ram`, threads, batches, warmup, speculative decoding) | `AutoTuneDecision`, `compute_autotune_decision` |
+| `binaries.py` | `llama-server` and `cloudflared` resolution, Drive cache, CUDA precompiled fetch, CMake fallback | `resolve_latest_llama_release_tag`, `validate_llama_server_binary`, `resolve_llama_server_binary`, `ensure_cloudflared_binary` |
+| `client_config.py` | Atomic JSON/YAML updaters for `pi`, Hermes Agent, and DeepSeek Harness (`!!js` preserved) | `build_pi_provider_entry`, `update_pi_models_json`, `update_hermes_config_yaml`, `update_dsh_config` |
+| `hardware.py` | `nvidia-smi` parser, 6-tier GPU classifier, RAM/disk stats, resource snapshots | `GpuInfo`, `parse_nvidia_smi`, `detect_gpu`, `detect_system_ram_gb`, `collect_hardware_profile`, `collect_resource_snapshot` |
+| `logging_mgr.py` | Secret redaction, `llama-server` metrics parsing, token-weighted aggregation, redacted `.zip` export | `SessionLogManager`, `build_run_id`, `redact_text`, `parse_llama_server_metrics`, `aggregate_request_metrics` |
+| `profiles.py` | YAML loader, Draft 2020-12 JSON Schema validator, Strata compatibility gate | `ResolvedProfile`, `StrataTierConfig`, `load_and_validate_profile`, `list_available_profiles`, `strata_can_run`, `resolve_profile` |
+| `proxy.py` | Stdlib HTTP/SSE keepalive proxy, SSE Bearer auth, `max_input_tokens` `413` guard, client-disconnect abort, optional metrics | `KeepaliveProxyServer` |
+| `secrets_mgr.py` | Colab Secrets / env / CSPRNG loader and redaction helper | `SessionSecrets`, `load_session_secrets`, `redact` |
+| `server.py` | `llama-server` command/env builder, port guard, launcher, readiness poll, `stop_server` | `ensure_port_available`, `build_llama_server_cmd`, `build_llama_server_env`, `start_llama_server`, `wait_for_server_ready`, `stop_server` |
+| `storage.py` | HF GGUF single/multi-shard resolver, auxiliary files (`mmproj`, `mtp`, `ple`, `control_vector`), `hf_xet` download, SSD staging | `ModelPathResult`, `ensure_drive_layout`, `resolve_gguf_files`, `download_gguf_to_drive`, `prepare_model_for_serving`, `prewarm_ple_page_cache` |
+| `strata_engine.py` | Strata install/cache, hardlink model dir, launch command/env, tokenizer/defaults, detached server handle, log/metrics hooks | `resolve_strata_binary`, `needs_cuda12`, `build_strata_model_dir`, `build_strata_launch_cmd`, `StrataServer`, `start_strata_server`, `fetch_strata_metrics` |
+| `tunnel.py` | `cloudflared` Quick Tunnel launcher, DoH-pinned auth verification, watchdog loop | `extract_trycloudflare_url`, `build_cloudflared_cmd`, `start_quick_tunnel`, `verify_tunnel_auth`, `SessionWatchdog` |
+
+## Invariants
+
+- Pass `LLAMA_API_KEY` and `STRATA_API_KEY` only through subprocess env, never CLI flags.
+- `KeepaliveProxyServer` checks Bearer auth on streaming SSE requests (`_handle_sse_stream`). Non-streaming transparent routes (`_handle_transparent`, including `GET /v1/models`) rely on the upstream engine for auth.
+- `KeepaliveProxyServer._fetch_upstream` keeps `except Exception` so background-thread failures propagate through `chunk_queue` instead of hanging the request handler.
+- `SessionLogManager._refresh_engine_data` keeps `except Exception` around the injected `_engine_metrics_source` callback during final sync.
+- Never hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.
+- Keep `README.md` tables and `notebooks/colab_serve.ipynb` `MODEL_SLUG` synced via `scripts/sync_profiles.py`.
+- Keep all code-cell outputs in `notebooks/colab_serve.ipynb` empty (`outputs == []`).
+- Never edit upstream vendored reference docs under `.agents/skills/llama-cpp/` or `.agents/skills/strata/`.
+- Keep client config tests isolated with disposable `HOME`, `USERPROFILE` (Windows), and `--dsh-home`.
+
+## Standard verification commands
+
+```bash
+uv run --no-project --with ruff ruff check .
+uv run --no-project --with ruff ruff format --check .
+uv run --no-project --with pyyaml --with jsonschema scripts/sync_profiles.py --check
+uv run --no-project --with pytest --with pyyaml --with jsonschema pytest -q
+```
+
+For `KeepaliveProxyServer` end-to-end checks on ephemeral `127.0.0.1` ports:
+
+```bash
+uv run --no-project --with pyyaml --with jsonschema python .agents/skills/verify-colab-run-llm/scripts/verify_proxy.py --evidence-dir "${TEMP:-/tmp}/colab-run-llm-verify/keepalive-proxy"
+```
+
+Local checks do not verify real Colab GPU execution (`llama-server`, `strata`, `cloudflared`, `nvidia-smi`, Drive OAuth, Hugging Face downloads). Report those steps as unverified.
+
+## Keep this map accurate
+
+Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the same change whenever you:
+
+- add, rename, or remove a module or public entry point in `src/colab_llm/`
+- add a user-facing CLI flag, env var, or notebook parameter
+- change a proxy, auth, or profile schema invariant

@@ -537,7 +537,7 @@ class KeepaliveProxyServer:
                             chunk_queue.put(chunk)
                         if not abort_event.is_set():
                             chunk_queue.put(None)
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         if not abort_event.is_set():
                             chunk_queue.put(exc)
                     finally:

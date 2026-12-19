@@ -521,7 +521,7 @@ class SessionLogManager:
             return
         try:
             reading = self._engine_metrics_source()
-        except Exception:  # noqa: BLE001 - the engine may be gone at the final sync
+        except Exception:
             reading = None
         if reading:
             self._engine_metrics = dict(reading)

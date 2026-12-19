@@ -11,15 +11,17 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 from colab_llm.autotune import compute_autotune_decision
 from colab_llm.logging_mgr import redact_text
 from colab_llm.profiles import ResolvedProfile
 from colab_llm.storage import ModelPathResult
 
-if TYPE_CHECKING:
-    from colab_llm.strata_engine import StrataServer
+
+class PollableProcess(Protocol):
+    def poll(self) -> int | None: ...
+
 
 HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
 
@@ -357,7 +359,7 @@ def wait_for_server_ready(
     timeout_s: float = 300.0,
     poll_interval_s: float = 0.5,
     http_get: HttpGetFn = _default_http_get,
-    process: subprocess.Popen | StrataServer | None = None,
+    process: PollableProcess | None = None,
     log_path: Path | None = None,
     extra_secrets: Sequence[str | None] = (),
     engine_name: str = "llama-server",
