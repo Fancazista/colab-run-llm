@@ -69,7 +69,9 @@ Key flags:
 | `--with-proxy` | `false` | Route through local `KeepaliveProxyServer` instead of direct loopback. |
 | `--auth {oauth2,adc}` | `oauth2` | Passed before `colab run`. |
 | `--timeout <seconds>` | `1800` | Silence timeout forwarded to `colab run --timeout`. |
-| `--prompt` / `--prompt-file` | Voxel Pagoda | Override the benchmark prompt. |
+| `--prompt-preset {voxel-pagoda,medical,coding}` | `voxel-pagoda` | Built-in prompt preset (use `medical` for MedGemma). |
+| `--prompt <text\|->` | *(preset)* | Inline custom prompt text, or `-` to read from stdin. |
+| `--prompt-file <path>` | *(preset)* | Read custom prompt text from a local file. |
 | `--max-tokens <N>` | `2048` | Cap output tokens to limit runtime and credit usage. |
 | `--repo-url` / `--repo-ref` | `main` | Git repository and branch/tag cloned on the remote VM. |
 | `--dry-run` | `false` | Validate locally and print the exact `colab run` command JSON. |

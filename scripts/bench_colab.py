@@ -58,6 +58,24 @@ DEFAULT_PROMPT = (
     "libraries to get this done but make sure I can paste it all into a single "
     "HTML file and open it in Chrome."
 )
+PROMPT_PRESETS: dict[str, str] = {
+    "voxel-pagoda": DEFAULT_PROMPT,
+    "medical": (
+        "Analyze the following fictional educational case and write a structured clinical "
+        "reasoning note (differential diagnosis ranked by likelihood, supporting and "
+        "opposing findings, recommended diagnostic workup, red flags, and follow-up plan). "
+        "Case: A 58-year-old patient with a 20-pack-year smoking history presents with "
+        "3 weeks of progressive dyspnea on exertion, dry cough, low-grade evening fevers, "
+        "and mild bilateral ankle swelling. Vitals: T 37.8 C, HR 96, BP 138/84, SpO2 93% "
+        "on room air."
+    ),
+    "coding": (
+        "Design and implement a thread-safe LRU cache with optional per-entry TTL in Python "
+        "3.10+ using only the standard library. Provide clear type annotations, O(1) get and "
+        "put operations, lazy and explicit expiration helpers, and a comprehensive pytest "
+        "test suite covering eviction, TTL expiry, and concurrent access."
+    ),
+}
 
 ALLOWED_GPUS: tuple[str, ...] = ("T4", "L4", "A100", "H100")
 GPU_TIER_CANDIDATES: dict[str, tuple[tuple[str, int, str, str], ...]] = {
@@ -86,6 +104,7 @@ class BenchConfig:
     with_proxy: bool = False
     max_tokens: int = DEFAULT_MAX_TOKENS
     prompt: str = DEFAULT_PROMPT
+    prompt_source: str = "preset:voxel-pagoda"
     repo_url: str = DEFAULT_REPO_URL
     repo_ref: str = DEFAULT_REPO_REF
     llama_release_tag: str = "cached_or_latest"
@@ -814,6 +833,8 @@ def run_remote_benchmark(config: BenchConfig) -> int:
         "ctx_size": profile.ctx_size,
         "parallel": profile.parallel,
         "with_proxy": config.with_proxy,
+        "prompt_source": config.prompt_source,
+        "prompt_chars": len(config.prompt),
         "gpu": asdict(gpu),
         "hardware": hw_profile,
         "timings_s": timings_s,
@@ -958,7 +979,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_TIMEOUT_S,
         help="Seconds to allow without remote kernel output before aborting (default: 1800).",
     )
-    parser.add_argument("--prompt", default=None, help="Override default Voxel Pagoda prompt.")
+    parser.add_argument(
+        "--prompt-preset",
+        choices=tuple(PROMPT_PRESETS),
+        default=None,
+        help="Built-in benchmark prompt preset (default: voxel-pagoda).",
+    )
+    parser.add_argument(
+        "--prompt",
+        default=None,
+        help="Custom benchmark prompt text (use '-' to read from stdin).",
+    )
     parser.add_argument(
         "--prompt-file",
         type=Path,
@@ -1001,15 +1032,33 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    if args.prompt is not None and args.prompt_file is not None:
-        print("Error: specify at most one of --prompt or --prompt-file.", file=sys.stderr)
+    chosen = sum(x is not None for x in (args.prompt_preset, args.prompt, args.prompt_file))
+    if chosen > 1:
+        print(
+            "Error: specify at most one of --prompt-preset, --prompt, or --prompt-file.",
+            file=sys.stderr,
+        )
         return 2
 
-    prompt = DEFAULT_PROMPT
-    if args.prompt is not None:
+    if args.prompt_preset is not None:
+        prompt = PROMPT_PRESETS[args.prompt_preset]
+        prompt_source = f"preset:{args.prompt_preset}"
+    elif args.prompt == "-":
+        prompt = sys.stdin.read()
+        prompt_source = "stdin"
+    elif args.prompt is not None:
         prompt = args.prompt
+        prompt_source = "inline"
     elif args.prompt_file is not None:
         prompt = args.prompt_file.read_text(encoding="utf-8")
+        prompt_source = f"file:{args.prompt_file.name}"
+    else:
+        prompt = DEFAULT_PROMPT
+        prompt_source = "preset:voxel-pagoda"
+
+    if not prompt.strip():
+        print("Error: benchmark prompt must not be empty.", file=sys.stderr)
+        return 2
 
     config = BenchConfig(
         profile=args.profile,
@@ -1023,6 +1072,7 @@ def main(argv: list[str] | None = None) -> int:
         with_proxy=args.with_proxy,
         max_tokens=args.max_tokens,
         prompt=prompt,
+        prompt_source=prompt_source,
         repo_url=args.repo_url,
         repo_ref=args.repo_ref,
         llama_release_tag=args.llama_release_tag,

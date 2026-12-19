@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import sys
 import threading
@@ -268,6 +269,107 @@ def test_main_requires_profile_and_gpu(capsys: pytest.CaptureFixture[str]) -> No
     rc = mod.main([])
     assert rc == 2
     assert "--profile and --gpu are required" in capsys.readouterr().err
+
+
+def test_main_prompt_preset_medical(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_bench_module()
+    monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
+    rc = mod.main(
+        [
+            "--profile",
+            "unsloth/medgemma-2-e4b-it",
+            "--gpu",
+            "T4",
+            "--prompt-preset",
+            "medical",
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    captured = json.loads(capsys.readouterr().out)
+    assert captured["config"]["prompt_source"] == "preset:medical"
+    assert captured["config"]["prompt"] == mod.PROMPT_PRESETS["medical"]
+
+
+def test_main_prompt_stdin_and_file(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    mod = _load_bench_module()
+    monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(mod.sys, "stdin", io.StringIO("Custom stdin prompt"))
+    rc = mod.main(
+        [
+            "--profile",
+            "unsloth/medgemma-2-e4b-it",
+            "--gpu",
+            "T4",
+            "--prompt",
+            "-",
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    out_stdin = json.loads(capsys.readouterr().out)
+    assert out_stdin["config"]["prompt_source"] == "stdin"
+    assert out_stdin["config"]["prompt"] == "Custom stdin prompt"
+
+    prompt_file = tmp_path / "case.txt"
+    prompt_file.write_text("Custom file prompt", encoding="utf-8")
+    rc = mod.main(
+        [
+            "--profile",
+            "unsloth/medgemma-2-e4b-it",
+            "--gpu",
+            "T4",
+            "--prompt-file",
+            str(prompt_file),
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    out_file = json.loads(capsys.readouterr().out)
+    assert out_file["config"]["prompt_source"] == "file:case.txt"
+    assert out_file["config"]["prompt"] == "Custom file prompt"
+
+
+def test_main_prompt_mutual_exclusion_and_empty_rejected(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_bench_module()
+    rc = mod.main(
+        [
+            "--profile",
+            "unsloth/medgemma-2-e4b-it",
+            "--gpu",
+            "T4",
+            "--prompt-preset",
+            "medical",
+            "--prompt",
+            "hello",
+            "--dry-run",
+        ]
+    )
+    assert rc == 2
+    assert "at most one of" in capsys.readouterr().err
+
+    rc = mod.main(
+        [
+            "--profile",
+            "unsloth/medgemma-2-e4b-it",
+            "--gpu",
+            "T4",
+            "--prompt",
+            "   ",
+            "--dry-run",
+        ]
+    )
+    assert rc == 2
+    assert "must not be empty" in capsys.readouterr().err
 
 
 def test_stream_completion_benchmark_captures_stats() -> None:
