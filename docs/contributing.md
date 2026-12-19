@@ -99,6 +99,7 @@ colab-run-llm/
 ├── notebooks/colab_serve.ipynb     # Google Colab notebook (Cell 0 through Cell 7)
 ├── profiles/                       # JSON Schema and per-owner model YAML profiles
 ├── scripts/
+│   ├── bench_colab.py              # Optional one-shot Colab benchmark CLI (google-colab-cli)
 │   ├── sync_profiles.py            # Syncs MODEL_SLUG in notebook & tables in docs/models.md
 │   └── update_clients.py           # CLI to update pi, Hermes, and DeepSeek Harness configs
 ├── src/colab_llm/
@@ -124,3 +125,4 @@ Tech stack: Python 3.10+, `llama.cpp` (`llama-server`), Strata, `cloudflared`, `
 - [Architecture](architecture.md)
 - [Models and GPU profiles](models.md)
 - [Engines and notebook cells](engines.md)
+- [Benchmarking CLI](benchmarking.md)

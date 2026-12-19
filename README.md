@@ -41,6 +41,7 @@ See [docs/engines.md](docs/engines.md) for compatibility rules, low-RAM T4 setti
 | [Models and GPU profiles](docs/models.md) | Auto-generated table of all 19 included models and per-tier VRAM/context configs. |
 | [Client configuration](docs/clients.md) | Configuring `pi`, Hermes Agent, DeepSeek Harness (`dsh`), and OpenAI SDKs. |
 | [Telemetry and benchmarks](docs/telemetry.md) | Storage presets, `requests_metrics.jsonl`, `run_summary.json`, Strata logs, benchmark prompt. |
+| [Benchmarking CLI](docs/benchmarking.md) | Optional ToS-safe one-shot GPU benchmarks via `google-colab-cli`. |
 | [Contributing and repo guide](docs/contributing.md) | Adding a model YAML, guardrails, sync/test commands, bundled skills, repo tree. |
 
 ## Local tests

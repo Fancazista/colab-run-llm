@@ -17,6 +17,7 @@ Every change maps to one or more features below. Read the matching verification 
 | Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md` |
 | Notebook orchestration | `notebooks/colab_serve.ipynb` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
 | HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
+| Colab benchmark CLI | `scripts/bench_colab.py`, `docs/benchmarking.md` | `.agents/skills/verify-colab-run-llm/features/bench-colab.md` |
 | Inference backends | `src/colab_llm/server.py`, `src/colab_llm/strata_engine.py`, `src/colab_llm/autotune.py`, `src/colab_llm/binaries.py` | `tests/test_server.py`, `tests/test_strata_engine.py`, `tests/test_autotune.py`, `tests/test_binaries.py` |
 | Storage, hardware, secrets, logging, tunnel | `src/colab_llm/storage.py`, `src/colab_llm/hardware.py`, `src/colab_llm/secrets_mgr.py`, `src/colab_llm/logging_mgr.py`, `src/colab_llm/tunnel.py` | `tests/test_storage.py`, `tests/test_hardware.py`, `tests/test_secrets_mgr.py`, `tests/test_logging_mgr.py`, `tests/test_tunnel.py` |
 

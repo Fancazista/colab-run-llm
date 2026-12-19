@@ -51,6 +51,7 @@ Run the feature recipes in [features/README.md](./features/README.md). Each feat
 - [features/keepalive-proxy.md](./features/keepalive-proxy.md) — `KeepaliveProxyServer` auth (`401`/`200`), SSE `: keepalive` emission, `MAX_INPUT_TOKENS` `413` guard, and metrics log output via `scripts/verify_proxy.py`.
 - [features/notebook-integrity.md](./features/notebook-integrity.md) — `notebooks/colab_serve.ipynb` JSON parse, code-cell AST parse, empty outputs, and signature alignment.
 - [features/skill-audit-clis.md](./features/skill-audit-clis.md) — `hf-gguf-colab-audit` CLI `--help` smoke checks and unit tests.
+- [features/bench-colab.md](./features/bench-colab.md) — `scripts/bench_colab.py` local pre-flight, `--dry-run`, named session, sentinel JSON, interrupt stop, and mocked SSE stats.
 
 ## Evidence
 

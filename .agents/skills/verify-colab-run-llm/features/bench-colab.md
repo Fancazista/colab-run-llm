@@ -1,0 +1,36 @@
+# Colab benchmark CLI
+
+`scripts/bench_colab.py` validates a model profile locally and runs a single one-shot benchmark inside Google Colab using the official `google-colab-cli` (`colab run`), returning structured JSON stats and tearing down the VM automatically.
+
+## Sub-features
+
+- `bench-dry-run` validates profile schema, strict GPU allowlist, tier support, and Strata compatibility locally without renting a GPU.
+- `bench-missing-cli` fails fast with the official `googlecolab/google-colab-cli` install link when `colab` is not installed.
+- `bench-a100-preflight` accepts `A100` if either `a100_40gb` or `a100_80gb` is supported and warns when only one is supported.
+- `bench-named-session` passes `-s bench-<8-hex>` and `--timeout <seconds>` to `colab run`, never `--keep`.
+- `bench-sentinel-json` strips non-sentinel stdout noise (tqdm/warnings) using `__BENCH_JSON_START__` / `__BENCH_JSON_END__`.
+- `bench-streaming-cancel` streams `stderr` live, routes non-sentinel `stdout` to `stderr`, and calls `colab stop -s <session>` on `KeyboardInterrupt`.
+- `bench-stream-stats` captures `ttft_ms`, `prompt_eval_tok_s`, `eval_tok_s`, token counts, and `finish_reason` from a streaming chat completion response.
+
+## How to get to it (user POV)
+
+- Run `uv run scripts/bench_colab.py --profile <owner>/<model> --gpu <T4|L4|A100|H100> --dry-run`.
+- Run `uv run scripts/bench_colab.py --profile <owner>/<model> --gpu <T4|L4|A100|H100> --out results/<name>.json` when `google-colab-cli` is installed and authenticated.
+
+## Driving it with uv
+
+Preconditions:
+
+- Working directory is the repository root.
+- `uv` is available on `PATH`.
+
+- **Dry-run validation.** Run `uv run --no-project --with pyyaml --with jsonschema scripts/bench_colab.py --profile unsloth/medgemma-2-e4b-it --gpu T4 --dry-run`. Exit code `0` and stdout prints JSON with `"dry_run": true`, `"session_name": "bench-..."`, and `"supported_tiers": ["t4_16gb"]`.
+- **Unit tests.** Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_bench_colab.py -v`. Exit code `0` and all 15 tests pass.
+- **Proof.** Save stdout, stderr, and exit codes to `$EVIDENCE_DIR/bench-colab.txt`.
+
+## Gotchas
+
+- Local verification covers pre-flight validation, `--dry-run`, missing-CLI errors, command construction, sentinel extraction, mocked interrupt cancellation, and mocked SSE parsing only. Live Colab GPU runs require an installed and authenticated `google-colab-cli` and consume compute units.
+- Never pass `--keep` by default; `colab run` releases the VM automatically when the script exits or errors.
+- `colab` ignores unrecognized `--gpu` names by falling back to `A100`; always keep the strict allowlist in `scripts/bench_colab.py`.
+- In live runs, remote stages print `[1/6 bootstrap]` through `[6/6 stream]` and `[done]` to `stderr` with 15s heartbeats during slow waits.
