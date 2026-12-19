@@ -102,10 +102,10 @@ def test_verify_tunnel_auth_times_out_on_persistent_transient_status():
 
 def test_watchdog_restarts_only_dead_tunnel_without_restarting_server():
     server_proc = MagicMock()
-    server_proc.poll.return_value = None  # Server is alive
+    server_proc.poll.return_value = None
 
     dead_tunnel = MagicMock()
-    dead_tunnel.poll.return_value = 1  # Tunnel died
+    dead_tunnel.poll.return_value = 1
 
     new_tunnel = MagicMock()
     new_tunnel.poll.return_value = None

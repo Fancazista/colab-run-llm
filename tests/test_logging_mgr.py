@@ -95,7 +95,6 @@ def test_parse_llama_server_metrics() -> None:
     )
     metrics = parse_llama_server_metrics(sample_log)
     assert metrics.model_load_time_s == pytest.approx(59.044, rel=1e-4)
-    # Weighted averages: 260 / 0.3205s = 811.232 tok/s; 70 / 1.5s = 46.667 tok/s
     assert metrics.prompt_eval_tok_s_avg == pytest.approx(811.232, rel=1e-4)
     assert metrics.eval_tok_s_avg == pytest.approx(46.667, rel=1e-4)
     assert metrics.prompt_eval_tokens_total == 260
@@ -103,7 +102,6 @@ def test_parse_llama_server_metrics() -> None:
     assert metrics.tasks_completed == 2
     assert metrics.tasks_cancelled == 1
 
-    # Fallback formats: load time = X ms and empty log
     ms_metrics = parse_llama_server_metrics("llama_perf_context_print: load time = 12345.67 ms")
     assert ms_metrics.model_load_time_s == pytest.approx(12.346, rel=1e-3)
     assert parse_llama_server_metrics("") == LlamaLogMetrics()
@@ -303,13 +301,10 @@ def test_aggregate_request_metrics_weighted_averages() -> None:
     assert agg["cached_input_tokens_total"] == 900
     assert agg["prompt_eval_tokens_total"] == 1100
     assert agg["output_tokens_total"] == 300
-    # Token-weighted cache hit rate: 900 / 2000 = 45.0%
     assert agg["cache_hit_rate_pct"] == pytest.approx(45.0, rel=1e-4)
-    # Weighted prompt eval: 1100 / 1.2s = 916.667 tok/s (not simple avg 750.0)
     assert agg["prompt_eval_tok_s"]["weighted_avg"] == pytest.approx(916.667, rel=1e-3)
     assert agg["prompt_eval_tok_s"]["min"] == pytest.approx(500.0, rel=1e-4)
     assert agg["prompt_eval_tok_s"]["max"] == pytest.approx(1000.0, rel=1e-4)
-    # Weighted eval: 300 / 5.0s = 60.0 tok/s (not simple avg 75.0)
     assert agg["eval_tok_s"]["weighted_avg"] == pytest.approx(60.0, rel=1e-4)
     assert agg["eval_tok_s"]["min"] == pytest.approx(50.0, rel=1e-4)
     assert agg["eval_tok_s"]["max"] == pytest.approx(100.0, rel=1e-4)
@@ -374,9 +369,7 @@ def test_parse_llama_server_metrics_weighted_and_lcp() -> None:
         ]
     )
     metrics = parse_llama_server_metrics(sample_log)
-    # Weighted prompt eval: 1000 tokens / 1.0s = 1000.0 tok/s
     assert metrics.prompt_eval_tok_s_avg == pytest.approx(1000.0, rel=1e-4)
-    # Weighted eval: 120 tokens / 3.0s = 40.0 tok/s
     assert metrics.eval_tok_s_avg == pytest.approx(40.0, rel=1e-4)
     assert metrics.prompt_eval_tokens_total == 1000
     assert metrics.eval_tokens_total == 120
@@ -477,7 +470,6 @@ def test_session_log_manager_none_storage_skips_mirror_and_index(tmp_path: Path)
     assert summary_final["status"] == "stopped"
     assert summary_final["ended_at_utc"] is not None
 
-    # No mirror directory or runs_index.jsonl created anywhere under tmp_path
     assert list(tmp_path.rglob("runs_index.jsonl")) == []
     assert list(tmp_path.rglob("runs")) == []
 
@@ -720,7 +712,7 @@ def test_failed_engine_metrics_keep_the_last_reading(tmp_path: Path) -> None:
     readings = iter([{"totals": {"output_tokens": 5}}, None])
     mgr.set_engine_metrics_source(lambda: next(readings))
     mgr.sync()
-    mgr.sync()  # the engine is gone at the final sync: keep what it last reported
+    mgr.sync()
     summary = json.loads(mgr.summary_path.read_text("utf-8"))
     assert summary["engine_metrics"] == {"totals": {"output_tokens": 5}}
 

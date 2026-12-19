@@ -208,7 +208,6 @@ def test_non_streaming_get_models_forwards_auth_status_and_forces_connection_clo
     )
     proxy.start()
     try:
-        # Without auth -> 401 forwarded from upstream
         req_unauth = urllib.request.Request(
             f"http://127.0.0.1:{proxy.port}/v1/models", method="GET"
         )
@@ -218,7 +217,6 @@ def test_non_streaming_get_models_forwards_auth_status_and_forces_connection_clo
         except urllib.error.HTTPError as exc:
             assert exc.code == 401
 
-        # With valid auth -> 200 forwarded from upstream
         req_auth = urllib.request.Request(
             f"http://127.0.0.1:{proxy.port}/v1/models",
             headers={"Authorization": f"Bearer {state.api_key}"},
@@ -256,7 +254,6 @@ def test_proxy_logs_events_and_never_leaks_authorization(tmp_path: Path) -> None
     )
     proxy.start()
     try:
-        # 1) Trigger auth_failed (401)
         body = json.dumps({"model": "test-model", "stream": True, "messages": []}).encode("utf-8")
         req_401 = urllib.request.Request(
             f"http://127.0.0.1:{proxy.port}/v1/chat/completions",
@@ -272,7 +269,6 @@ def test_proxy_logs_events_and_never_leaks_authorization(tmp_path: Path) -> None
         except urllib.error.HTTPError as exc:
             assert exc.code == 401
 
-        # 2) Trigger sse_keepalive
         conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
         conn.request(
             "POST",
@@ -287,7 +283,6 @@ def test_proxy_logs_events_and_never_leaks_authorization(tmp_path: Path) -> None
         _ = resp.read()
         conn.close()
 
-        # 3) Stop upstream to trigger upstream_error (502)
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2)
@@ -702,7 +697,6 @@ def test_proxy_client_disconnect_marks_aborted() -> None:
             f"Connection: close\r\n\r\n"
         ).encode() + body
         sock.sendall(raw_req)
-        # Read headers + first chunk, then abruptly close socket
         _ = sock.recv(4096)
         sock.close()
 
@@ -760,7 +754,6 @@ def test_proxy_zero_overhead_when_telemetry_disabled(
     )
     proxy.start()
     try:
-        # 1) Streaming request: body untouched, SSE chunks forwarded byte-for-byte
         conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
         stream_req_body = json.dumps(
             {"model": "test-model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
@@ -782,7 +775,6 @@ def test_proxy_zero_overhead_when_telemetry_disabled(
         assert "stream_options" not in state.received_post_bodies[0]
         assert raw_out == b"".join(raw_chunks)
 
-        # 2) Non-streaming request: response forwarded raw without JSON telemetry parsing
         non_stream_body = json.dumps(
             {
                 "model": "test-model",
@@ -803,7 +795,6 @@ def test_proxy_zero_overhead_when_telemetry_disabled(
             assert resp2.status == 200
             assert json.loads(resp2.read().decode("utf-8")) == state.non_stream_response
 
-        # 3) No log files created
         assert list(tmp_path.iterdir()) == []
     finally:
         proxy.stop()
@@ -884,7 +875,6 @@ def test_proxy_rejects_oversized_prompt_with_413_and_logs_event() -> None:
         assert len(state.received_post_bodies) == 0
         assert any(name == "input_tokens_exceeded" for name, _ in events)
 
-        # Small prompt under the limit still succeeds
         small_body = json.dumps(
             {
                 "model": "test-model",

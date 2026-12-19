@@ -443,7 +443,6 @@ def test_download_mtp_to_drive_cache_hit_and_download(tmp_path, monkeypatch):
     assert mtp_path.with_suffix(mtp_path.suffix + ".sha256").exists()
     assert download_calls == ["mtp-Model-Q8_0.gguf"]
 
-    # Local cache hit must skip Hub calls
     class _FailHfApi:
         def __init__(self, token=None):
             raise AssertionError("HfApi should not be called on local MTP cache hit")
@@ -462,14 +461,12 @@ def test_prepare_model_for_serving_stages_mtp_and_counts_space(tmp_path, monkeyp
     mtp.write_bytes(b"B" * 1000)
 
     ssd_dir = tmp_path / "ssd"
-    # Total = 2000 B; with safety_factor=1.2 need 2400 B -> 2000 B free must fall back to drive_direct
     monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 8_000, 2_000))
     res_low = prepare_model_for_serving([shard], ssd_dir, prefer_local_ssd=True, mtp_path=mtp)
     assert res_low.source == "drive_direct"
     assert res_low.use_no_mmap is True
     assert res_low.mtp_path == mtp
 
-    # Enough free space -> stages both model and MTP sidecar to local SSD
     monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 1_000, 9_000))
     res_ssd = prepare_model_for_serving([shard], ssd_dir, prefer_local_ssd=True, mtp_path=mtp)
     assert res_ssd.source == "local_ssd"
@@ -477,7 +474,6 @@ def test_prepare_model_for_serving_stages_mtp_and_counts_space(tmp_path, monkeyp
     assert res_ssd.mtp_path == ssd_dir / mtp.name
     assert res_ssd.mtp_path.exists()
 
-    # already_on_local_ssd preserves mtp_path directly
     res_local = prepare_model_for_serving(
         [shard], tmp_path / "unused_ssd", already_on_local_ssd=True, mtp_path=mtp
     )
@@ -637,7 +633,6 @@ def test_prepare_model_for_serving_stages_control_vector(tmp_path, monkeypatch):
 
 
 def test_prepare_model_keeps_reserve_free_for_engine_prepare(tmp_path, monkeypatch):
-    # 1 KiB shard fits in 9,000 B, but not with 8,000 B kept for strata's prepared pack
     drive_dir = tmp_path / "drive"
     drive_dir.mkdir()
     shard = drive_dir / "model.gguf"
@@ -648,7 +643,6 @@ def test_prepare_model_keeps_reserve_free_for_engine_prepare(tmp_path, monkeypat
 
 
 def test_prepare_model_counts_already_staged_files_on_rerun(tmp_path, monkeypatch):
-    # a Cell 3 re-run: the 1 KiB shard is already on the SSD, so 500 B free is enough
     drive_dir = tmp_path / "drive"
     drive_dir.mkdir()
     shard = drive_dir / "model.gguf"

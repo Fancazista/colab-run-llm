@@ -29,8 +29,8 @@ class StrataTierConfig:
     tune: str = "skip"
     effort: str | None = None
     set_args: tuple[str, ...] = ()
-    family: str | None = None  # strata --family, e.g. qwen4-35b-a3b
-    build: str | None = None  # strata --model, e.g. GSQ-RCO-IQ2_S (build_prefix + quant)
+    family: str | None = None
+    build: str | None = None
 
 
 @dataclass(frozen=True)

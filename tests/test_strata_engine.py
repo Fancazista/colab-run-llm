@@ -1,10 +1,28 @@
 """Strata engine integration: install/cache, launch command, env, model view, server handle."""
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-from colab_llm.strata_engine import resolve_strata_binary, strata_install_url
+from colab_llm import strata_engine
+from colab_llm.hardware import GpuInfo
+from colab_llm.profiles import resolve_profile
+from colab_llm.storage import ModelPathResult
+from colab_llm.strata_engine import (
+    StrataServer,
+    build_strata_env,
+    build_strata_launch_cmd,
+    build_strata_model_dir,
+    needs_cuda12,
+    resolve_strata_binary,
+    start_strata_server,
+    strata_install_url,
+    write_strata_run_defaults,
+)
 
 
 def test_install_url_latest_and_tag():
@@ -105,22 +123,6 @@ def test_resolve_raises_when_install_leaves_no_working_binary(tmp_path: Path):
         fake.resolve("latest", tmp_path / "drive", install_fn=lambda v: None)
 
 
-# --- Task 4: model view, launch command, env, run defaults ---------------------------------
-
-import json  # noqa: E402
-import os  # noqa: E402
-
-from colab_llm.hardware import GpuInfo  # noqa: E402
-from colab_llm.profiles import resolve_profile  # noqa: E402
-from colab_llm.storage import ModelPathResult  # noqa: E402
-from colab_llm.strata_engine import (  # noqa: E402
-    build_strata_env,
-    build_strata_launch_cmd,
-    build_strata_model_dir,
-    needs_cuda12,
-    write_strata_run_defaults,
-)
-
 ISTA = "ista-daslab/qwen4-35b-a3b-gsq-rco"
 T4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb", "550.54.15")
 BIN = Path("/root/.local/bin/strata")
@@ -137,9 +139,9 @@ def test_launch_cmd_exact_order():
     assert cmd == [
         str(BIN), "launch",
         "--model-path", str(Path("/m")),
-        "--custom-label", ISTA.replace("/", "--"),  # the label names a settings file
+        "--custom-label", ISTA.replace("/", "--"),
         "--data-dir", str(Path("/d")),
-        "--context", "65536",  # per slot: strata gives every slot the whole --context
+        "--context", "65536",
         "--kv", "int8",
         "--parallel", "2",
         "--mtp", "auto",
@@ -150,7 +152,6 @@ def test_launch_cmd_exact_order():
         "--api-key-env", "STRATA_API_KEY",
         "--no-tui", "--yes", "--restart",
         "--output", "json",
-        # without the build named, launch identifies files by a table that has no Qwen4 GGUF
         "--family", "qwen4-35b-a3b", "--model", "GSQ-RCO-IQ2_S",
         "--set", "STRATA_SPEC_COST=1",
     ]  # fmt: skip
@@ -228,8 +229,6 @@ def _model_res(tmp_path: Path, **sidecars) -> ModelPathResult:
 
 
 def test_model_dir_holds_only_shards_and_mtp(tmp_path: Path):
-    # GSQ-RCO shard 2 already holds the PLE table; a separate ngram/mmproj .gguf
-    # makes strata see "more than one model" (exit 5), so only shards and MTP go in.
     res = _model_res(
         tmp_path,
         ple_path="ngram-Q8_0.gguf",
@@ -248,7 +247,6 @@ def test_model_dir_holds_only_shards_and_mtp(tmp_path: Path):
 
 
 def test_model_dir_names_ple_as_missing_last_shard(tmp_path: Path):
-    # ISTA publishes only shard 1; shard 2 (the PLE table) lives at ngram/...-ngram-Q8_0.gguf.
     src = tmp_path / "src"
     (src / "ngram").mkdir(parents=True)
     shard1 = src / "Q-IQ2_S-00001-of-00002.gguf"
@@ -308,15 +306,6 @@ def test_run_defaults_merges_existing_keys(tmp_path: Path):
     assert isinstance(data["sampling"]["top_k"], int)
 
 
-# --- Task 5: StrataServer handle --------------------------------------------------------
-
-import subprocess  # noqa: E402
-import sys  # noqa: E402
-
-from colab_llm import strata_engine  # noqa: E402
-from colab_llm.strata_engine import StrataServer, start_strata_server  # noqa: E402
-
-
 class _Launcher:
     def __init__(self, rc=None):
         self.rc = rc
@@ -331,7 +320,7 @@ class _Launcher:
 
 def _server(launcher, probes):
     seq = list(probes)
-    ticks = iter(range(0, 10_000, 15))  # the watchdog checks every 15 s
+    ticks = iter(range(0, 10_000, 15))
     return StrataServer(
         launcher,
         BIN,
@@ -385,9 +374,6 @@ def test_start_strata_server_writes_log(tmp_path: Path):
     assert log.read_text(encoding="utf-8").strip() == "ok"
 
 
-# --- Final review fixes ----------------------------------------------------------------
-
-
 def test_poll_tolerates_closed_port_right_after_launcher_returns():
     clock = iter([0.0, 0.5, 1.0, 1.5, 2.0])
     srv = StrataServer(
@@ -416,9 +402,6 @@ def test_resolve_leaves_no_partial_cache_when_tar_write_fails(tmp_path, monkeypa
     drive = tmp_path / "drive"
     fake.resolve("v0.2.29", drive)
     assert list((drive / "strata").iterdir()) == []
-
-
-# --- Upstream install.sh contract (v0.2.29) ---------------------------------------------
 
 
 def test_default_install_pins_feed_for_tag(monkeypatch):
@@ -473,7 +456,7 @@ def test_start_without_log_never_uses_unread_pipe(monkeypatch):
 
     def fake_popen(cmd, **kwargs):
         seen.update(kwargs)
-        return subprocess.Popen  # any object; StrataServer only stores it
+        return subprocess.Popen
 
     monkeypatch.setattr(subprocess, "Popen", fake_popen)
     start_strata_server(BIN, ["strata"], {}, 18080, log_path=None)
@@ -490,12 +473,11 @@ def test_run_defaults_lists_model_id_alias(tmp_path: Path):
 def test_prepare_bytes_is_twice_the_shards(tmp_path: Path):
     from colab_llm.strata_engine import strata_prepare_bytes
 
-    res = _model_res(tmp_path, ple_path="ngram.gguf")  # two 1-byte shards; PLE is not prepared
+    res = _model_res(tmp_path, ple_path="ngram.gguf")
     assert strata_prepare_bytes(res.shard_paths) == 4
 
 
 def test_launch_cmd_names_the_build_of_the_files_present(tmp_path: Path):
-    # the fallback quant was downloaded: strata must be told the build the files are, not the profile's quant
     (tmp_path / "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf").write_bytes(b"x")
     cmd = build_strata_launch_cmd(BIN, _strata_profile(), tmp_path, Path("/d"), 18080, False)
     assert cmd[cmd.index("--model") + 1] == "GSQ-RCO-IQ3_XXS"
@@ -539,7 +521,6 @@ def test_strata_log_sources_follow_xdg_state_home(tmp_path: Path) -> None:
     assert (tmp_path / "strata" / "launch", "*.log") in sources
     assert (tmp_path / "strata" / "launch", "*.json") in sources
     assert (tmp_path / "strata" / "runtime", "*.server.log") in sources
-    # the runtime folder also holds the control token: only its logs are copied
     assert all(p.endswith(".log") for d, p in sources if d.name == "runtime")
     home_default = strata_log_sources({})[0][0]
     assert home_default == Path.home() / ".local" / "state" / "strata" / "launch"
@@ -578,7 +559,6 @@ def test_fetch_strata_metrics_sends_the_key_and_returns_none_when_down() -> None
 
 
 def test_resolve_does_not_take_a_longer_version_for_the_pinned_one(tmp_path: Path):
-    # "0.2.2" is a substring of "0.2.29": the pin must still install 0.2.2
     fake = _FakeInstall(tmp_path / "home", version="strata 0.2.29 (build 0.1.78)")
     fake.install("seed")
     fake.install_calls.clear()
@@ -599,7 +579,7 @@ def test_strata_prepare_bytes_counts_only_what_is_left_to_write(tmp_path: Path):
     shard = tmp_path / "m.gguf"
     shard.write_bytes(b"0" * 100)
     data = tmp_path / "strata-data"
-    assert strata_prepare_bytes([shard], data) == 200  # no data dir yet
+    assert strata_prepare_bytes([shard], data) == 200
     (data / "models").mkdir(parents=True)
     (data / "models" / "trunk.gguf").write_bytes(b"0" * 150)
     assert strata_prepare_bytes([shard], data) == 50

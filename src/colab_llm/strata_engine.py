@@ -83,7 +83,7 @@ def resolve_strata_binary(
     version_fn: Callable[[Path], str | None] = strata_version,
 ) -> tuple[Path, str]:
     """Return (strata binary, reported version), reusing it, restoring from Drive, or installing."""
-    strata_install_url(version)  # validate before touching anything
+    strata_install_url(version)
     home = home or Path.home()
     cache = drive_bin_dir / "strata" / f"{version}.tar.gz"
 
@@ -125,11 +125,10 @@ def resolve_strata_binary(
                 for path in (bin_path, data_home):
                     if path.exists():
                         tf.add(path, arcname=path.relative_to(home).as_posix())
-            os.replace(partial, cache)  # never leave a truncated archive under the real name
+            os.replace(partial, cache)
         except (OSError, ValueError, tarfile.TarError):
             with contextlib.suppress(OSError):
                 partial.unlink()
-            # best effort: a missing cache only costs a reinstall next session
     return bin_path, reported
 
 
@@ -140,7 +139,7 @@ def needs_cuda12(gpu: GpuInfo) -> bool:
             return True
         return int(gpu.driver_version.split(".")[0]) < 580
     except ValueError:
-        return True  # unknown driver: the CUDA 12 engine runs on more drivers
+        return True
 
 
 def strata_prepare_bytes(shard_paths: Sequence[Path], data_dir: Path | None = None) -> int:
@@ -188,7 +187,7 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
         try:
             os.link(src, dst)
         except OSError:
-            os.symlink(src, dst)  # cross-device, e.g. model served from Drive FUSE
+            os.symlink(src, dst)
     return view_dir
 
 
@@ -226,7 +225,7 @@ def build_strata_launch_cmd(
     cmd = [
         str(binary), "launch",
         "--model-path", str(model_path_arg),
-        "--custom-label", profile.model_id.replace("/", "--"),  # names a settings file
+        "--custom-label", profile.model_id.replace("/", "--"),
         "--data-dir", str(data_dir),
         "--context", str(profile.ctx_per_slot),  # strata gives every slot the whole --context
         "--kv", cfg.kv,
@@ -243,7 +242,6 @@ def build_strata_launch_cmd(
     if cfg.family is not None:
         cmd.extend(["--family", cfg.family])
     if cfg.build is not None:
-        # named build: setup takes its files from the folder by name (shard 2 as -00002-of-00002)
         cmd.extend(["--model", _build_of_files(model_dir, cfg.build, profile.quant)])
     if cfg.effort is not None:
         cmd.extend(["--effort", cfg.effort])
@@ -417,14 +415,13 @@ class StrataServer:
         """None while alive; the launcher's code if it failed; 1 once the port stays closed."""
         rc = self._launcher.poll()
         if rc is None:
-            return None  # still installing, preparing the model, or serving in the foreground
+            return None
         if rc != 0:
             return rc
         now = self._clock()
         if self._port_probe(self._host, self._port):
             self._closed_since = None
             return None
-        # A grace period, not a count: readiness polls every 0.5 s, the watchdog every 15 s.
         if self._closed_since is None:
             self._closed_since = now
         return 1 if now - self._closed_since >= self._failure_grace_s else None

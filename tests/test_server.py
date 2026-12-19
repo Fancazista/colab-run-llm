@@ -1094,7 +1094,7 @@ def test_stop_server_waits_and_kills_a_process_that_will_not_exit():
     stubborn = _Proc(exits=False)
     stop_server(stubborn, timeout=30)
     assert stubborn.calls == ["terminate", "wait 30", "kill", "wait 10"]
-    stop_server(None)  # nothing started yet
+    stop_server(None)
 
 
 def test_stop_server_skips_a_process_that_already_exited():

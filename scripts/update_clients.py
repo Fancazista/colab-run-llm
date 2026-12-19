@@ -16,7 +16,6 @@ from typing import Any
 
 import yaml
 
-# Allow running directly from repository root without editable install.
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _REPO_SRC = _REPO_ROOT / "src"
 if str(_REPO_SRC) not in sys.path:

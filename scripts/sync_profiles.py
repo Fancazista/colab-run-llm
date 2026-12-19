@@ -20,7 +20,7 @@ from typing import Any
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO_ROOT / "src"))  # the one rule for "Strata can run this profile"
+sys.path.insert(0, str(REPO_ROOT / "src"))
 from colab_llm.profiles import strata_can_run  # noqa: E402
 
 PROFILES_DIR = REPO_ROOT / "profiles"

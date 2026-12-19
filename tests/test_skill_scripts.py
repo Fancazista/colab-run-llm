@@ -24,17 +24,20 @@ def _load_script(name: str):
     return mod
 
 
+GGUF_TYPE_STRING = 8
+
+
 def _make_minimal_gguf(kv_padding_bytes: int = 0) -> bytes:
     """Build a valid minimal GGUF v3 binary header with 2 KV entries."""
     parts = [b"GGUF", struct.pack("<IQQ", 3, 0, 2)]
     pad_key = b"tokenizer.ggml.padding"
     parts.append(struct.pack("<Q", len(pad_key)) + pad_key)
-    parts.append(struct.pack("<I", 8))  # GGUF_TYPE_STRING
+    parts.append(struct.pack("<I", GGUF_TYPE_STRING))
     pad_val = b"x" * kv_padding_bytes
     parts.append(struct.pack("<Q", len(pad_val)) + pad_val)
     key = b"general.architecture"
     parts.append(struct.pack("<Q", len(key)) + key)
-    parts.append(struct.pack("<I", 8))  # GGUF_TYPE_STRING
+    parts.append(struct.pack("<I", GGUF_TYPE_STRING))
     val = b"qwen3moe"
     parts.append(struct.pack("<Q", len(val)) + val)
     return b"".join(parts)

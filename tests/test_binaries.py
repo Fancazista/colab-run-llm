@@ -271,8 +271,6 @@ def test_resolve_llama_server_binary_cached_or_latest_falls_back_to_latest_when_
 
 
 def test_ensure_cloudflared_replaces_a_running_binary(tmp_path, monkeypatch):
-    # Colab re-run of Cell 3: the old tunnel still runs /content/bin/cloudflared, and
-    # writing over a running executable fails with ETXTBSY (errno 26)
     import shutil as _shutil
 
     drive_bin = tmp_path / "drive_bin"

@@ -4,28 +4,28 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-**Turn a Google Colab GPU into a private, OpenAI-compatible endpoint for 26B–35B GGUF models, served by `llama.cpp` or [Strata](https://github.com/Niko1221/Strata) behind a Cloudflare Quick Tunnel — with fast local-SSD startup, per-GPU YAML profiles, an SSE keepalive proxy, and redacted telemetry.**
+**Run 26B to 35B GGUF models on a Google Colab GPU as a private, OpenAI-compatible endpoint served by `llama.cpp` or [Strata](https://github.com/Niko1221/Strata) behind a Cloudflare Quick Tunnel.**
 
-[Architecture](#architecture--how-it-works) ·
-[Notebook Cells](#notebook-structure-notebookscolab_serveipynb) ·
-[Models & Profiles](#models--optimized-gpu-profiles) ·
-[Quick Start & Setup](#quick-start--client-configuration) ·
-[Telemetry](#telemetry-metrics--zero-overhead-mode) ·
-[Repo Structure](#repository-structure--tech-stack) ·
-[Tests](#local-development--testing) ·
-[License](#license--third-party-notices)
+[Architecture](#architecture-and-how-it-works) ·
+[Notebook cells](#notebook-structure-notebookscolab_serveipynb) ·
+[Models and profiles](#models-and-gpu-profiles) ·
+[Quick start and setup](#quick-start-and-client-configuration) ·
+[Telemetry](#telemetry-metrics-and-zero-overhead-mode) ·
+[Repo structure](#repository-structure-and-tech-stack) ·
+[Tests](#local-development-and-testing) ·
+[License](#license-and-third-party-notices)
 
-`colab-run-llm` is a Colab notebook plus a small Python package. You pick a model and an engine, run the cells, and get an HTTPS URL and an API key to paste into an agentic coding client (`pi`, Hermes Agent, DeepSeek Harness, or any OpenAI-compatible SDK). It solves the practical failure modes of running heavy local LLMs on Colab:
+`colab-run-llm` is a Colab notebook and a Python package. You pick a model and an engine, run the cells, and get an HTTPS URL and an API key for `pi`, Hermes Agent, DeepSeek Harness, or any OpenAI-compatible SDK.
 
-- **Two inference engines, one setup:** `ENGINE = "llama.cpp"` (default, every profile) runs `llama-server`; `ENGINE = "strata"` runs the [Strata](https://github.com/Niko1221/Strata) engine headless for profiles that support it. Downloads, proxy, tunnel, watchdog, logs and client configs are shared, see [Inference Engines](#inference-engines-llamacpp-or-strata).
-- **No `ECONNRESET` during long prefills:** a stdlib HTTP/SSE keepalive proxy flushes `200 text/event-stream` immediately and emits `: keepalive` comments every 15s so Cloudflare Quick Tunnel does not drop idle connections while the engine processes large prompts.
-- **Fast cold startup:** downloads GGUF weights via `hf_xet` directly to Colab's local `/content` SSD (avoiding Google Drive FUSE bottlenecks), fetches the engine, `cloudflared`, and model shards in parallel, pre-starts `cloudflared` to hide DNS propagation, and skips warmup where it can.
-- **VRAM-calibrated profiles:** detects the attached NVIDIA GPU via `nvidia-smi` and resolves a JSON-Schema-validated YAML profile for the exact GPU tier and concurrency mode (`single` or `parallel`).
-- **Mandatory authentication & secret redaction:** every session is protected by a Bearer API key (from Colab Secrets or CSPRNG), passed to the engine only through its environment (`LLAMA_API_KEY` or `STRATA_API_KEY`), and redacted across all logs, summaries, and `.zip` exports.
+- **Two inference engines.** `ENGINE = "llama.cpp"` (default, every profile) runs `llama-server`. `ENGINE = "strata"` runs [Strata](https://github.com/Niko1221/Strata) headless for profiles that support it. Both share downloads, proxy, tunnel, watchdog, logs, and client configs. See [Inference engines](#inference-engines-llamacpp-or-strata).
+- **No `ECONNRESET` during long prefills.** A stdlib HTTP/SSE keepalive proxy returns `200 text/event-stream` at once and sends `: keepalive` comments every 15s so Cloudflare Quick Tunnel keeps the connection open during prompt processing.
+- **Fast cold startup.** GGUF weights download via `hf_xet` directly to Colab's local `/content` SSD instead of Google Drive FUSE. The engine, `cloudflared`, and model shards download in parallel, and `cloudflared` starts early to overlap DNS propagation.
+- **VRAM-calibrated profiles.** `nvidia-smi` detects the GPU and resolves a JSON-Schema-validated YAML profile for the GPU tier and concurrency mode (`single` or `parallel`).
+- **Authentication and secret redaction.** Every session uses a Bearer API key from Colab Secrets or CSPRNG, passed to the engine only via `LLAMA_API_KEY` or `STRATA_API_KEY`. Logs, summaries, and `.zip` exports redact secrets.
 
 ---
 
-## Architecture & How It Works
+## Architecture and how it works
 
 ```text
 +----------------------------------+
@@ -61,33 +61,33 @@
 +----------------------------------+
 ```
 
-### Key Architectural Decisions
+### Key architectural decisions
 
-- **Keepalive SSE Proxy (`src/colab_llm/proxy.py`):**
-  - On streaming `POST /v1/chat/completions` and `POST /v1/completions` requests, the proxy validates the Bearer token, starts the upstream request to `llama-server` on a background thread, and immediately sends `HTTP/1.1 200` with `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and `Connection: close`.
-  - If `llama-server` is still in prefill after `15s` (`keepalive_interval_s=15.0`), the proxy writes `: keepalive\n\n` to keep the Cloudflare tunnel alive.
-  - **Immediate abort propagation:** if the client disconnects during token streaming or long prefill (detected via write error or lightweight socket EOF polling), the proxy immediately shuts down and closes the upstream TCP connection (`SHUT_RDWR` + `close()`) so `llama-server` cancels the active slot task instead of continuing generation.
-  - **Zero-overhead fast path:** when `ENABLE_ANALYTICS = False`, `on_request_metrics` is `None` and `inject_include_usage` is `False`; the proxy skips JSON body parsing, `stream_options.include_usage` injection, and line-by-line SSE inspection, forwarding raw upstream bytes directly (while preserving immediate abort propagation).
-  - Optional `MAX_INPUT_TOKENS` guard rejects oversized prompts (`len(body) // 4 > max_input_tokens`) with HTTP `413` before hitting `llama-server`.
-- **Fast Startup (`src/colab_llm/storage.py`, `src/colab_llm/binaries.py`, `notebooks/colab_serve.ipynb`):**
-  - `storage.py` enables `HF_XET_HIGH_PERFORMANCE=1` for fast Hugging Face downloads, resolves single or multi-shard GGUF files (`-00001-of-0000N.gguf`) with automatic fallback quantizations, and skips Drive staging when `USE_DRIVE = False` (serving directly from `/content`).
-  - Cell 3 runs a 3-worker `ThreadPoolExecutor` to fetch `llama-server`, fetch + pre-start `cloudflared`, and download/stage GGUF shards concurrently. Pre-starting `cloudflared` in Cell 3 masks `trycloudflare.com` DNS propagation behind model download and load time.
-  - `server.py` passes `--no-warmup` on prebuilt native-SASS GPUs (`sm_86`, `sm_89`) and automatically enables `llama-server` warmup on PTX-JIT architectures (`sm_75` T4, `sm_80` A100, `sm_90` H100), while persisting CUDA JIT cubins via `CUDA_CACHE_PATH` (`<drive_root>/nv-cache` whenever Google Drive is mounted, else `/content/nv-cache`). Uses `--load-mode dio` automatically on local SSD when `-ot` / `--override-tensor` is present without `--ple`, and falls back to `--load-mode none` when serving directly from Google Drive FUSE.
-- **Secrets & Security (`src/colab_llm/secrets_mgr.py`, `src/colab_llm/logging_mgr.py`):**
+- **Keepalive SSE proxy (`src/colab_llm/proxy.py`).**
+  - On streaming `POST /v1/chat/completions` and `POST /v1/completions` requests, the proxy validates the Bearer token, starts the upstream request to `llama-server` on a background thread, and sends `HTTP/1.1 200` with `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and `Connection: close`.
+  - If `llama-server` is still in prefill after `15s` (`keepalive_interval_s=15.0`), the proxy writes `: keepalive\n\n` to keep the Cloudflare tunnel open.
+  - **Abort propagation.** If the client disconnects during streaming or prefill (detected via write error or socket EOF polling), the proxy closes the upstream TCP connection (`SHUT_RDWR` and `close()`) so `llama-server` cancels the active slot task.
+  - **Zero-overhead fast path.** When `ENABLE_ANALYTICS = False`, `on_request_metrics` is `None` and `inject_include_usage` is `False`. The proxy skips JSON body parsing, `stream_options.include_usage` injection, and line-by-line SSE inspection, forwarding raw upstream bytes while keeping abort propagation active.
+  - An optional `MAX_INPUT_TOKENS` guard rejects oversized prompts (`len(body) // 4 > max_input_tokens`) with HTTP `413` before hitting `llama-server`.
+- **Fast startup (`src/colab_llm/storage.py`, `src/colab_llm/binaries.py`, `notebooks/colab_serve.ipynb`).**
+  - `storage.py` sets `HF_XET_HIGH_PERFORMANCE=1` for Hugging Face downloads, resolves single or multi-shard GGUF files (`-00001-of-0000N.gguf`) with fallback quantizations, and skips Drive staging when `USE_DRIVE = False` (serving from `/content`).
+  - Cell 3 runs a 3-worker `ThreadPoolExecutor` to fetch `llama-server`, fetch and pre-start `cloudflared`, and download or stage GGUF shards in parallel. Pre-starting `cloudflared` overlaps `trycloudflare.com` DNS propagation with model download and load.
+  - `server.py` passes `--no-warmup` on prebuilt native-SASS GPUs (`sm_86`, `sm_89`) and enables warmup on PTX-JIT architectures (`sm_75` T4, `sm_80` A100, `sm_90` H100). It stores CUDA JIT cubins in `CUDA_CACHE_PATH` (`<drive_root>/nv-cache` when Google Drive is mounted, else `/content/nv-cache`). It selects `--load-mode dio` on local SSD when `-ot` or `--override-tensor` is present without `--ple`, and falls back to `--load-mode none` when serving from Google Drive FUSE.
+- **Secrets and security (`src/colab_llm/secrets_mgr.py`, `src/colab_llm/logging_mgr.py`).**
   - `load_session_secrets()` checks Colab Secrets (`LLM_API_KEY`, `HF_TOKEN`), falls back to the `LLM_API_KEY` environment variable, and otherwise generates a 256-bit ephemeral key via `secrets.token_urlsafe(32)`.
-  - `LLAMA_API_KEY` is injected exclusively through the subprocess environment (never on the command line).
-  - `redact_text()` strips explicit session secrets plus defensive patterns (`Authorization: Bearer|Basic ...`, `LLAMA_API_KEY=...`, `github_pat_...`, `ghp_...`, `hf_...`) before writing logs, `run_summary.json`, `runs_index.jsonl`, or `.zip` exports.
-- **Runtime Auto-Tuning (`src/colab_llm/autotune.py`, `src/colab_llm/server.py`):**
-  - Dynamically computes `--lazy-mode` (`off` when `available_ram_gb >= ple_size_gb + 6.0`, else `on`), `--load-mode` (`none` for Drive FUSE or CPU offload without lazy-mode, `mmap` when `lazy-mode=on`), proportional `--cache-ram` (`0` on `<20 GB` RAM, `4096`/`8192`/`16384` MiB on High-RAM), `--cache-reuse 256` (in-VRAM KV shifting across both Free and High-RAM tiers), `-t`/`-tb` from `physical_cores`, `-b`/`-ub` and 80GB `--moe-cache-mib 2048` from `vram_mb`, `use_warmup` on PTX-JIT GPUs (with fast local `/content/nv-cache` + Drive copy-in/copy-out sync), and draftless speculative decoding (`--spec-type ngram-mod`, automatically using `24/32/64` on MoE profiles when no MTP draft is active). Explicit `profile.extra_flags` always take precedence. `run_summary.json` `resource_snapshots` also expose Linux page cache (`cached_gb`) and `llama-server` RSS (`server_rss_gb`).
-  - `detect_gpu()` queries `nvidia-smi` and maps the GPU to one of 6 tiers: `t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb` (plus its CUDA compute capability `sm_XX` for binary caching/CMake fallback).
-  - `resolve_profile()` validates `profiles/<owner>/<model>.yaml` against `profiles/schema.json` (enforcing `<owner>/<model>` namespacing and `model_id == model_slug`) and rejects unsupported GPU/mode combinations with an explicit reason. All profiles use symmetric KV cache types (`q8_0/q8_0`, `q4_0/q4_0`, or `f16/f16`) to keep native FlashAttention vector kernels active without F16 fallback, and 80GB hybrid MoE profiles use `--moe-cache-mib` + `-b 4096 -ub 1024`.
-  - `build_llama_server_cmd()` / `start_llama_server()` support `enable_vision=False` to omit `--mmproj` on text/coding workloads (reclaiming ~0.8–1.5 GB RAM on 12.7 GB Free T4), automatically append `--kv-unified` whenever `parallel > 1`, and forward the profile's `sampling` defaults (`--temp`, `--top-p`, `--top-k`, `--min-p`) unless overridden in `extra_flags`; per-request sampling parameters sent by clients always take precedence over server CLI defaults.
+  - `LLAMA_API_KEY` is passed only through the subprocess environment, never on the command line.
+  - `redact_text()` strips explicit session secrets and defensive patterns (`Authorization: Bearer|Basic ...`, `LLAMA_API_KEY=...`, `github_pat_...`, `ghp_...`, `hf_...`) before writing logs, `run_summary.json`, `runs_index.jsonl`, or `.zip` exports.
+- **Runtime auto-tuning (`src/colab_llm/autotune.py`, `src/colab_llm/server.py`).**
+  - Computes `--lazy-mode` (`off` when `available_ram_gb >= ple_size_gb + 6.0`, else `on`), `--load-mode` (`none` for Drive FUSE or CPU offload without lazy-mode, `mmap` when `lazy-mode=on`), proportional `--cache-ram` (`0` on `<20 GB` RAM, `4096`/`8192`/`16384` MiB on High-RAM), `--cache-reuse 256`, `-t`/`-tb` from `physical_cores`, `-b`/`-ub` and 80GB `--moe-cache-mib 2048` from `vram_mb`, `use_warmup` on PTX-JIT GPUs (with local `/content/nv-cache` and Drive copy sync), and draftless speculative decoding (`--spec-type ngram-mod`, using `24/32/64` on MoE profiles when no MTP draft is active). Explicit `profile.extra_flags` take precedence. `run_summary.json` `resource_snapshots` also expose Linux page cache (`cached_gb`) and `llama-server` RSS (`server_rss_gb`).
+  - `detect_gpu()` queries `nvidia-smi` and maps the GPU to one of 6 tiers: `t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`, plus its CUDA compute capability `sm_XX` for binary caching and CMake fallback.
+  - `resolve_profile()` validates `profiles/<owner>/<model>.yaml` against `profiles/schema.json` (enforcing `<owner>/<model>` namespacing and `model_id == model_slug`) and rejects unsupported GPU/mode combinations with a reason. All profiles use symmetric KV cache types (`q8_0/q8_0`, `q4_0/q4_0`, or `f16/f16`) to keep native FlashAttention vector kernels active without F16 fallback, and 80GB hybrid MoE profiles use `--moe-cache-mib` and `-b 4096 -ub 1024`.
+  - `build_llama_server_cmd()` and `start_llama_server()` accept `enable_vision=False` to omit `--mmproj` on text or coding workloads (reclaiming about 0.8 to 1.5 GB RAM on 12.7 GB Free T4), append `--kv-unified` when `parallel > 1`, and forward the profile's `sampling` defaults (`--temp`, `--top-p`, `--top-k`, `--min-p`) unless overridden in `extra_flags`. Per-request sampling parameters from clients take precedence over server CLI defaults.
 
 ---
 
-## Notebook Structure (`notebooks/colab_serve.ipynb`)
+## Notebook structure (`notebooks/colab_serve.ipynb`)
 
-The notebook is organized into 8 cells (**Cell 0** through **Cell 6** in order, plus the optional **Cell 7**):
+The notebook has 8 cells (**Cell 0** through **Cell 6** in order, plus the optional **Cell 7**):
 
 | Cell | Title | What It Does |
 | :--- | :--- | :--- |
@@ -100,7 +100,7 @@ The notebook is organized into 8 cells (**Cell 0** through **Cell 6** in order, 
 | **Cell 6** | Download Redacted Reports & Logs (`.zip`) | Optional on-demand export via `log_mgr.export_redacted_zip()` and `google.colab.files.download()`. Automatically skipped with a notice when `ENABLE_ANALYTICS = False`. |
 | **Cell 7** | Stop Inference Backend | Optional: `stop_server(server_proc)` stops `llama-server` or the Strata server (`strata launch --stop`) and waits until it has exited (killing it after 30 s). Proxy and tunnel stay up; re-run Cell 4 to start the backend again. |
 
-### Inference Engines (`llama.cpp` or Strata)
+### Inference engines (`llama.cpp` or Strata)
 
 `ENGINE` in Cell 1 selects the backend. Everything else is shared: Hugging Face downloads, local SSD staging, the API key, the keepalive proxy, the Cloudflare tunnel, the watchdog, session logs and the client snippets.
 
@@ -125,9 +125,9 @@ How the Strata backend runs (`src/colab_llm/strata_engine.py`):
 
 ---
 
-## Models & Optimized GPU Profiles
+## Models and GPU profiles
 
-All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging Face repo owner** to prevent collisions across quantizers/maintainers of the same base model) and are validated against `profiles/schema.json` across 6 GPU tiers (`t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`) and 2 modes (`single`, `parallel`).
+All profiles live under `profiles/<owner>/<model>.yaml`, namespaced by Hugging Face repo owner so quantizers of the same base model do not collide. They are validated against `profiles/schema.json` across 6 GPU tiers (`t4_16gb`, `v100_16gb`, `l4_24gb`, `a100_40gb`, `a100_80gb`, `h100_80gb`) and 2 modes (`single`, `parallel`).
 
 <!-- PROFILES_TABLE_START -->
 ### Included Models (19)
@@ -181,11 +181,11 @@ All profiles live under `profiles/<owner>/<model>.yaml` (namespaced by **Hugging
 | **`unsloth/medgemma-2-e4b-it`** | **S:** `UD-Q8_K_XL`, 128k, `f16` KV, full GPU, ~10.9 GB<br>**P (2):** `UD-Q8_K_XL`, 128k, `q8_0` KV, full GPU, ~9.7 GB | **S:** `BF16`, 128k, `f16` KV, full GPU, ~14.7 GB<br>**P (3):** `BF16`, 128k, `q8_0` KV, full GPU, ~13.6 GB | **S:** `BF16`, 128k, `f16` KV, full GPU, ~15.2 GB<br>**P (4):** `BF16`, 128k, `f16` KV, full GPU, ~16.5 GB | **S:** `BF16`, 128k, `f16` KV, full GPU, ~16.0 GB<br>**P (8):** `BF16`, 128k, `f16` KV, full GPU, ~18.5 GB |
 <!-- PROFILES_TABLE_END -->
 
-### Adding a New Model
+### Adding a new model
 
 Create a YAML file at `profiles/<owner>/<model>.yaml` (lowercase `<owner>` matching the Hugging Face repo owner, e.g. `profiles/openuncensored/qwen4-35b-a3b.yaml`) conforming to [`profiles/schema.json`](profiles/schema.json) (`additionalProperties: false` everywhere).
 
-#### 1. Top-Level Fields
+#### 1. Top-level fields
 
 | Key | Required | Type / Values | Description |
 | :--- | :---: | :--- | :--- |
@@ -206,7 +206,7 @@ Create a YAML file at `profiles/<owner>/<model>.yaml` (lowercase `<owner>` match
 | `reasoning` | Optional | `object` | `{ supported: true, thinking_format: "openai" \| "qwen-chat-template" \| "chat-template", level_map: {"off": "none", "minimal": null}, budget_field: "thinking_budget_tokens" }`. |
 | `sampling_by_thinking_level` | Optional | `object` | Per-thinking-level sampling overrides mapped to `samplingParamsByThinkingLevel` in `pi`. |
 
-#### 2. Per-Tier Mode Config (`tiers.<tier>.single` / `tiers.<tier>.parallel`)
+#### 2. Per-tier mode config (`tiers.<tier>.single` / `tiers.<tier>.parallel`)
 
 Each mode block is **either**:
 - **Unsupported:** `{ supported: false, reason: "<why>" }` (both keys required), **or**
@@ -229,7 +229,7 @@ Each mode block is **either**:
 | `ple_filename` / `ple_repo` | Optional | `string \| null` | Per-mode override of top-level `ple_filename` / `ple_repo`. |
 | `extra_flags` | Optional | `string[]` | Additional `llama-server` CLI flags (e.g. `--n-cpu-moe`, `--no-mmproj-offload`, `-b`, `-ub`, `--spec-type`, `draft-mtp`). Takes precedence over auto-generated flags. |
 
-#### 3. Validation Guardrails (`tests/test_profiles_audit.py`)
+#### 3. Validation guardrails (`tests/test_profiles_audit.py`)
 
 Every profile is automatically audited against these hard rules:
 - **Anti-OOM VRAM margins:** `estimated_vram_gb` must leave at least `2.0 GiB` free on `t4_16gb` (15.0 GiB usable), `v100_16gb` (16.0 GiB), `l4_24gb` (22.5 GiB); `2.5 GiB` on `a100_40gb` (39.5 GiB); `3.0 GiB` on `a100_80gb` / `h100_80gb` (79.5 GiB).
@@ -238,7 +238,7 @@ Every profile is automatically audited against these hard rules:
 - **No flags upstream `llama-server` lacks:** `--cvec-mode` is rejected.
 - **L4 batch sizing:** supported `l4_24gb` modes must explicitly set `-b` and `-ub` in `extra_flags`.
 
-#### 4. Sync & Verify
+#### 4. Sync and verify
 
 After creating `profiles/<owner>/<model>.yaml`, run:
 
@@ -248,7 +248,7 @@ uv run scripts/sync_profiles.py --check  # verifies notebook and README are in s
 uv run --extra dev pytest                # validates schema, guardrails, storage, and server CLI generation
 ```
 
-#### Bundled Agent Skills (`.agents/skills/`)
+#### Bundled agent skills (`.agents/skills/`)
 
 This repository ships three reusable agent skills compatible with Antigravity, Claude Code, and `pi`:
 
@@ -262,22 +262,22 @@ This repository ships three reusable agent skills compatible with Antigravity, C
 
 ---
 
-## Quick Start & Client Configuration
+## Quick start and client configuration
 
 ### 1. Run on Google Colab
 
 1. Click the **Open In Colab** badge at the top of this README.
-2. Select a GPU runtime (**Runtime → Change runtime type** — L4 or A100 recommended; enable High-RAM on T4/L4 for `openuncensored/qwen4-35b-a3b` and `orcarouter/qwen4-35b-a3b`).
-3. *(Optional)* Add `LLM_API_KEY` (and `HF_TOKEN` for gated repos) in Colab's **Secrets** sidebar. If `LLM_API_KEY` is omitted, an ephemeral key is generated automatically (set `MASK_API_KEY = False` in Cell 1 to print it).
-4. In **Cell 1**, pick `MODEL_SLUG`, `MODE` and `ENGINE` (`llama.cpp`, or `strata` for a profile that supports it), then your storage/telemetry preset:
+2. Select a GPU runtime (**Runtime**, then **Change runtime type**. L4 or A100 is recommended. Enable High-RAM on T4/L4 for `openuncensored/qwen4-35b-a3b` and `orcarouter/qwen4-35b-a3b`).
+3. Optionally add `LLM_API_KEY` and `HF_TOKEN` (for gated repos) in Colab's **Secrets** sidebar. If `LLM_API_KEY` is omitted, an ephemeral key is generated (set `MASK_API_KEY = False` in Cell 1 to print it).
+4. In **Cell 1**, pick `MODEL_SLUG`, `MODE`, and `ENGINE` (`llama.cpp`, or `strata` for a profile that supports it), then your storage/telemetry preset:
 
 | Preset | `USE_DRIVE` | `ENABLE_ANALYTICS` | `LOG_STORAGE` | Drive OAuth? | Behavior |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | **Max Speed / Zero-OAuth** | `False` | `False` | *(ignored)* | No | Direct `hf_xet` to `/content`, zero-overhead proxy fast path, no logs written. |
-| **Benchmark + Drive Logs** | `False` | `True` | `"drive"` | Yes | Fast `/content` model download + persistent redacted logs & `runs_index.jsonl` on Drive. |
-| **Benchmark Zero-OAuth + Zip Download** | `False` | `True` | `"none"` | No | Full telemetry in `/content/logs/<run_id>`; run **Cell 6** to download a redacted `.zip` to your PC. |
+| **Benchmark + Drive Logs** | `False` | `True` | `"drive"` | Yes | Fast `/content` model download and persistent redacted logs plus `runs_index.jsonl` on Drive. |
+| **Benchmark Zero-OAuth + Zip Download** | `False` | `True` | `"none"` | No | Full telemetry in `/content/logs/<run_id>`. Run **Cell 6** to download a redacted `.zip`. |
 
-5. Run **Cell 0 → Cell 4**, then start **Cell 5** to keep the watchdog active.
+5. Run Cell 0 through Cell 4, then start Cell 5 to keep the watchdog active.
 
 ### 2. Configure Local Clients (`pi`, Hermes Agent, DeepSeek Harness, OpenAI SDK)
 
@@ -301,35 +301,35 @@ uv run scripts/update_clients.py \
 
 ---
 
-## Telemetry, Metrics & Zero-Overhead Mode
+## Telemetry, metrics, and zero-overhead mode
 
 When `ENABLE_ANALYTICS = True`, `SessionLogManager` writes structured, redacted telemetry under `/content/logs/<run_id>/` (and mirrors it to `/content/drive/MyDrive/colab-llm/logs/runs/<run_id>/` when `LOG_STORAGE == "drive"`):
 
-- **`requests_metrics.jsonl`** — one JSON record per inference request (`schema_version: 1`): `endpoint`, `model`, `stream`, `status_code`, `ttft_ms` (triggered on first `content`, `reasoning_content`, `tool_calls`, `function_call`, or `text` chunk), `total_duration_ms`, `cached_input_tokens`, `prompt_eval_tokens`, `input_tokens_total`, `output_tokens`, `cache_hit_rate_pct`, `prompt_eval_ms`, `eval_ms`, `prompt_eval_tok_s`, `eval_tok_s`, `finish_reason`, `client_disconnected`.
-- **`run_summary.json`** — session metadata, static `hardware` profile (CPU, RAM, GPU, disk), `resource_snapshots` (`startup`, `after_server_ready`, `before_stop`), redacted `llama_cmd` (the engine command line, `llama-server` or `strata launch`), per-phase startup timings (`cell0_bootstrap`, `llama_bin` / `strata_bin`, `cloudflared_bin`, `tunnel_prestart`, `model_download`, `model_stage`, `cell3_total`, `server_ready`, `tunnel_auth`, `cell4_total`), runtime counters (`server_restarts`, `tunnel_restarts`, `proxy_restarts`, `upstream_errors`, `sse_keepalives`, `client_disconnects`), parsed `llama_metrics` (including MTP `mtp_accepted_tokens_total`, `mtp_generated_tokens_total`, `mtp_acceptance_rate_avg`, `mtp_mean_len_avg`), aggregated `request_metrics`, and for Strata `engine_metrics`.
-- **Automatic RAM-aware tuning** — `detect_system_ram_gb()` automatically injects `--cache-ram 0` on low-RAM runtimes (`< 24 GB`, e.g. Colab Free T4) and runs `prewarm_ple_page_cache()` for `--ple` tables on High-RAM runtimes (`>= size_gb + 16 GB`).
-- **`runs_index.jsonl`** — append-only cross-run index written at `startup` and `final` sync when `LOG_STORAGE == "drive"`.
-- **`session_events.jsonl`** — timestamped lifecycle and timing events.
-- **Server log** — `llama-server.log` for llama.cpp; for Strata, `strata-launch.log` holds the `strata launch` start-up report.
-- **Strata's own logs** (`ENGINE = "strata"`) — at every sync the run folder gets redacted copies of Strata's state-folder files, prefixed `strata-`: the run config (`<name>.json`), setup log, engine log (`<name>.engine.log`: load, expert tiers, per-request speed) and server log (`<profile>.server.log`), the last 20 MB of each. `engine_metrics.json` keeps the latest `GET /metrics` reading (engine, totals, recent requests, hardware), and `run_summary.json` gets its `engine` and `totals` under `engine_metrics`. Strata's API request monitor, the only part that keeps prompts, stays off and is never read.
+- **`requests_metrics.jsonl`.** One JSON record per inference request (`schema_version: 1`): `endpoint`, `model`, `stream`, `status_code`, `ttft_ms` (triggered on first `content`, `reasoning_content`, `tool_calls`, `function_call`, or `text` chunk), `total_duration_ms`, `cached_input_tokens`, `prompt_eval_tokens`, `input_tokens_total`, `output_tokens`, `cache_hit_rate_pct`, `prompt_eval_ms`, `eval_ms`, `prompt_eval_tok_s`, `eval_tok_s`, `finish_reason`, `client_disconnected`.
+- **`run_summary.json`.** Session metadata, static `hardware` profile (CPU, RAM, GPU, disk), `resource_snapshots` (`startup`, `after_server_ready`, `before_stop`), redacted `llama_cmd` (`llama-server` or `strata launch`), per-phase startup timings (`cell0_bootstrap`, `llama_bin` / `strata_bin`, `cloudflared_bin`, `tunnel_prestart`, `model_download`, `model_stage`, `cell3_total`, `server_ready`, `tunnel_auth`, `cell4_total`), runtime counters (`server_restarts`, `tunnel_restarts`, `proxy_restarts`, `upstream_errors`, `sse_keepalives`, `client_disconnects`), parsed `llama_metrics` (including MTP `mtp_accepted_tokens_total`, `mtp_generated_tokens_total`, `mtp_acceptance_rate_avg`, `mtp_mean_len_avg`), aggregated `request_metrics`, and for Strata `engine_metrics`.
+- **RAM-aware tuning.** `detect_system_ram_gb()` injects `--cache-ram 0` on low-RAM runtimes (`< 24 GB`, e.g. Colab Free T4) and runs `prewarm_ple_page_cache()` for `--ple` tables on High-RAM runtimes (`>= size_gb + 16 GB`).
+- **`runs_index.jsonl`.** Append-only cross-run index written at `startup` and `final` sync when `LOG_STORAGE == "drive"`.
+- **`session_events.jsonl`.** Timestamped lifecycle and timing events.
+- **Server log.** `llama-server.log` for llama.cpp. For Strata, `strata-launch.log` holds the `strata launch` start-up report.
+- **Strata's own logs** (`ENGINE = "strata"`). At every sync the run folder gets redacted copies of Strata's state-folder files, prefixed `strata-`: the run config (`<name>.json`), setup log, engine log (`<name>.engine.log`), and server log (`<profile>.server.log`), the last 20 MB of each. `engine_metrics.json` keeps the latest `GET /metrics` reading (engine, totals, recent requests, hardware), and `run_summary.json` gets its `engine` and `totals` under `engine_metrics`. Strata's API request monitor stays off and is never read.
 
-Throughput aggregation uses token-weighted averages (`sum(tokens) / sum(ms / 1000)`) and filters out ultra-short samples (`MIN_PROMPT_MS = 50.0`, `MIN_EVAL_MS = 50.0`, `MIN_THROUGHPUT_TOKENS = 2`) to prevent skewed tok/s spikes.
+Throughput aggregation uses token-weighted averages (`sum(tokens) / sum(ms / 1000)`) and filters out short samples (`MIN_PROMPT_MS = 50.0`, `MIN_EVAL_MS = 50.0`, `MIN_THROUGHPUT_TOKENS = 2`) to prevent skewed tok/s spikes.
 
-> **Privacy & Zero-Overhead Guarantee:** No user prompts, system messages, or model completions are ever logged or stored. Setting `ENABLE_ANALYTICS = False` disables all logging, telemetry parsing, `stream_options.include_usage` injection, Drive log sync, and `.zip` export, activating the zero-overhead proxy fast path.
+> **Privacy and zero-overhead mode.** No user prompts, system messages, or model completions are logged or stored. Setting `ENABLE_ANALYTICS = False` disables logging, telemetry parsing, `stream_options.include_usage` injection, Drive log sync, and `.zip` export, and enables the zero-overhead proxy fast path.
 
-### Recommended End-to-End Benchmark Prompt
+### Recommended end-to-end benchmark prompt
 
-To test a served model under a realistic, sustained generation load and collect representative steady-state analytics (`eval_tok_s`, `ttft_ms`, MTP acceptance rate, and VRAM/RAM stability) without triggering short-sample filtering, we recommend running Google AI's **Voxel Pagoda** prompt ([source](https://x.com/GoogleAI/status/1951284436739260452)):
+To test a served model under sustained generation load and collect representative analytics (`eval_tok_s`, `ttft_ms`, MTP acceptance rate, and VRAM/RAM stability) without triggering short-sample filtering, run Google AI's Voxel Pagoda prompt ([source](https://x.com/GoogleAI/status/1951284436739260452)):
 
 ```text
 Design and create a very creative, elaborate, and detailed voxel art scene of a pagoda in a beautiful garden with trees, including some cherry blossoms. Make the scene impressive and varied and use colorful voxels. Use whatever libraries to get this done but make sure I can paste it all into a single HTML file and open it in Chrome.
 ```
 
-It reliably produces a long, self-contained HTML/JS output that exercises sustained token generation while also giving you an immediate visual sanity check of model quality in Chrome.
+It produces a long, self-contained HTML/JS output that exercises sustained token generation and gives a visual sanity check in Chrome.
 
 ---
 
-## Repository Structure & Tech Stack
+## Repository structure and tech stack
 
 ```text
 colab-run-llm/
@@ -380,7 +380,7 @@ colab-run-llm/
 
 ---
 
-## Local Development & Testing
+## Local development and testing
 
 Run the full test suite locally with [`uv`](https://docs.astral.sh/uv/):
 
@@ -397,14 +397,14 @@ uv run --no-project --with ruff ruff format .
 
 ---
 
-## License & Third-Party Notices
+## License and third-party notices
 
-This repository is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
+This repository is licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
-`colab-run-llm` does **not** redistribute any compiled binaries or model weights. Runtime components downloaded during Colab execution remain subject to their respective licenses and terms:
+`colab-run-llm` does not redistribute compiled binaries or model weights. Runtime components downloaded during Colab execution remain subject to their respective licenses and terms:
 
-- **[`llama.cpp` / `llama-server`](https://github.com/ggml-org/llama.cpp)** — MIT License
-- **[Strata](https://github.com/Niko1221/Strata)** — MIT License
-- **[`cloudflared`](https://github.com/cloudflare/cloudflared)** — Apache-2.0 License
-- **GGUF model weights on Hugging Face** — subject to each model's and author's respective license
-- **Google Colab** — subject to the [Google Colab Terms of Service](https://research.google.com/colaboratory/faq.html)
+- [`llama.cpp` / `llama-server`](https://github.com/ggml-org/llama.cpp): MIT License
+- [Strata](https://github.com/Niko1221/Strata): MIT License
+- [`cloudflared`](https://github.com/cloudflare/cloudflared): Apache-2.0 License
+- GGUF model weights on Hugging Face: subject to each model's and author's license
+- Google Colab: subject to the [Google Colab Terms of Service](https://research.google.com/colaboratory/faq.html)

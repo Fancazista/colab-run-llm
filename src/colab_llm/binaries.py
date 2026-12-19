@@ -153,7 +153,6 @@ def _default_download_precompiled(release_tag: str, dest_dir: Path) -> Path | No
         if llama_bin is None:
             return None
 
-        # Optional CUDA runtime bundle; extract into the same dest_dir if published.
         cudart_archive = tmp_path / cudart_asset
         try:
             urllib.request.urlretrieve(f"{base_url}/{cudart_asset}", cudart_archive)

@@ -553,7 +553,6 @@ def test_profile_mtp_filename_schema_and_resolution(tmp_path: Path):
     base_data["model_id"] = "demo/mtp-model"
     base_data["tiers"]["a100_80gb"]["single"]["mtp_filename"] = "mtp-model-Q8_0.gguf"
     base_data["tiers"]["a100_80gb"]["parallel"]["mtp_filename"] = None
-    # a100_40gb single omits mtp_filename completely
     base_data["tiers"]["a100_40gb"]["single"].pop("mtp_filename", None)
     (owner_dir / "mtp-model.yaml").write_text(yaml.safe_dump(base_data), encoding="utf-8")
 

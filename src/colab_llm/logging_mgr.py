@@ -491,7 +491,7 @@ class SessionLogManager:
     def add_external_logs(self, directory: Path, pattern: str, prefix: str = "") -> None:
         """Copy files matching directory/pattern into the run logs (as prefix+name) at every sync."""
         source = (Path(directory), pattern, prefix)
-        if source not in self._external_logs:  # a re-run of the notebook cell registers it again
+        if source not in self._external_logs:
             self._external_logs.append(source)
 
     def set_engine_metrics_source(self, source: Callable[[], Mapping[str, Any] | None]) -> None:
@@ -501,7 +501,7 @@ class SessionLogManager:
     def _refresh_engine_data(self) -> None:
         try:
             self._copy_engine_data()
-        except OSError as exc:  # engine logs are extras: never lose the summary over them
+        except OSError as exc:
             with contextlib.suppress(OSError):
                 self.record_event("engine_logs_error", details={"error": str(exc)})
 
@@ -516,7 +516,7 @@ class SessionLogManager:
                     text = redact_text(text, self._secrets)
                     _atomic_write_text(self._live_dir / f"{prefix}{src.name}", text)
                 except OSError:
-                    continue  # best effort: a log that vanished mid-copy is not worth failing the sync
+                    continue
         if self._engine_metrics_source is None:
             return
         try:

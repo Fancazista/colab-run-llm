@@ -161,13 +161,11 @@ def test_notebook_bootstrap_clones_selected_branch() -> None:
 
 
 def test_notebook_bootstrap_forgets_imported_colab_llm() -> None:
-    # re-running Cell 0 after a pull must not keep the old colab_llm modules in sys.modules
     src = _cell_source_containing("#@title Cell 0")
     assert 'if _mod == "colab_llm" or _mod.startswith("colab_llm."):' in src
 
 
 def test_notebook_rerun_stops_earlier_tunnel_proxy_and_server() -> None:
-    # re-running Cells 3-4 in one runtime: the old proxy held port 18081 (EADDRINUSE)
     cell3 = _cell_source_containing("#@title Cell 3")
     cell4 = _cell_source_containing("#@title Cell 4")
     assert 'globals().get("tunnel_proc")' in cell3
@@ -176,7 +174,6 @@ def test_notebook_rerun_stops_earlier_tunnel_proxy_and_server() -> None:
 
 
 def test_notebook_waits_for_the_old_server_before_reusing_its_port() -> None:
-    # terminate() returns at once: a Cell 4 re-run then found 18080 still taken
     cell4 = _cell_source_containing("#@title Cell 4")
     cell7 = _cell_source_containing("#@title Cell 7")
     assert 'stop_server(globals().get("server_proc"))' in cell4
@@ -184,7 +181,6 @@ def test_notebook_waits_for_the_old_server_before_reusing_its_port() -> None:
 
 
 def test_notebook_keeps_the_watchdog_restarted_processes() -> None:
-    # the watchdog replaces crashed processes; later cells must stop the live ones
     cell5 = _cell_source_containing("#@title Cell 5")
     assert "server_proc, tunnel_proc = watchdog.server_proc, watchdog.tunnel_proc" in cell5
 

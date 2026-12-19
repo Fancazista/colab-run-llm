@@ -44,7 +44,7 @@ def test_resolve_strata_maps_tier_fields():
         2,
         "IQ2_S",
         None,
-    )  # strata never checked Q2_K_XL
+    )
     assert p.ctx_per_slot == 65536
     assert p.strata == StrataTierConfig(
         kv="int8",
@@ -92,7 +92,6 @@ def test_schema_rejects_strata_set_without_equals(tmp_path: Path):
 
 
 def test_list_strata_profiles():
-    # a strata: section only counts when Strata can identify the profile's files (see the next test)
     assert list_strata_profiles(PROFILES_DIR) == [
         "davidau/inkling-2-mini-26b",
         "ista-daslab/qwen4-35b-a3b-gsq-rco",
@@ -116,7 +115,7 @@ def test_resolve_strata_refuses_qwen4_files_strata_cannot_identify(slug: str):
         match=r"cannot identify.*Qwen4.*Strata-compatible profiles:.*ista-daslab/qwen4-35b-a3b-gsq-rco",
     ):
         resolve_profile(slug, T4, "single", PROFILES_DIR, engine="strata")
-    assert resolve_profile(slug, T4, "single", PROFILES_DIR).strata is None  # llama.cpp unaffected
+    assert resolve_profile(slug, T4, "single", PROFILES_DIR).strata is None
 
 
 def test_strata_can_run_needs_a_build_only_for_qwen4():
