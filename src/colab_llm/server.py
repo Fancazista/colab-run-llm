@@ -42,6 +42,10 @@ def _default_http_get(
 def ensure_port_available(host: str, port: int) -> None:
     """Raise RuntimeError if TCP host:port is already in use."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        # On POSIX, allow rebinding a TIME_WAIT port left by a just-stopped server.
+        # Skip on Windows, where SO_REUSEADDR lets bind() share an active listener.
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind((host, port))
         except OSError as exc:

@@ -311,6 +311,28 @@ def test_ensure_port_available_succeeds_for_free_port():
     ensure_port_available("127.0.0.1", free_port)
 
 
+def test_ensure_port_available_sets_reuseaddr_on_posix(monkeypatch):
+    calls: list[tuple[int, int, int]] = []
+
+    class _FakeSock:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def setsockopt(self, level: int, optname: int, value: int) -> None:
+            calls.append((level, optname, value))
+
+        def bind(self, addr: tuple[str, int]) -> None:
+            return None
+
+    monkeypatch.setattr("colab_llm.server.os.name", "posix")
+    monkeypatch.setattr("colab_llm.server.socket.socket", lambda *args: _FakeSock())
+    ensure_port_available("127.0.0.1", 18080)
+    assert (socket.SOL_SOCKET, socket.SO_REUSEADDR, 1) in calls
+
+
 def test_wait_for_server_ready_default_poll_interval_is_half_second():
     import inspect
 
