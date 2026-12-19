@@ -7,6 +7,7 @@ import argparse
 import http.client
 import json
 import secrets
+import socket
 import sys
 import threading
 import time
@@ -332,6 +333,36 @@ def main(argv: list[str] | None = None) -> int:
                 and not ui_leaked
             ),
         }
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as closed_sock:
+            closed_sock.bind(("127.0.0.1", 0))
+            closed_port = int(closed_sock.getsockname()[1])
+        dead_proxy = KeepaliveProxyServer(
+            upstream_host="127.0.0.1",
+            upstream_port=closed_port,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            api_key=api_key,
+            keepalive_interval_s=args.keepalive_interval_s,
+            inject_include_usage=False,
+        )
+        dead_proxy.start()
+        try:
+            ref_status, _, ref_raw = _request(
+                dead_proxy.port,
+                "POST",
+                "/v1/chat/completions",
+                headers=sse_headers,
+                body=sse_body,
+            )
+            ref_text = ref_raw.decode("utf-8", errors="replace")
+            report["checks"]["upstream_refused_sse_error"] = {
+                "status": ref_status,
+                "has_upstream_error": '"type": "upstream_error"' in ref_text,
+                "ok": ref_status == 200 and '"type": "upstream_error"' in ref_text,
+            }
+        finally:
+            dead_proxy.stop()
 
         report["passed"] = all(c["ok"] for c in report["checks"].values())
     finally:

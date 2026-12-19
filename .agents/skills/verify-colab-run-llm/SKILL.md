@@ -1,6 +1,6 @@
 ---
 name: verify-colab-run-llm
-description: "Verify colab-run-llm locally: YAML profile validation and README/notebook sync, client config updaters (pi, Hermes, dsh), KeepaliveProxyServer HTTP/SSE behavior, notebook integrity, and hf-gguf-colab-audit CLIs. Use when proving changes to colab-run-llm before shipping."
+description: "Verify colab-run-llm locally: YAML profile validation and README/notebook sync, client config updaters (pi, Hermes, dsh, Claude Code), KeepaliveProxyServer HTTP/SSE and web chat UI behavior, notebook integrity, and hf-gguf-colab-audit CLIs. Use when proving changes to colab-run-llm before shipping."
 ---
 
 # Verify colab-run-llm
@@ -48,7 +48,7 @@ Run the feature recipes in [features/README.md](./features/README.md). Each feat
 
 - [features/profile-sync.md](./features/profile-sync.md) — `scripts/sync_profiles.py --check` and profile schema/guardrail tests.
 - [features/client-config.md](./features/client-config.md) — `scripts/update_clients.py` against a disposable `$HOME` / `--dsh-home`.
-- [features/keepalive-proxy.md](./features/keepalive-proxy.md) — `KeepaliveProxyServer` auth (`401`/`200`), SSE `: keepalive` emission, `MAX_INPUT_TOKENS` `413` guard, and metrics log output via `scripts/verify_proxy.py`.
+- [features/keepalive-proxy.md](./features/keepalive-proxy.md): `KeepaliveProxyServer` auth (`401`/`200`), SSE `: keepalive` emission, `MAX_INPUT_TOKENS` `413` guard, SSE upstream error events, optional `web_ui.py` chat page, and redacted event logging via `scripts/verify_proxy.py`.
 - [features/notebook-integrity.md](./features/notebook-integrity.md) — `notebooks/colab_serve.ipynb` JSON parse, code-cell AST parse, empty outputs, and signature alignment.
 - [features/skill-audit-clis.md](./features/skill-audit-clis.md) — `hf-gguf-colab-audit` CLI `--help` smoke checks and unit tests.
 - [features/bench-colab.md](./features/bench-colab.md) — `scripts/bench_colab.py` local pre-flight, `--dry-run`, named session, sentinel JSON, interrupt stop, and mocked SSE stats.
@@ -87,6 +87,8 @@ Starts an isolated stub upstream + `KeepaliveProxyServer` on ephemeral `127.0.0.
 3. Streaming `POST /v1/chat/completions` with delayed upstream → expects HTTP `200`, `text/event-stream`, at least one `: keepalive` comment, and final `[DONE]` chunk.
 4. Oversized `POST /v1/chat/completions` with `--max-input-tokens` → expects HTTP `413`.
 5. Event log redaction → confirms the disposable Bearer token never appears verbatim in `proxy-events.jsonl`.
+6. Optional web chat UI (`GET /`, `GET /chat`) expects HTTP `200`, `text/html`, `no-store`, `no-referrer`, `nosniff`, CSP with `connect-src 'self'`, and no embedded API key.
+7. Upstream connection refused during SSE stream expects an SSE `data: {"error":{"type":"upstream_error",...}}` event instead of an empty `200 OK` body.
 
 Invocation:
 

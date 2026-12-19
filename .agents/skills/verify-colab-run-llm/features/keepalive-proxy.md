@@ -10,6 +10,7 @@ Keepalive SSE proxy sits between `cloudflared` and the inference engine on `127.
 - `proxy-sse-keepalive` returns `200 text/event-stream` immediately and emits `: keepalive` comments while the upstream delays before sending `[DONE]`.
 - `proxy-max-input-tokens` rejects oversized `POST /v1/chat/completions` payloads with HTTP `413`.
 - `proxy-log-redaction` writes `proxy-events.jsonl` without leaking the Bearer token.
+- `proxy-sse-upstream-error` emits a `data: {"error":{"message":"...","type":"upstream_error"}}` SSE event before closing when the upstream fails or refuses connection, instead of returning an empty `200 OK` stream.
 - `proxy-chat-ui` serves the optional zero-dependency HTML chat page on `GET`/`HEAD` `/` and `/chat` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, strict CSP (`connect-src 'self'`), and no embedded API key. Passing `chat_ui_html=None` leaves `/` transparent to the upstream engine.
 
 ## How to get to it (user POV)
@@ -26,7 +27,7 @@ Preconditions:
 - `EVIDENCE_DIR` is created outside the repo.
 
 - **Run isolated proxy harness.** Run `uv run --no-project --with pyyaml --with jsonschema python .agents/skills/verify-colab-run-llm/scripts/verify_proxy.py --evidence-dir "$EVIDENCE_DIR/keepalive-proxy"`. Exit code `0` and stdout prints JSON with `"passed": true`.
-- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true`, `auth_unauthenticated_sse.status: 401`, `transparent_models.status: 200`, `sse_keepalive.keepalive_count >= 1`, `sse_keepalive.has_done: true`, `max_input_tokens_413.status: 413`, `log_redaction.api_key_leaked: false`, and `chat_ui_root.ok: true`.
+- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true`, `auth_unauthenticated_sse.status: 401`, `transparent_models.status: 200`, `sse_keepalive.keepalive_count >= 1`, `sse_keepalive.has_done: true`, `max_input_tokens_413.status: 413`, `log_redaction.api_key_leaked: false`, `chat_ui_root.ok: true`, and `upstream_refused_sse_error.ok: true`.
 - **Confirm cleanup.** Verify `report.json` and `proxy-events.jsonl` remain in `$EVIDENCE_DIR/keepalive-proxy` after the script exits, and no listener remains on `report.proxy_port` or `report.upstream_port`.
 
 ## Gotchas

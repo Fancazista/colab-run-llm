@@ -7,7 +7,7 @@ Notebook integrity confirms `notebooks/colab_serve.ipynb` is valid JSON, every c
 - `nb-json-ast` parses `notebooks/colab_serve.ipynb` and every code cell via `ast.parse`.
 - `nb-empty-outputs` asserts every code cell has `outputs == []`.
 - `nb-signatures` verifies notebook calls align with current `src/colab_llm/` signatures.
-- `nb-ux-defaults` verifies Cell 1 defaults to `ENGINE = "auto"`, `LOG_STORAGE = "none"`, and `ENABLE_CHAT_UI = True`, and verifies `render_ready_card_html()` escapes untrusted values.
+- `nb-ux-defaults` verifies Cell 1 defaults to `ENGINE = "auto"`, `LOG_STORAGE = "none"`, and `ENABLE_CHAT_UI = True`; Cell 4 hides `tunnel_url` until `wait_for_server_ready()` succeeds and passes `on_progress`; and `render_ready_card_html()` escapes untrusted values and supports `reveal`/`hide` and real-key `copy` via `api_key_secret`.
 
 ## How to get to it (user POV)
 
