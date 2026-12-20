@@ -100,22 +100,27 @@ colab-run-llm/
 ├── profiles/                       # JSON Schema and per-owner model YAML profiles
 ├── scripts/
 │   ├── bench_colab.py              # Optional one-shot Colab benchmark CLI (google-colab-cli)
+│   ├── connect.ps1                 # No-clone Windows launcher (installs uv, runs colab-llm-connect)
+│   ├── connect.sh                  # No-clone macOS/Linux launcher (installs uv, runs colab-llm-connect)
 │   ├── sync_profiles.py            # Syncs MODEL_SLUG in notebook & tables in docs/models.md
-│   └── update_clients.py           # CLI to update pi, Hermes, and DeepSeek Harness configs
+│   └── update_clients.py           # Local wrapper for colab_llm.client_config_cli
 ├── src/colab_llm/
 │   ├── autotune.py                 # Runtime flag tuning
 │   ├── binaries.py                 # llama-server & cloudflared resolution
 │   ├── client_config.py            # Atomic JSON/YAML client updaters
+│   ├── client_config_cli.py        # colab-llm-connect CLI entrypoint
 │   ├── hardware.py                 # nvidia-smi parser & 6-tier GPU classifier
 │   ├── logging_mgr.py              # SessionLogManager, redaction, metrics, zip export
-│   ├── profiles.py                 # YAML loader, schema validator, Strata gate
+│   ├── notebook_ui.py              # Pure HTML Ready Card renderer for Cell 4
+│   ├── profiles.py                 # YAML loader, schema validator, auto engine, Strata gate
 │   ├── proxy.py                    # Stdlib HTTP/SSE KeepaliveProxyServer
 │   ├── secrets_mgr.py              # Colab Secrets / env / CSPRNG secret loader
 │   ├── server.py                   # llama-server CLI builder, launch, healthcheck, stop_server
 │   ├── storage.py                  # HF GGUF resolver, hf_xet download & SSD staging
 │   ├── strata_engine.py            # Strata install, model dir, launch, logs & metrics
-│   └── tunnel.py                   # cloudflared Quick Tunnel, DoH auth check & watchdog
-└── tests/                          # Unit test suite (16 test modules)
+│   ├── tunnel.py                   # cloudflared Quick Tunnel, DoH auth check & watchdog
+│   └── web_ui.py                   # Single-file temporary browser chat UI (no CDN)
+└── tests/                          # Unit test suite (17 test modules)
 ```
 
 Tech stack: Python 3.10+, `llama.cpp` (`llama-server`), Strata, `cloudflared`, `huggingface_hub` + `hf_xet`, `PyYAML`, `jsonschema`, `uv`, `pytest`.

@@ -25,6 +25,34 @@ Consumer `chatgpt.com` and `claude.ai` web apps do not support custom API endpoi
 | **API Key** | Session key printed in Cell 4 (or your `LLM_API_KEY` Colab Secret) |
 | **Model** | Model alias printed in Cell 4 |
 
+## No-clone quick setup (macOS, Linux, Windows)
+
+Use these commands without cloning the repo, installing Python, or installing `git`. Each script installs `uv` if missing and runs `colab-llm-connect` directly from the GitHub source archive. It updates all 4 clients (`claude`, `pi`, `hermes`, `dsh`) with `.bak` backups and preserves `!!js` YAML tags.
+
+macOS / Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.sh | bash -s -- \
+  --url "https://<your-tunnel>.trycloudflare.com" \
+  --api-key "<YOUR_SESSION_API_KEY>" \
+  --model "openuncensored/qwen4-35b-a3b" \
+  --ctx 131072 \
+  --client claude
+```
+
+Windows PowerShell:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.ps1))) `
+  --url "https://<your-tunnel>.trycloudflare.com" `
+  --api-key "<YOUR_SESSION_API_KEY>" `
+  --model "openuncensored/qwen4-35b-a3b" `
+  --ctx 131072 `
+  --client claude
+```
+
+Change `claude` to `pi`, `hermes`, `dsh`, or `all`.
+
 ## Supported CLI clients
 
 - **`--client pi`** updates `~/.pi/agent/models.json` under `providers.colab-llm` (customizable via `--provider-name`) with `api: "openai-completions"`, `authHeader: true`, `llama-server` compatibility flags (`supportsStore: false`, `supportsDeveloperRole: false`, `supportsReasoningEffort`, `supportsUsageInStreaming: true`, `maxTokensField: "max_tokens"`, `thinkingFormat`, `thinkingTokenBudgetField: "thinking_budget_tokens"`), `reasoning`, `thinkingLevelMap`, `input` (`["text", "image"]` for vision profiles), `maxTokens` (default `min(32768, max(1024, ctx // 2))`), and optional `samplingParamsByThinkingLevel`.

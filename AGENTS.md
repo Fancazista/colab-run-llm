@@ -13,7 +13,7 @@ Every change maps to one or more features below. Read the matching verification 
 | Feature | Owners | Verification recipe |
 | :--- | :--- | :--- |
 | Profile schema and sync | `profiles/<owner>/<model>.yaml`, `profiles/schema.json`, `src/colab_llm/profiles.py`, `scripts/sync_profiles.py` | `.agents/skills/verify-colab-run-llm/features/profile-sync.md` |
-| Client config updater (`pi`, Hermes, DSH, Claude Code) | `src/colab_llm/client_config.py`, `scripts/update_clients.py` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
+| Client config updater (`pi`, Hermes, DSH, Claude Code) | `src/colab_llm/client_config.py`, `src/colab_llm/client_config_cli.py`, `scripts/update_clients.py`, `scripts/connect.sh`, `scripts/connect.ps1` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
 | Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py`, `src/colab_llm/web_ui.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md` |
 | Notebook orchestration | `notebooks/colab_serve.ipynb`, `src/colab_llm/notebook_ui.py` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
 | HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
@@ -28,6 +28,7 @@ Every change maps to one or more features below. Read the matching verification 
 | `autotune.py` | Pure runtime flag tuning (`--lazy-mode`, `--load-mode`, `--cache-ram`, threads, batches, warmup, speculative decoding) | `AutoTuneDecision`, `compute_autotune_decision` |
 | `binaries.py` | `llama-server` and `cloudflared` resolution, Drive cache, CUDA precompiled fetch, CMake fallback | `resolve_latest_llama_release_tag`, `validate_llama_server_binary`, `resolve_llama_server_binary`, `ensure_cloudflared_binary` |
 | `client_config.py` | Atomic JSON/YAML updaters for `pi`, Hermes Agent, DeepSeek Harness (`!!js` preserved), and Claude Code | `build_pi_provider_entry`, `update_pi_models_json`, `update_hermes_config_yaml`, `update_dsh_config`, `normalize_anthropic_base_url`, `update_claude_code_settings_json` |
+| `client_config_cli.py` | `colab-llm-connect` CLI entrypoint (reused by `scripts/update_clients.py` and `uvx`) | `main` |
 | `hardware.py` | `nvidia-smi` parser, 6-tier GPU classifier, RAM/disk stats, resource snapshots | `GpuInfo`, `parse_nvidia_smi`, `detect_gpu`, `detect_system_ram_gb`, `collect_hardware_profile`, `collect_resource_snapshot` |
 | `logging_mgr.py` | Secret redaction, `llama-server` metrics parsing, token-weighted aggregation, redacted `.zip` export | `SessionLogManager`, `build_run_id`, `redact_text`, `parse_llama_server_metrics`, `aggregate_request_metrics` |
 | `notebook_ui.py` | Pure HTML Ready Card renderer for Colab Cell 4 (no IPython dep) | `render_ready_card_html` |

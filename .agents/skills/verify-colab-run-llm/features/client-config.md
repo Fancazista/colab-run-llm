@@ -8,11 +8,13 @@ Client config updater writes atomic configuration updates for `pi`, Hermes Agent
 - `client-hermes` updates the managed keys under `model:` in `~/.hermes/config.yaml`.
 - `client-dsh` updates `~/.dsh/.credentials.yaml` and profile patch files under `--dsh-home`.
 - `client-claude` updates `~/.claude/settings.json` (or `--claude-settings`) with `ANTHROPIC_BASE_URL` (no `/v1`), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`, and default tier model env vars.
+- `client-connect-scripts` confirms `scripts/connect.sh` and `scripts/connect.ps1` install `uv` if missing and invoke `colab-llm-connect` from the GitHub archive tarball (no `git` required).
 - `client-profile-caps` loads vision, reasoning, and per-thinking-level sampling metadata from `--profile <owner>/<model>`.
 
 ## How to get to it (user POV)
 
-- Run `uv run scripts/update_clients.py --url <url> --api-key <key> --model <model> --ctx <tokens> --client all`.
+- Run `uv run scripts/update_clients.py --url <url> --api-key <key> --model <model> --ctx <tokens> --client all` from a local checkout.
+- Or run `scripts/connect.sh` (macOS/Linux) / `scripts/connect.ps1` (Windows PowerShell) from the raw GitHub URL, which installs `uv` if missing and calls `uvx --from https://github.com/Fancazista/colab-run-llm/archive/refs/heads/main.tar.gz colab-llm-connect`.
 
 ## Driving it with uv
 

@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import yaml
@@ -19,6 +20,7 @@ from colab_llm.client_config import (
     update_hermes_config_yaml,
     update_pi_models_json,
 )
+from colab_llm.client_config_cli import main as cli_main
 
 
 def test_update_pi_preserves_existing_providers_and_creates_backup(tmp_path):
@@ -494,3 +496,39 @@ def test_update_clients_cli_updates_claude_on_all_and_claude_only(tmp_path) -> N
     data_custom = json.loads(custom_claude.read_text(encoding="utf-8"))
     assert data_custom["env"]["ANTHROPIC_BASE_URL"] == "https://other.trycloudflare.com"
     assert data_custom["env"]["ANTHROPIC_AUTH_TOKEN"] == "other-key"
+
+
+def test_client_config_cli_and_connect_scripts_contract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+
+    rc = cli_main(
+        [
+            "--url",
+            "https://demo.trycloudflare.com/v1/",
+            "--api-key",
+            "sk-test-123",
+            "--model",
+            "owner/model",
+            "--ctx",
+            "131072",
+            "--client",
+            "all",
+        ]
+    )
+    assert rc == 0
+    assert (tmp_path / ".claude" / "settings.json").exists()
+    assert (tmp_path / ".pi" / "agent" / "models.json").exists()
+    assert (tmp_path / ".hermes" / "config.yaml").exists()
+    assert (tmp_path / ".dsh" / ".credentials.yaml").exists()
+
+    sh_text = Path("scripts/connect.sh").read_text(encoding="utf-8")
+    ps_text = Path("scripts/connect.ps1").read_text(encoding="utf-8")
+    for text in (sh_text, ps_text):
+        assert "archive/refs/heads/main.tar.gz" in text
+        assert "colab-llm-connect" in text
+        assert "astral.sh/uv/install" in text

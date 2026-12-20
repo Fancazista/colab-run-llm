@@ -13,6 +13,9 @@ dependencies = [
     "huggingface_hub>=0.25",
 ]
 
+[project.scripts]
+colab-llm-connect = "colab_llm.client_config_cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",

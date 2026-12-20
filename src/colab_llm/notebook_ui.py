@@ -37,6 +37,27 @@ def render_ready_card_html(
     can_reveal = bool(api_key_is_masked and api_key_secret)
     copy_key_value = api_key_secret if can_reveal and api_key_secret else api_key_display
     shown_key_text = "••••••••••••" if can_reveal else api_key_display
+    raw_base = "https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts"
+    sh_display_cmd = (
+        f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
+        f'--url "{root}" --api-key "{api_key_display}" '
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+    )
+    sh_copy_cmd = (
+        f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
+        f'--url "{root}" --api-key "{copy_key_value}" '
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+    )
+    ps_display_cmd = (
+        f"& ([scriptblock]::Create((irm {raw_base}/connect.ps1))) "
+        f'--url "{root}" --api-key "{api_key_display}" '
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+    )
+    ps_copy_cmd = (
+        f"& ([scriptblock]::Create((irm {raw_base}/connect.ps1))) "
+        f'--url "{root}" --api-key "{copy_key_value}" '
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+    )
     reveal_btn_html = (
         f'<button type="button" class="cr-copy cr-reveal" '
         f'data-secret="{e(api_key_secret or "", quote=True)}" data-revealed="false">reveal</button>'
@@ -243,6 +264,15 @@ def render_ready_card_html(
   <details>
     <summary>desktop apps (chatbox, cherry studio, jan, msty)</summary>
     <p class="cr-p">Choose a custom OpenAI-compatible provider and paste <code>openai base url</code>, <code>api key</code>, and <code>model name</code> from above.</p>
+  </details>
+
+  <details>
+    <summary>no-clone quick setup (claude code, pi, hermes, dsh)</summary>
+    <div class="cr-snip-head"><span>macos / linux (no clone needed)</span>{_copy_button(sh_copy_cmd)}</div>
+    <pre>{e(sh_display_cmd)}</pre>
+    <div class="cr-snip-head"><span>windows powershell (no clone needed)</span>{_copy_button(ps_copy_cmd)}</div>
+    <pre>{e(ps_display_cmd)}</pre>
+    <p class="cr-p">Change <code>claude</code> to <code>pi</code>, <code>hermes</code>, <code>dsh</code>, or <code>all</code>.</p>
   </details>
 
   <details>

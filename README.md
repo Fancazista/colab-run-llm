@@ -36,10 +36,11 @@ uv run scripts/bench_colab.py --profile unsloth/medgemma-2-e4b-it --gpu T4 --eng
 5. In **Cell 4**, pick how you want to connect:
    - Browser chat. Click **Open Web Chat** and paste your session API key. Messages stay in browser memory.
    - Desktop apps (Chatbox, Cherry Studio, Jan, Msty). Add a custom OpenAI-compatible provider with the `OpenAI Base URL`, `API Key`, and `Model Name` shown on the card.
-   - Coding clients (Claude Code, `pi`, Hermes, DeepSeek Harness). Run the printed command (see [docs/clients.md](docs/clients.md)):
+   - Coding clients (Claude Code, `pi`, Hermes, DeepSeek Harness). Copy the no-clone command from Cell 4 (auto-installs `uv` if missing and runs `colab-llm-connect` without `git` or Python), or see [docs/clients.md](docs/clients.md):
 
 ```bash
-uv run scripts/update_clients.py \
+# macOS / Linux (no clone needed)
+curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.sh | bash -s -- \
   --url "https://<your-tunnel>.trycloudflare.com" \
   --api-key "<YOUR_SESSION_API_KEY>" \
   --model "ista-daslab/qwen4-35b-a3b-gsq-rco" \
@@ -47,7 +48,17 @@ uv run scripts/update_clients.py \
   --client all
 ```
 
-`--client all` configures **Claude Code** (`~/.claude/settings.json` via native `/v1/messages`), **`pi`**, **Hermes Agent**, and **DeepSeek Harness** atomically with `.bak` backups. See [docs/clients.md](docs/clients.md).
+```powershell
+# Windows PowerShell (no clone needed)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.ps1))) `
+  --url "https://<your-tunnel>.trycloudflare.com" `
+  --api-key "<YOUR_SESSION_API_KEY>" `
+  --model "ista-daslab/qwen4-35b-a3b-gsq-rco" `
+  --ctx 131072 `
+  --client all
+```
+
+`--client all` configures **Claude Code** (`~/.claude/settings.json` via native `/v1/messages`), **`pi`**, **Hermes Agent**, and **DeepSeek Harness** atomically with `.bak` backups. See [docs/clients.md](docs/clients.md) (including local `uv run scripts/update_clients.py` usage).
 
 ## Why people use it
 
