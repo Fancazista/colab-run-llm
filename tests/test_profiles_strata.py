@@ -96,6 +96,7 @@ def test_list_strata_profiles():
         "davidau/inkling-2-mini-26b",
         "ista-daslab/qwen4-35b-a3b-gsq-rco",
         "sc117/qwen4-35b-a3b-abliterated-strata",
+        "sc117/qwen4-35b-a3b-abliterated-ud",
     ]
 
 

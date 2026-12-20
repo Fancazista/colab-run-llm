@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scrip
 - **Works with both OpenAI and Anthropic clients.** Both `llama-server` and `strata` serve `/v1/chat/completions` and Anthropic `/v1/messages` natively.
 - **No `ECONNRESET` during long prefills.** `KeepaliveProxyServer` returns `200 text/event-stream` immediately and writes `: keepalive` comments every `15 s` so Cloudflare Quick Tunnel stays open while the GPU processes large prompts.
 - **Fast local-SSD cold starts.** Downloads GGUF weights via `hf_xet` directly to `/content` in parallel with the engine and `cloudflared`, and pre-starts the tunnel to overlap DNS propagation.
-- **20 VRAM-calibrated profiles.** Detects the GPU via `nvidia-smi` and validates every YAML profile against `profiles/schema.json` across 6 GPU tiers (`t4_16gb` through `h100_80gb`).
+- **21 VRAM-calibrated profiles.** Detects the GPU via `nvidia-smi` and validates every YAML profile against `profiles/schema.json` across 6 GPU tiers (`t4_16gb` through `h100_80gb`).
 - **Two engines, one notebook.** Use `llama.cpp` for every profile, vision, and control vectors; switch to `strata` for faster decode on supported Qwen4 / Inkling builds.
 - **Built-in benchmarking CLI.** Reproduce tok/s, TTFT, and VRAM numbers with [`scripts/bench_colab.py`](docs/benchmarking.md) using official `google-colab-cli` one-shot VMs.
 
@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scrip
 | :--- | :--- |
 | [Architecture](docs/architecture.md) | System diagram, `KeepaliveProxyServer`, fast startup, tunnel DoH verification, redaction, auto-tuning. |
 | [Engines and notebook cells](docs/engines.md) | `llama.cpp` vs Strata, compatible profiles, `strata:` schema, Cell 0 through Cell 7. |
-| [Models and GPU profiles](docs/models.md) | Auto-generated table of all 20 included models and per-tier VRAM/context configs. |
+| [Models and GPU profiles](docs/models.md) | Auto-generated table of all 21 included models and per-tier VRAM/context configs. |
 | [Client configuration](docs/clients.md) | Configuring Claude Code, `pi`, Hermes Agent, DeepSeek Harness (`dsh`), and OpenAI SDKs. |
 | [Telemetry and benchmarks](docs/telemetry.md) | Storage presets, `requests_metrics.jsonl`, `run_summary.json`, Strata logs, benchmark prompt. |
 | [Benchmarking CLI](docs/benchmarking.md) | Optional ToS-safe one-shot GPU benchmarks via `google-colab-cli`. |

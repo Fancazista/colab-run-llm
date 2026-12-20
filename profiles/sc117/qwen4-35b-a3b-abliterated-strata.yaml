@@ -4,60 +4,76 @@ architecture: moe
 variant: abliterated
 notes: >-
   Native Strata v1.2 abliterated Qwen4-35B-A3B packs (Compact 10.7 GiB, Balanced 21.1 GiB,
-  Ultra 26.2 GiB) with Q4 PLE sidecar. Strata-only; for llama.cpp use
-  SC117/Qwen4-35B-A3B-abliterated-UD-GGUF.
+  Balanced-v3 23.2 GiB, Ultra 26.2 GiB) with Q4 PLE sidecar. Uses Qwen4 thinking sampling
+  (temp=1.0, top_p=0.95) with off-mode override (temp=0.7, top_p=0.8) and effort=low on
+  16 GB Compact tiers to prevent looping/overthinking. Strata-only; for llama.cpp (and
+  Strata native GGUF speed) use sc117/qwen4-35b-a3b-abliterated-ud.
 filename_contains: null
 mmproj_filename: null
 ple_filename: Qwen4-35B-A3B-PLE-Q4.gguf
 jinja: true
+reasoning:
+  supported: true
+  thinking_format: qwen-chat-template
+  level_map:
+    'off': 'off'
+    low: low
+    high: high
+    xhigh: xhigh
 sampling:
-  temp: 0.7
+  temp: 1.0
   top_p: 0.95
   top_k: 20
   min_p: 0.0
+sampling_by_thinking_level:
+  'off':
+    temp: 0.7
+    top_p: 0.8
+    top_k: 20
+    min_p: 0.0
 tiers:
   t4_16gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   v100_16gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   l4_24gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   a100_40gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   a100_80gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   h100_80gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata'."
+      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
 strata:
   tiers:
     t4_16gb:
@@ -68,15 +84,17 @@ strata:
         kv: int8
         parallel: 1
         mtp: auto
-        estimated_vram_gb: 12.5
+        effort: low
+        estimated_vram_gb: 12.8
       parallel:
         supported: true
         quant: Compact
         context: 131072
-        kv: q4_0
+        kv: int8
         parallel: 2
         mtp: auto
-        estimated_vram_gb: 12.6
+        effort: low
+        estimated_vram_gb: 12.9
     v100_16gb:
       single:
         supported: true
@@ -85,15 +103,17 @@ strata:
         kv: int8
         parallel: 1
         mtp: auto
-        estimated_vram_gb: 13.8
+        effort: low
+        estimated_vram_gb: 14.0
       parallel:
         supported: true
         quant: Compact
         context: 131072
-        kv: q4_0
+        kv: int8
         parallel: 2
         mtp: auto
-        estimated_vram_gb: 12.6
+        effort: low
+        estimated_vram_gb: 12.9
     l4_24gb:
       single:
         supported: true
@@ -114,27 +134,27 @@ strata:
     a100_40gb:
       single:
         supported: true
-        quant: Balanced
-        fallback_quant: Compact
+        quant: Balanced-v3
+        fallback_quant: Balanced
         context: 1048576
         kv: int8
         parallel: 1
         mtp: auto
-        estimated_vram_gb: 33.0
+        estimated_vram_gb: 34.0
       parallel:
         supported: true
-        quant: Balanced
-        fallback_quant: Compact
+        quant: Balanced-v3
+        fallback_quant: Balanced
         context: 1048576
         kv: int8
         parallel: 4
         mtp: auto
-        estimated_vram_gb: 34.0
+        estimated_vram_gb: 35.0
     a100_80gb:
       single:
         supported: true
         quant: Ultra
-        fallback_quant: Balanced
+        fallback_quant: Balanced-v3
         context: 1048576
         kv: int8
         parallel: 1
@@ -145,7 +165,7 @@ strata:
       parallel:
         supported: true
         quant: Ultra
-        fallback_quant: Balanced
+        fallback_quant: Balanced-v3
         context: 1048576
         kv: int8
         parallel: 4
@@ -157,7 +177,7 @@ strata:
       single:
         supported: true
         quant: Ultra
-        fallback_quant: Balanced
+        fallback_quant: Balanced-v3
         context: 1048576
         kv: int8
         parallel: 1
@@ -168,7 +188,7 @@ strata:
       parallel:
         supported: true
         quant: Ultra
-        fallback_quant: Balanced
+        fallback_quant: Balanced-v3
         context: 1048576
         kv: int8
         parallel: 4
