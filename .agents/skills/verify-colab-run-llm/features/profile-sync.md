@@ -1,17 +1,19 @@
 # Profile sync and schema validation
 
-Profile sync ensures every model YAML under `profiles/<owner>/<model>.yaml` conforms to `profiles/schema.json` and stays synchronized with `docs/models.md` model tables and the `MODEL_SLUG` dropdown in `notebooks/colab_serve.ipynb`.
+Profile sync ensures every model YAML under `profiles/<owner>/<model>.yaml` conforms to `profiles/schema.json` and stays synchronized with `docs/models.md` model tables, `README.md` profile and GPU-tier counts, `notebooks/colab_serve.ipynb` (`MODEL_SLUG`), and `assets/social-preview.png`.
 
 ## Sub-features
 
-- `profile-sync-check` verifies `docs/models.md` and `notebooks/colab_serve.ipynb` match `profiles/*/*.yaml`.
+- `profile-sync-check` verifies `docs/models.md`, `README.md`, and `notebooks/colab_serve.ipynb` match `profiles/*/*.yaml` and `profiles/schema.json`.
 - `profile-schema` validates all YAML profiles against `profiles/schema.json` (Draft 2020-12).
 - `profile-audit` enforces anti-OOM VRAM margins, no hardcoded dynamic autotune flags, and Strata compatibility rules.
+- `social-preview` renders a `1280x640` evergreen PNG matching `samuele.lol`'s OG layout from vendored `assets/fonts/`.
 
 ## How to get to it (user POV)
 
 - Run `uv run --no-project --with pyyaml --with jsonschema scripts/sync_profiles.py --check` in a terminal.
-- Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_profiles.py tests/test_profiles_audit.py tests/test_profiles_strata.py -v`.
+- Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_profiles.py tests/test_profiles_audit.py tests/test_profiles_strata.py tests/test_sync_profiles.py -v`.
+- Run `uv run scripts/generate_social_preview.py --out "$EVIDENCE_DIR/social-preview.png"` to test PNG generation without modifying `assets/social-preview.png`.
 
 ## Driving it with uv
 
@@ -20,11 +22,13 @@ Preconditions:
 - Working directory is the repository root.
 - `uv` is available on `PATH`.
 
-- **Sync check.** Run `uv run --no-project --with pyyaml --with jsonschema scripts/sync_profiles.py --check`. Exit code `0` and stdout containing `OK: <N> profiles in sync.`.
-- **Schema and guardrail tests.** Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_profiles.py tests/test_profiles_audit.py tests/test_profiles_strata.py -v`. Exit code `0` and all tests passing.
-- **Proof.** Save stdout, stderr, and exit codes to `$EVIDENCE_DIR/profile-sync.txt`.
+- **Sync check.** Run `uv run --no-project --with pyyaml --with jsonschema scripts/sync_profiles.py --check`. Exit code `0` and stdout containing `OK: <N> profiles, <M> tiers in sync.`.
+- **Schema and guardrail tests.** Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_profiles.py tests/test_profiles_audit.py tests/test_profiles_strata.py tests/test_sync_profiles.py -v`. Exit code `0` and all tests passing.
+- **Social preview check.** Run `uv run scripts/generate_social_preview.py --out "$EVIDENCE_DIR/social-preview.png"`. Exit code `0` and a `1280x640` PNG written to `$EVIDENCE_DIR/social-preview.png`.
+- **Proof.** Save stdout, stderr, exit codes, and `$EVIDENCE_DIR/social-preview.png` to `$EVIDENCE_DIR/`.
 
 ## Gotchas
 
-- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass; it rewrites `docs/models.md` and `notebooks/colab_serve.ipynb`.
+- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass; it rewrites `docs/models.md`, `README.md`, and `notebooks/colab_serve.ipynb`.
+- Always pass `--out "$EVIDENCE_DIR/social-preview.png"` when verifying `scripts/generate_social_preview.py` so the tracked `assets/social-preview.png` is not overwritten.
 - Profile slugs must match `<owner>/<model>` file paths exactly.

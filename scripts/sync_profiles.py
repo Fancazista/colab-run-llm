@@ -24,8 +24,10 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from colab_llm.profiles import strata_can_run  # noqa: E402
 
 PROFILES_DIR = REPO_ROOT / "profiles"
+SCHEMA_PATH = PROFILES_DIR / "schema.json"
 NOTEBOOK_PATH = REPO_ROOT / "notebooks" / "colab_serve.ipynb"
 MODELS_DOC_PATH = REPO_ROOT / "docs" / "models.md"
+README_PATH = REPO_ROOT / "README.md"
 
 START_MARKER = "<!-- PROFILES_TABLE_START -->"
 END_MARKER = "<!-- PROFILES_TABLE_END -->"
@@ -205,9 +207,43 @@ def sync_readme_text(readme_text: str, profiles: list[dict[str, Any]]) -> str:
     return pattern.sub(new_block, readme_text, count=1)
 
 
+def load_tier_names(schema_path: Path = SCHEMA_PATH) -> list[str]:
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    return list(schema["properties"]["tiers"]["required"])
+
+
+def sync_readme_counts_text(readme_text: str, profile_count: int, tiers: list[str]) -> str:
+    tier_count = len(tiers)
+    first_tier, last_tier = tiers[0], tiers[-1]
+    replacements = [
+        (
+            re.compile(
+                r"\*\*\d+ VRAM-calibrated profiles\.\*\*.*?across \d+ GPU tiers \(`[^`]+` through `[^`]+`\)\."
+            ),
+            (
+                f"**{profile_count} VRAM-calibrated profiles.** Detects the GPU via `nvidia-smi` "
+                f"and validates every YAML profile against `profiles/schema.json` across "
+                f"{tier_count} GPU tiers (`{first_tier}` through `{last_tier}`)."
+            ),
+            "profiles/GPU-tiers bullet",
+        ),
+        (
+            re.compile(r"Auto-generated table of all \d+ included models"),
+            f"Auto-generated table of all {profile_count} included models",
+            "docs/models.md summary row",
+        ),
+    ]
+    updated = readme_text
+    for pattern, repl, label in replacements:
+        updated, count = pattern.subn(repl, updated, count=1)
+        if count != 1:
+            raise RuntimeError(f"Could not find {label} in README.md")
+    return updated
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Sync notebook & docs/models.md from profiles/*/*.yaml"
+        description="Sync notebook, docs/models.md, and README.md counts from profiles/*/*.yaml"
     )
     parser.add_argument(
         "--check", action="store_true", help="Exit non-zero if files are out of sync"
@@ -215,6 +251,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     profiles = load_all_profiles()
+    tiers = load_tier_names()
     slugs = [p["model_id"] for p in profiles]
 
     nb_old = NOTEBOOK_PATH.read_text(encoding="utf-8")
@@ -223,24 +260,31 @@ def main(argv: list[str] | None = None) -> int:
     models_old = MODELS_DOC_PATH.read_text(encoding="utf-8")
     models_new = sync_readme_text(models_old, profiles)
 
+    readme_old = README_PATH.read_text(encoding="utf-8")
+    readme_new = sync_readme_counts_text(readme_old, len(profiles), tiers)
+
     out_of_sync: list[str] = []
     if nb_old != nb_new:
         out_of_sync.append(str(NOTEBOOK_PATH.relative_to(REPO_ROOT)))
     if models_old != models_new:
         out_of_sync.append(str(MODELS_DOC_PATH.relative_to(REPO_ROOT)))
+    if readme_old != readme_new:
+        out_of_sync.append(str(README_PATH.relative_to(REPO_ROOT)))
 
     if args.check:
         if out_of_sync:
             print("Out of sync:", ", ".join(out_of_sync), file=sys.stderr)
             print("Run: uv run scripts/sync_profiles.py", file=sys.stderr)
             return 1
-        print(f"OK: {len(profiles)} profiles in sync.")
+        print(f"OK: {len(profiles)} profiles, {len(tiers)} tiers in sync.")
         return 0
 
     if nb_old != nb_new:
         NOTEBOOK_PATH.write_text(nb_new, encoding="utf-8")
     if models_old != models_new:
         MODELS_DOC_PATH.write_text(models_new, encoding="utf-8")
+    if readme_old != readme_new:
+        README_PATH.write_text(readme_new, encoding="utf-8")
     print(f"Synced {len(profiles)} profiles -> updated: {out_of_sync or ['(no changes)']}")
     return 0
 
