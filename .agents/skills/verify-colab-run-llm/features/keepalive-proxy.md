@@ -4,14 +4,14 @@ Keepalive SSE proxy sits between `cloudflared` and the inference engine on `127.
 
 ## Sub-features
 
-- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions` and `POST /v1/messages` with HTTP `401` and emits an `auth_failed` event.
+- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions`, `POST /v1/completions`, and `POST /v1/messages` with HTTP `401` and emits an `auth_failed` event.
 - `proxy-anthropic-messages` streams `/v1/messages` with `: keepalive` comments, parses Anthropic SSE usage/stop_reason, and never injects `stream_options.include_usage`.
 - `proxy-transparent-models` forwards `GET /v1/models` transparently to the upstream engine (which enforces auth for non-streaming requests in production).
 - `proxy-sse-keepalive` returns `200 text/event-stream` immediately and emits `: keepalive` comments while the upstream delays before sending `[DONE]`.
-- `proxy-max-input-tokens` rejects oversized `POST /v1/chat/completions` payloads with HTTP `413`.
+- `proxy-max-input-tokens` rejects oversized POST bodies (`len(body) // 4 > max_input_tokens`) with HTTP `413` before Bearer auth. This applies to `/v1/chat/completions`, `/v1/completions`, and `/v1/messages` whether `stream` is `true` or `false`.
 - `proxy-log-redaction` writes `proxy-events.jsonl` without leaking the Bearer token.
-- `proxy-sse-upstream-error` emits a `data: {"error":{"message":"...","type":"upstream_error"}}` SSE event before closing when the upstream fails or refuses connection, instead of returning an empty `200 OK` stream.
-- `proxy-chat-ui` serves the optional zero-dependency HTML chat page on `GET`/`HEAD` `/` and `/chat` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, strict CSP (`connect-src 'self'`), and no embedded API key. Passing `chat_ui_html=None` leaves `/` transparent to the upstream engine.
+- `proxy-sse-upstream-error` emits a `data: {"error": {"message": "...", "type": "upstream_error"}}` SSE event before closing when the upstream fails or refuses connection, instead of returning an empty `200 OK` stream.
+- `proxy-chat-ui` serves the optional zero-dependency HTML chat page on `GET`/`HEAD` `/` and `/chat` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, strict CSP (`connect-src 'self'`), and no embedded API key. Setting `ENABLE_CHAT_UI = False` in Cell 1 passes `chat_ui_html=None`, leaving `/` transparent to the upstream engine.
 
 ## How to get to it (user POV)
 
@@ -27,7 +27,7 @@ Preconditions:
 - `EVIDENCE_DIR` is created outside the repo.
 
 - **Run isolated proxy harness.** Run `uv run --no-project --with pyyaml --with jsonschema python .agents/skills/verify-colab-run-llm/scripts/verify_proxy.py --evidence-dir "$EVIDENCE_DIR/keepalive-proxy"`. Exit code `0` and stdout prints JSON with `"passed": true`.
-- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true`, `auth_unauthenticated_sse.status: 401`, `transparent_models.status: 200`, `sse_keepalive.keepalive_count >= 1`, `sse_keepalive.has_done: true`, `max_input_tokens_413.status: 413`, `log_redaction.api_key_leaked: false`, `chat_ui_root.ok: true`, and `upstream_refused_sse_error.ok: true`.
+- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true` and all 8 `checks.*` entries passing: `checks.auth_unauthenticated_sse.status: 401`, `checks.transparent_models.status: 200`, `checks.sse_keepalive` (`keepalive_count >= 1`, `has_done: true`), `checks.anthropic_messages_sse` (`unauth_status: 401`, `status: 200`, `keepalive_count >= 1`, `has_message_stop: true`), `checks.max_input_tokens_413.status: 413`, `checks.log_redaction.api_key_leaked: false`, `checks.chat_ui_root.ok: true`, and `checks.upstream_refused_sse_error.ok: true`.
 - **Confirm cleanup.** Verify `report.json` and `proxy-events.jsonl` remain in `$EVIDENCE_DIR/keepalive-proxy` after the script exits, and no listener remains on `report.proxy_port` or `report.upstream_port`.
 
 ## Gotchas

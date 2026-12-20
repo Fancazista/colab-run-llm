@@ -5,8 +5,8 @@ The bundled `hf-gguf-colab-audit` skill provides two standalone Python CLIs for 
 ## Sub-features
 
 - `audit-discover-help` confirms `discover_hf_ecosystem.py --help` runs cleanly with only `pyyaml`.
-- `audit-inspect-help` confirms `inspect_gguf_header.py --help` runs cleanly on stdlib Python.
-- `audit-unit-tests` validates offline discovery/header-parsing behavior via `tests/test_skill_scripts.py`.
+- `audit-inspect-help` confirms `inspect_gguf_header.py --help` runs on stdlib Python, prints usage to `stderr`, and exits `0`. The CLI also supports `--check-compat <mmproj|mtp|ple>`.
+- `audit-unit-tests` runs `tests/test_skill_scripts.py` for offline `inspect_gguf_header.py` token resolution, progressive Range fetch, and HTTP `401` diagnostics. `discover_hf_ecosystem.py` and `check_cross_repo_compat` have no unit tests yet.
 
 ## How to get to it (user POV)
 

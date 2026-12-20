@@ -38,7 +38,7 @@ uv run --no-project --with ruff ruff check .
 uv run --no-project --with ruff ruff format --check .
 ```
 
-Pass criteria: all three commands exit `0`. If `sync_profiles.py --check` fails, stop and note the out-of-sync files (`README.md` or `notebooks/colab_serve.ipynb`).
+Pass criteria: all three commands exit `0`. If `sync_profiles.py --check` fails, stop and note the out-of-sync files (`docs/models.md` or `notebooks/colab_serve.ipynb`).
 
 For the proxy surface, `verify_proxy.py` performs its own doctor check before driving requests: verifies the stub upstream responds `200` on `/health`, confirms `KeepaliveProxyServer.is_alive()` is `True`, and records both ephemeral ports and the generated disposable API key (redacted as `REDACTED` in saved JSON).
 
@@ -88,7 +88,8 @@ Starts an isolated stub upstream + `KeepaliveProxyServer` on ephemeral `127.0.0.
 4. Oversized `POST /v1/chat/completions` with `--max-input-tokens` → expects HTTP `413`.
 5. Event log redaction → confirms the disposable Bearer token never appears verbatim in `proxy-events.jsonl`.
 6. Optional web chat UI (`GET /`, `GET /chat`) expects HTTP `200`, `text/html`, `no-store`, `no-referrer`, `nosniff`, CSP with `connect-src 'self'`, and no embedded API key.
-7. Upstream connection refused during SSE stream expects an SSE `data: {"error":{"type":"upstream_error",...}}` event instead of an empty `200 OK` body.
+7. Upstream connection refused during SSE stream expects an SSE `data: {"error": {"message": ..., "type": "upstream_error"}}` event instead of an empty `200 OK` body.
+8. Streaming `POST /v1/messages` (Anthropic) enforces `401` unauth, returns `200 text/event-stream` with `: keepalive` comments and `message_stop`, and never injects `stream_options.include_usage`.
 
 Invocation:
 

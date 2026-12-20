@@ -41,22 +41,22 @@ def render_ready_card_html(
     sh_display_cmd = (
         f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
         f'--url "{root}" --api-key "{api_key_display}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
     )
     sh_copy_cmd = (
         f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
         f'--url "{root}" --api-key "{copy_key_value}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
     )
     ps_display_cmd = (
         f"& ([scriptblock]::Create((irm {raw_base}/connect.ps1))) "
         f'--url "{root}" --api-key "{api_key_display}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
     )
     ps_copy_cmd = (
         f"& ([scriptblock]::Create((irm {raw_base}/connect.ps1))) "
         f'--url "{root}" --api-key "{copy_key_value}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client claude'
+        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
     )
     reveal_btn_html = (
         f'<button type="button" class="cr-copy cr-reveal" '

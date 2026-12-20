@@ -37,7 +37,7 @@ curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scrip
   --api-key "<YOUR_SESSION_API_KEY>" \
   --model "openuncensored/qwen4-35b-a3b" \
   --ctx 131072 \
-  --client claude
+  --client all
 ```
 
 Windows PowerShell:
@@ -48,10 +48,10 @@ Windows PowerShell:
   --api-key "<YOUR_SESSION_API_KEY>" `
   --model "openuncensored/qwen4-35b-a3b" `
   --ctx 131072 `
-  --client claude
+  --client all
 ```
 
-Change `claude` to `pi`, `hermes`, `dsh`, or `all`.
+Change `all` to `claude`, `pi`, `hermes`, or `dsh`.
 
 ## Supported CLI clients
 

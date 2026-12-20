@@ -36,7 +36,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 ## Features
 
 - [Profile sync and schema validation](./profile-sync.md) covers `scripts/sync_profiles.py --check` and YAML profile guardrail tests.
-- [Client config updater](./client-config.md) covers `scripts/update_clients.py` for `pi`, Hermes Agent, and DeepSeek Harness in a disposable home directory.
+- [Client config updater](./client-config.md) covers `scripts/update_clients.py` for `pi`, Hermes Agent, DeepSeek Harness, and Claude Code in a disposable home directory.
 - [Keepalive SSE proxy](./keepalive-proxy.md) covers Bearer auth, SSE `: keepalive` emission, `MAX_INPUT_TOKENS` `413` guard, and redacted event logging.
 - [Notebook integrity](./notebook-integrity.md) covers `notebooks/colab_serve.ipynb` JSON structure, Python AST validity, empty outputs, and signature alignment.
 - [HF GGUF audit skill CLIs](./skill-audit-clis.md) covers `discover_hf_ecosystem.py` and `inspect_gguf_header.py` smoke checks and unit tests.

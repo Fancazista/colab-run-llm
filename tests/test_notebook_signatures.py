@@ -153,6 +153,8 @@ def test_ready_card_html_escapes_untrusted_values() -> None:
     assert 'data-copy="k&lt;1&gt;"' in rendered
     assert "k<1>" not in rendered
     assert "131,072 tokens" in rendered
+    assert "--client all" in rendered
+    assert "--client claude" not in rendered
 
 
 def test_notebook_cell4_hides_tunnel_url_until_server_ready() -> None:
