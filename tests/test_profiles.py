@@ -18,7 +18,7 @@ PROFILES_DIR = Path("profiles")
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
     yaml_files = sorted(PROFILES_DIR.rglob("*.yaml"))
-    assert len(yaml_files) == 19
+    assert len(yaml_files) == 20
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
         rel_slug = profile_path.relative_to(PROFILES_DIR).with_suffix("").as_posix()
@@ -36,6 +36,7 @@ def test_list_available_profiles_returns_sorted_namespaced_slugs():
         "bartowski/openuncensored-qwen4-35b-a3b",
         "davidau/glm-4.7-flash-heretic-neo-code",
         "davidau/inkling-2-mini-26b",
+        "davidau/qwen3.5-9b-defiant-fable-heretic-mtp",
         "davidau/qwen3.8-27b-coder-mtp",
         "davidau/qwen4-35b-a3b-turbo-brilliance-200x",
         "dealignai/qwen4-35b-a3b-uncensored",
