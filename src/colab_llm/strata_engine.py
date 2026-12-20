@@ -150,7 +150,11 @@ def strata_prepare_bytes(shard_paths: Sequence[Path], data_dir: Path | None = No
     """
     total = 2 * sum(Path(p).stat().st_size for p in shard_paths)
     if data_dir is not None and Path(data_dir).is_dir():
-        written = sum(f.stat().st_size for f in Path(data_dir).rglob("*") if f.is_file())
+        written = 0
+        for f in Path(data_dir).rglob("*"):
+            with contextlib.suppress(OSError):
+                if f.is_file():
+                    written += f.stat().st_size
         total -= written
     return max(0, total)
 

@@ -16,7 +16,6 @@ class AutoTuneDecision:
     load_mode: str | None
     threads: int | None
     threads_batch: int | None
-    should_prewarm_ple: bool
     use_warmup: bool = False
     spec_type: str | None = None
     spec_ngram_mod_args: tuple[str, ...] = ()
@@ -100,10 +99,6 @@ def compute_autotune_decision(
         threads_batch = threads
         reasons.append(f"threads={threads} (physical_cores)")
 
-    # When lazy_mode=="off", llama-server already reads all PLE tensors eagerly into RAM;
-    # prewarming OS page cache beforehand causes redundant double I/O during startup.
-    should_prewarm_ple = False
-
     use_warmup = bool(cuda_arch is not None and cuda_arch not in PREBUILT_NATIVE_SASS_ARCHS)
     if use_warmup:
         reasons.append(f"warmup=on (ptx-jit {cuda_arch})")
@@ -145,7 +140,6 @@ def compute_autotune_decision(
         load_mode=load_mode,
         threads=threads,
         threads_batch=threads_batch,
-        should_prewarm_ple=should_prewarm_ple,
         use_warmup=use_warmup,
         spec_type=spec_type,
         spec_ngram_mod_args=spec_ngram_mod_args,

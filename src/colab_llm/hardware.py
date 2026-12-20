@@ -145,10 +145,90 @@ def _disk_stats(path: str | Path) -> dict[str, Any]:
     }
 
 
+_UNSET: Any = object()
+_GPU_ALL_QUERY = (
+    "name,memory.total,compute_cap,driver_version,"
+    "clocks.max.graphics,clocks.max.memory,power.limit,"
+    "memory.used,memory.free,utilization.gpu,utilization.memory,"
+    "clocks.current.graphics,clocks.current.memory,temperature.gpu,power.draw"
+)
+
+
+def _parse_gpu_profile_fields(
+    name: str,
+    driver_version: str,
+    vram_total: str,
+    max_graphics_clock: str,
+    max_mem_clock: str,
+    power_limit: str,
+) -> dict[str, Any]:
+    return {
+        "name": name or None,
+        "driver_version": driver_version or None,
+        "vram_total_mb": _parse_int(vram_total),
+        "max_graphics_clock_mhz": _parse_int(max_graphics_clock),
+        "max_mem_clock_mhz": _parse_int(max_mem_clock),
+        "power_limit_w": _parse_float(power_limit),
+    }
+
+
+def _parse_gpu_snapshot_fields(parts: list[str]) -> dict[str, Any]:
+    vram_used = _parse_int(parts[0])
+    vram_free = _parse_int(parts[1])
+    vram_total = (
+        (vram_used + vram_free) if vram_used is not None and vram_free is not None else None
+    )
+    vram_used_pct = (
+        round((vram_used / vram_total) * 100.0, 2)
+        if vram_used is not None and vram_total and vram_total > 0
+        else None
+    )
+    return {
+        "vram_total_mb": vram_total,
+        "vram_used_mb": vram_used,
+        "vram_free_mb": vram_free,
+        "vram_used_pct": vram_used_pct,
+        "gpu_util_pct": _parse_int(parts[2]),
+        "mem_util_pct": _parse_int(parts[3]),
+        "graphics_clock_mhz": _parse_int(parts[4]),
+        "mem_clock_mhz": _parse_int(parts[5]),
+        "temperature_c": _parse_int(parts[6]),
+        "power_draw_w": _parse_float(parts[7]),
+    }
+
+
+def detect_gpu_and_metrics() -> tuple[GpuInfo, dict[str, Any] | None, dict[str, Any] | None]:
+    """Run a single nvidia-smi call returning (GpuInfo, hw_gpu_info, snapshot_gpu_info)."""
+    cmd = [
+        "nvidia-smi",
+        f"--query-gpu={_GPU_ALL_QUERY}",
+        "--format=csv,noheader,nounits",
+    ]
+    try:
+        proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return detect_gpu(), None, None
+
+    lines = [ln.strip() for ln in proc.stdout.strip().splitlines() if ln.strip()]
+    if not lines:
+        raise ValueError("Unexpected nvidia-smi output: empty output")
+    parts = [p.strip() for p in lines[0].split(",")]
+    gpu = parse_nvidia_smi(",".join(parts[:4]))
+    gpu_info = (
+        _parse_gpu_profile_fields(parts[0], parts[3], parts[1], parts[4], parts[5], parts[6])
+        if len(parts) >= 7
+        else None
+    )
+    gpu_snap = _parse_gpu_snapshot_fields(parts[7:15]) if len(parts) >= 15 else None
+    return gpu, gpu_info, gpu_snap
+
+
 def collect_hardware_profile(
     cpuinfo_path: Path = Path("/proc/cpuinfo"),
     meminfo_path: Path = Path("/proc/meminfo"),
     disk_path: str | Path = "/content",
+    *,
+    gpu_info: Any = _UNSET,
 ) -> dict[str, Any]:
     """Collect static CPU, RAM, GPU, and disk specifications without raising on missing tools."""
     cpu_model: str | None = None
@@ -169,28 +249,26 @@ def collect_hardware_profile(
     if cpu_model is None:
         cpu_model = platform.processor() or None
 
-    gpu_info: dict[str, Any] | None = None
-    cmd = [
-        "nvidia-smi",
-        "--query-gpu=name,driver_version,memory.total,clocks.max.graphics,clocks.max.memory,power.limit",
-        "--format=csv,noheader,nounits",
-    ]
-    try:
-        proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
-        lines = [ln.strip() for ln in proc.stdout.strip().splitlines() if ln.strip()]
-        if lines:
-            parts = [p.strip() for p in lines[0].split(",")]
-            if len(parts) >= 6:
-                gpu_info = {
-                    "name": parts[0] or None,
-                    "driver_version": parts[1] or None,
-                    "vram_total_mb": _parse_int(parts[2]),
-                    "max_graphics_clock_mhz": _parse_int(parts[3]),
-                    "max_mem_clock_mhz": _parse_int(parts[4]),
-                    "power_limit_w": _parse_float(parts[5]),
-                }
-    except (OSError, subprocess.SubprocessError):
-        gpu_info = None
+    resolved_gpu_info: dict[str, Any] | None = None
+    if gpu_info is not _UNSET:
+        resolved_gpu_info = gpu_info
+    else:
+        cmd = [
+            "nvidia-smi",
+            "--query-gpu=name,driver_version,memory.total,clocks.max.graphics,clocks.max.memory,power.limit",
+            "--format=csv,noheader,nounits",
+        ]
+        try:
+            proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
+            lines = [ln.strip() for ln in proc.stdout.strip().splitlines() if ln.strip()]
+            if lines:
+                parts = [p.strip() for p in lines[0].split(",")]
+                if len(parts) >= 6:
+                    resolved_gpu_info = _parse_gpu_profile_fields(
+                        parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
+                    )
+        except (OSError, subprocess.SubprocessError):
+            resolved_gpu_info = None
 
     disk = _disk_stats(disk_path)
     return {
@@ -201,7 +279,7 @@ def collect_hardware_profile(
             "mhz": cpu_mhz,
         },
         "ram": {"total_gb": round(detect_system_ram_gb(meminfo_path=meminfo_path), 2)},
-        "gpu": gpu_info,
+        "gpu": resolved_gpu_info,
         "disk": {"mount_path": disk["mount_path"], "total_gb": disk["total_gb"]},
     }
 
@@ -211,6 +289,8 @@ def collect_resource_snapshot(
     meminfo_path: Path = Path("/proc/meminfo"),
     server_pid: int | None = None,
     proc_root: Path = Path("/proc"),
+    *,
+    gpu_snap: Any = _UNSET,
 ) -> dict[str, Any]:
     """Collect instantaneous RAM, GPU, and disk utilization snapshot."""
     total_gb = round(detect_system_ram_gb(meminfo_path=meminfo_path), 2)
@@ -245,44 +325,24 @@ def collect_resource_snapshot(
         round((used_gb / total_gb) * 100.0, 2) if used_gb is not None and total_gb > 0 else None
     )
 
-    gpu_snap: dict[str, Any] | None = None
-    cmd = [
-        "nvidia-smi",
-        "--query-gpu=memory.used,memory.free,utilization.gpu,utilization.memory,clocks.current.graphics,clocks.current.memory,temperature.gpu,power.draw",
-        "--format=csv,noheader,nounits",
-    ]
-    try:
-        proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
-        lines = [ln.strip() for ln in proc.stdout.strip().splitlines() if ln.strip()]
-        if lines:
-            parts = [p.strip() for p in lines[0].split(",")]
-            if len(parts) >= 8:
-                vram_used = _parse_int(parts[0])
-                vram_free = _parse_int(parts[1])
-                vram_total = (
-                    (vram_used + vram_free)
-                    if vram_used is not None and vram_free is not None
-                    else None
-                )
-                vram_used_pct = (
-                    round((vram_used / vram_total) * 100.0, 2)
-                    if vram_used is not None and vram_total and vram_total > 0
-                    else None
-                )
-                gpu_snap = {
-                    "vram_total_mb": vram_total,
-                    "vram_used_mb": vram_used,
-                    "vram_free_mb": vram_free,
-                    "vram_used_pct": vram_used_pct,
-                    "gpu_util_pct": _parse_int(parts[2]),
-                    "mem_util_pct": _parse_int(parts[3]),
-                    "graphics_clock_mhz": _parse_int(parts[4]),
-                    "mem_clock_mhz": _parse_int(parts[5]),
-                    "temperature_c": _parse_int(parts[6]),
-                    "power_draw_w": _parse_float(parts[7]),
-                }
-    except (OSError, subprocess.SubprocessError):
-        gpu_snap = None
+    resolved_gpu_snap: dict[str, Any] | None = None
+    if gpu_snap is not _UNSET:
+        resolved_gpu_snap = gpu_snap
+    else:
+        cmd = [
+            "nvidia-smi",
+            "--query-gpu=memory.used,memory.free,utilization.gpu,utilization.memory,clocks.current.graphics,clocks.current.memory,temperature.gpu,power.draw",
+            "--format=csv,noheader,nounits",
+        ]
+        try:
+            proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
+            lines = [ln.strip() for ln in proc.stdout.strip().splitlines() if ln.strip()]
+            if lines:
+                parts = [p.strip() for p in lines[0].split(",")]
+                if len(parts) >= 8:
+                    resolved_gpu_snap = _parse_gpu_snapshot_fields(parts)
+        except (OSError, subprocess.SubprocessError):
+            resolved_gpu_snap = None
 
     disk = _disk_stats(disk_path)
     return {
@@ -295,7 +355,7 @@ def collect_resource_snapshot(
             "cached_gb": cached_gb,
             "server_rss_gb": server_rss_gb,
         },
-        "gpu": gpu_snap,
+        "gpu": resolved_gpu_snap,
         "disk": {
             "total_gb": disk["total_gb"],
             "used_gb": disk["used_gb"],

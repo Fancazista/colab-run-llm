@@ -194,3 +194,119 @@ def test_parse_nvidia_smi_reads_driver_version() -> None:
 
 def test_parse_nvidia_smi_without_driver_column_defaults_empty() -> None:
     assert parse_nvidia_smi("Tesla T4, 15360, 7.5\n").driver_version == ""
+
+
+def test_detect_gpu_and_metrics_single_nvidia_smi_call_matches_schemas(
+    tmp_path, monkeypatch
+) -> None:
+    from colab_llm.hardware import (
+        collect_hardware_profile,
+        collect_resource_snapshot,
+        detect_gpu_and_metrics,
+    )
+
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text(
+        "processor\t: 0\nmodel name\t: Intel Xeon\ncpu MHz\t\t: 2200.0\ncore id\t\t: 0\n",
+        encoding="utf-8",
+    )
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(
+        "MemTotal:       55574528 kB\nMemAvailable:   45088768 kB\n",
+        encoding="utf-8",
+    )
+    calls: list[list[str]] = []
+
+    class _FakeProc:
+        stdout = (
+            "NVIDIA L4, 23034, 8.9, 550.90.07, 2040, 6251, 72.00, "
+            "21913, 1121, 0, 0, 210, 6251, 44, 24.50\n"
+        )
+
+    def _fake_run(cmd, **kw):
+        calls.append(cmd)
+        return _FakeProc()
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", _fake_run)
+    monkeypatch.setattr(
+        "colab_llm.hardware.shutil.disk_usage",
+        lambda p: (253055008768, 43808669696, 209246339072),
+    )
+
+    gpu, gpu_hw, gpu_snap = detect_gpu_and_metrics()
+    prof = collect_hardware_profile(
+        cpuinfo_path=cpuinfo, meminfo_path=meminfo, disk_path=tmp_path, gpu_info=gpu_hw
+    )
+    snap = collect_resource_snapshot(disk_path=tmp_path, meminfo_path=meminfo, gpu_snap=gpu_snap)
+
+    assert len(calls) == 1
+    assert gpu == GpuInfo(
+        name="NVIDIA L4",
+        vram_mb=23034,
+        compute_cap="8.9",
+        cuda_arch="sm_89",
+        tier="l4_24gb",
+        driver_version="550.90.07",
+    )
+    assert prof["gpu"] == {
+        "name": "NVIDIA L4",
+        "driver_version": "550.90.07",
+        "vram_total_mb": 23034,
+        "max_graphics_clock_mhz": 2040,
+        "max_mem_clock_mhz": 6251,
+        "power_limit_w": 72.0,
+    }
+    assert snap["gpu"] == {
+        "vram_total_mb": 23034,
+        "vram_used_mb": 21913,
+        "vram_free_mb": 1121,
+        "vram_used_pct": 95.13,
+        "gpu_util_pct": 0,
+        "mem_util_pct": 0,
+        "graphics_clock_mhz": 210,
+        "mem_clock_mhz": 6251,
+        "temperature_c": 44,
+        "power_draw_w": 24.5,
+    }
+
+
+def test_collect_hardware_helpers_skip_subprocess_when_explicit_none(tmp_path, monkeypatch) -> None:
+    from colab_llm.hardware import collect_hardware_profile, collect_resource_snapshot
+
+    def _fail(*a, **kw):
+        raise AssertionError("subprocess.run should not be called")
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", _fail)
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       13316915 kB\n", encoding="utf-8")
+
+    prof = collect_hardware_profile(meminfo_path=meminfo, disk_path=tmp_path, gpu_info=None)
+    snap = collect_resource_snapshot(disk_path=tmp_path, meminfo_path=meminfo, gpu_snap=None)
+    assert prof["gpu"] is None
+    assert snap["gpu"] is None
+
+
+def test_detect_gpu_and_metrics_falls_back_to_detect_gpu_on_extended_query_error(
+    monkeypatch,
+) -> None:
+    import subprocess
+
+    from colab_llm.hardware import detect_gpu_and_metrics
+
+    calls: list[list[str]] = []
+
+    class _FakeProc:
+        stdout = "Tesla T4, 15360, 7.5, 550.54.15\n"
+
+    def _fake_run(cmd, **kw):
+        calls.append(cmd)
+        if len(calls) == 1:
+            raise subprocess.CalledProcessError(2, cmd)
+        return _FakeProc()
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", _fake_run)
+    gpu, gpu_hw, gpu_snap = detect_gpu_and_metrics()
+    assert len(calls) == 2
+    assert gpu.tier == "t4_16gb"
+    assert gpu_hw is None
+    assert gpu_snap is None

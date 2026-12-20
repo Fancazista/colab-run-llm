@@ -25,7 +25,7 @@ Throughput aggregation uses token-weighted averages (`sum(tokens) / sum(ms / 100
 
 ## RAM-aware tuning
 
-`compute_autotune_decision()` sets `--cache-ram 0` when effective available RAM is unknown or `< 20.0 GiB` (e.g. Colab Free T4), and scales `--cache-ram` to `4096`, `8192`, or `16384` MiB on High-RAM runtimes based on residual RAM. PLE page-cache prewarming (`should_prewarm_ple`) is currently disabled (`False`) because `llama-server` already reads PLE tensors eagerly when `lazy_mode == "off"`. See [architecture.md](architecture.md#runtime-auto-tuning-srccolab_llmautotunepy-srccolab_llmserverpy) for exact thresholds.
+`compute_autotune_decision()` sets `--cache-ram 0` when effective available RAM is unknown or `< 20.0 GiB` (e.g. Colab Free T4), and scales `--cache-ram` to `4096`, `8192`, or `16384` MiB on High-RAM runtimes based on residual RAM. PLE page-cache prewarming was removed because `llama-server` already reads PLE tensors eagerly when `lazy_mode == "off"`. See [architecture.md](architecture.md#runtime-auto-tuning-srccolab_llmautotunepy-srccolab_llmserverpy) for exact thresholds.
 
 ## Privacy and zero-overhead mode
 

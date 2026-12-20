@@ -245,3 +245,106 @@ def test_notebook_names_the_fallback_server_log_after_the_engine() -> None:
     cell5 = _cell_source_containing("#@title Cell 5")
     assert 'Path("/content/llama-server.log")' not in cell4 + cell5
     assert "FALLBACK_SERVER_LOG" in cell4 and "FALLBACK_SERVER_LOG" in cell5
+
+
+def _extract_cell0_sync_repo():
+    import base64
+    import os
+    import subprocess
+
+    src = _cell_source_containing("#@title Cell 0")
+    tree = ast.parse(_strip_notebook_magics(src))
+    fn_node = next(
+        n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_sync_repo"
+    )
+    ns = {"base64": base64, "os": os, "subprocess": subprocess, "Path": Path}
+    exec(compile(ast.Module(body=[fn_node], type_ignores=[]), "cell0", "exec"), ns)
+    return ns["_sync_repo"]
+
+
+def test_notebook_cell0_sync_repo_public_skips_userdata(tmp_path, monkeypatch) -> None:
+    import subprocess
+    import sys
+    import types
+
+    calls = []
+    userdata_called = False
+
+    def _fake_userdata_get(key):
+        nonlocal userdata_called
+        userdata_called = True
+        return "tok"
+
+    fake_colab = types.ModuleType("google.colab")
+    fake_userdata = types.ModuleType("google.colab.userdata")
+    fake_userdata.get = _fake_userdata_get
+    fake_colab.userdata = fake_userdata
+    monkeypatch.setitem(sys.modules, "google.colab", fake_colab)
+    monkeypatch.setitem(sys.modules, "google.colab.userdata", fake_userdata)
+
+    def _fake_run(cmd, **kw):
+        calls.append((cmd, kw.get("env", {})))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    sync_repo = _extract_cell0_sync_repo()
+    sync_repo("https://github.com/example/pub.git", "main", tmp_path / "missing")
+
+    assert len(calls) == 1
+    assert calls[0][1].get("GIT_TERMINAL_PROMPT") == "0"
+    assert not userdata_called
+
+
+def test_notebook_cell0_sync_repo_falls_back_to_github_token_on_failure(
+    tmp_path, monkeypatch
+) -> None:
+    import subprocess
+    import sys
+    import types
+
+    calls = []
+    userdata_keys = []
+
+    fake_colab = types.ModuleType("google.colab")
+    fake_userdata = types.ModuleType("google.colab.userdata")
+    fake_userdata.get = lambda key: (userdata_keys.append(key), "secret-tok")[1]
+    fake_colab.userdata = fake_userdata
+    monkeypatch.setitem(sys.modules, "google.colab", fake_colab)
+    monkeypatch.setitem(sys.modules, "google.colab.userdata", fake_userdata)
+
+    def _fake_run(cmd, **kw):
+        calls.append((cmd, kw.get("env", {})))
+        if len(calls) == 1:
+            raise subprocess.CalledProcessError(128, cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    sync_repo = _extract_cell0_sync_repo()
+    sync_repo("https://github.com/example/priv.git", "main", tmp_path / "missing")
+
+    assert len(calls) == 2
+    assert userdata_keys == ["GITHUB_TOKEN"]
+    assert calls[0][1].get("GIT_TERMINAL_PROMPT") == "0"
+    assert calls[1][1].get("GIT_TERMINAL_PROMPT") == "0"
+    assert any("http.extraheader=AUTHORIZATION: basic " in arg for arg in calls[1][0])
+
+
+def test_notebook_cell_cleanups_and_empty_outputs() -> None:
+    nb = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    for idx, cell in enumerate(nb.get("cells", [])):
+        if cell.get("cell_type") == "code":
+            assert cell.get("outputs") == [], f"Cell {idx} has non-empty outputs"
+
+    cell2 = _cell_source_containing("#@title Cell 2")
+    cell3 = _cell_source_containing("#@title Cell 3")
+    cell4 = _cell_source_containing("#@title Cell 4")
+
+    assert "detect_gpu_and_metrics()" in cell2
+    assert "collect_hardware_profile(gpu_info=_gpu_hw)" in cell2
+    assert "collect_resource_snapshot(gpu_snap=_gpu_snap)" in cell2
+    assert "ensure_strata_tokenizer" in cell3
+    assert "fut_tok =" in cell3
+    assert "ensure_strata_tokenizer" not in cell4
+    assert "prewarm_ple_page_cache" not in cell4
+    assert "compute_autotune_decision" not in cell4
+    assert '_use_warmup = "--no-warmup" not in server_cmd' in cell4
