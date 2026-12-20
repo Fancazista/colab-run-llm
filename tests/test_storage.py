@@ -901,3 +901,143 @@ def test_download_model_bundle_partial_cache_lists_only_uncached_repo(tmp_path, 
     assert list_calls == ["org/mtp"]
     assert bundle.shard_paths == (shard,)
     assert bundle.mtp_path is not None and bundle.mtp_path.name == "mtp-model-Q8_0.gguf"
+
+
+def test_sync_dir_skip_unchanged_copies_new_and_resized_only(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+
+    from colab_llm.storage import sync_dir_skip_unchanged
+
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    (src / "sub").mkdir(parents=True)
+    unchanged = src / "sub" / "a.bin"
+    resized = src / "b.bin"
+    unchanged.write_bytes(b"1234")
+    resized.write_bytes(b"12345")
+
+    copied_paths: list[str] = []
+    real_copy2 = shutil.copy2
+
+    def _spy_copy2(s, d, *args, **kwargs):
+        copied_paths.append(Path(s).name)
+        return real_copy2(s, d, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copy2", _spy_copy2)
+
+    assert sync_dir_skip_unchanged(src, dst) == (2, 0)
+    assert sorted(copied_paths) == ["a.bin", "b.bin"]
+
+    copied_paths.clear()
+    assert sync_dir_skip_unchanged(src, dst) == (0, 2)
+    assert copied_paths == []
+
+    resized.write_bytes(b"123456789")
+    added = src / "c.bin"
+    added.write_bytes(b"new")
+    assert sync_dir_skip_unchanged(src, dst) == (2, 1)
+    assert sorted(copied_paths) == ["b.bin", "c.bin"]
+    assert (dst / "b.bin").read_bytes() == b"123456789"
+    assert (dst / "c.bin").read_bytes() == b"new"
+
+
+def test_sync_nv_cache_disabled_skips_drive_access(tmp_path: Path) -> None:
+    from colab_llm.storage import start_nv_cache_sync, sync_nv_cache
+
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    (src / "k.bin").write_bytes(b"abc")
+
+    assert sync_nv_cache(src, dst, enabled=False) == (0, 0)
+    assert not dst.exists()
+    assert start_nv_cache_sync(src, dst, enabled=False) is None
+    assert not dst.exists()
+
+
+def test_sync_nv_cache_handles_oserror_safely(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+
+    from colab_llm.storage import start_nv_cache_sync, sync_nv_cache
+
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    (src / "k.bin").write_bytes(b"abc")
+
+    def _boom(*_args, **_kwargs):
+        raise OSError("drive fuse disconnect")
+
+    monkeypatch.setattr(shutil, "copy2", _boom)
+
+    assert sync_nv_cache(src, dst, enabled=True) == (0, 0)
+
+    errors: list[OSError] = []
+    thread = start_nv_cache_sync(src, dst, enabled=True, on_error=errors.append)
+    assert thread is not None
+    thread.join(timeout=5.0)
+    assert len(errors) == 1
+    assert "drive fuse disconnect" in str(errors[0])
+
+
+def test_start_nv_cache_sync_single_writer_guard(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+    import threading
+
+    from colab_llm.storage import start_nv_cache_sync, sync_nv_cache
+
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    (src / "k.bin").write_bytes(b"abc")
+
+    entered = threading.Event()
+    release = threading.Event()
+    real_copy2 = shutil.copy2
+
+    def _slow_copy2(s, d, *args, **kwargs):
+        entered.set()
+        release.wait(timeout=5.0)
+        return real_copy2(s, d, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copy2", _slow_copy2)
+
+    first = start_nv_cache_sync(src, dst, enabled=True)
+    assert first is not None
+    assert entered.wait(timeout=5.0)
+
+    assert start_nv_cache_sync(src, dst, enabled=True) is None
+    assert sync_nv_cache(src, dst, enabled=True) == (0, 0)
+
+    release.set()
+    first.join(timeout=5.0)
+    assert (dst / "k.bin").read_bytes() == b"abc"
+
+
+def test_sync_dir_skip_unchanged_skips_vanishing_source_file(tmp_path: Path, monkeypatch) -> None:
+    import shutil
+
+    from colab_llm.storage import sync_dir_skip_unchanged
+
+    src = tmp_path / "src"
+    dst = tmp_path / "dst"
+    src.mkdir()
+    vanishing = src / "0_vanish.tmp"
+    keeper = src / "1_keep.bin"
+    vanishing.write_bytes(b"gone")
+    keeper.write_bytes(b"kept")
+
+    real_copy2 = shutil.copy2
+
+    def _vanish_then_copy(s, d, *args, **kwargs):
+        if Path(s).name == "0_vanish.tmp":
+            Path(s).unlink()
+            raise FileNotFoundError(str(s))
+        return real_copy2(s, d, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copy2", _vanish_then_copy)
+
+    assert sync_dir_skip_unchanged(src, dst) == (1, 0)
+    assert (dst / "1_keep.bin").read_bytes() == b"kept"
+    assert not (dst / "0_vanish.tmp").exists()
+    assert list(dst.glob("*.tmp-*")) == []

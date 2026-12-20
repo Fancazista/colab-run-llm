@@ -8,6 +8,7 @@ Notebook integrity confirms `notebooks/colab_serve.ipynb` is valid JSON, every c
 - `nb-empty-outputs` asserts every code cell has `outputs == []`.
 - `nb-signatures` checks notebook calls against `src/colab_llm/` signatures, undefined cross-cell names, and `SessionLogManager` methods. It also checks Cell 0 branch clone and module reload, Cell 3/4/5/7 rerun cleanup, `FALLBACK_SERVER_LOG` naming, and watchdog handoff.
 - `nb-ux-defaults` verifies Cell 1 defaults to `ENGINE = "auto"`, `LOG_STORAGE = "none"`, and `ENABLE_CHAT_UI = True`; Cell 4 hides `tunnel_url` until `wait_for_server_ready()` succeeds and passes `on_progress`; and `render_ready_card_html()` escapes untrusted values and supports `reveal`/`hide` and real-key `copy` via `api_key_secret`.
+- `nb-nv-cache-sync` defines `cuda_cache_dir = Path("/content/nv-cache")` in Cell 3 and Cell 4 for `start_llama_server` and Cell 5 restarts. It gates `drive_layout["nv_cache"]` sync on `USE_DRIVE and ENGINE == "llama.cpp"`. Cell 3 restores in its 4-worker `ThreadPoolExecutor`. Cell 4 starts write-back via `start_nv_cache_sync()` after `wait_for_server_ready()`. Cell 5 flushes via `sync_nv_cache()` in `finally`.
 
 ## How to get to it (user POV)
 

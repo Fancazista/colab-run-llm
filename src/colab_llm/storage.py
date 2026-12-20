@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
 import shutil
+import threading
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -14,6 +16,8 @@ from typing import Literal
 
 _SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 DEFAULT_DOWNLOAD_MAX_WORKERS = 3
+_NV_CACHE_LOCKS_GUARD = threading.Lock()
+_NV_CACHE_LOCKS: dict[Path, threading.Lock] = {}
 
 
 @dataclass(frozen=True)
@@ -723,3 +727,101 @@ def prewarm_ple_page_cache(
         while fh.read(chunk_bytes):
             pass
     return True
+
+
+def _get_nv_cache_lock(dst: Path) -> threading.Lock:
+    key = dst.resolve(strict=False)
+    with _NV_CACHE_LOCKS_GUARD:
+        lock = _NV_CACHE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _NV_CACHE_LOCKS[key] = lock
+        return lock
+
+
+def sync_dir_skip_unchanged(src: Path, dst: Path) -> tuple[int, int]:
+    """Copy only missing or size-changed files from src to dst atomically.
+
+    Returns (copied_count, skipped_count).
+    """
+    if not src.is_dir():
+        return (0, 0)
+    dst.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    skipped = 0
+    for root, _dirs, files in os.walk(src):
+        rel = Path(root).relative_to(src)
+        target_dir = dst / rel
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            src_file = Path(root) / name
+            dst_file = target_dir / name
+            try:
+                src_size = src_file.stat().st_size
+            except FileNotFoundError:
+                continue
+            try:
+                if dst_file.is_file() and dst_file.stat().st_size == src_size:
+                    skipped += 1
+                    continue
+            except OSError:
+                pass
+            tmp_file = target_dir / f".{name}.tmp-{os.getpid()}-{threading.get_ident()}"
+            try:
+                shutil.copy2(src_file, tmp_file)
+                os.replace(tmp_file, dst_file)
+            except FileNotFoundError:
+                with contextlib.suppress(OSError):
+                    tmp_file.unlink(missing_ok=True)
+                if not src_file.exists():
+                    continue
+                raise
+            except OSError:
+                with contextlib.suppress(OSError):
+                    tmp_file.unlink(missing_ok=True)
+                raise
+            copied += 1
+    return (copied, skipped)
+
+
+def sync_nv_cache(src: Path, dst: Path, *, enabled: bool = True) -> tuple[int, int]:
+    """Synchronize CUDA JIT cache directory synchronously with single-writer guard."""
+    if not enabled or not src.is_dir():
+        return (0, 0)
+    lock = _get_nv_cache_lock(dst)
+    if not lock.acquire(blocking=False):
+        return (0, 0)
+    try:
+        return sync_dir_skip_unchanged(src, dst)
+    except OSError:
+        return (0, 0)
+    finally:
+        lock.release()
+
+
+def start_nv_cache_sync(
+    src: Path,
+    dst: Path,
+    *,
+    enabled: bool = True,
+    on_error: Callable[[OSError], None] | None = None,
+) -> threading.Thread | None:
+    """Start a background CUDA JIT cache write-back thread with single-writer guard."""
+    if not enabled or not src.is_dir():
+        return None
+    lock = _get_nv_cache_lock(dst)
+    if not lock.acquire(blocking=False):
+        return None
+
+    def _worker() -> None:
+        try:
+            sync_dir_skip_unchanged(src, dst)
+        except OSError as exc:
+            if on_error is not None:
+                on_error(exc)
+        finally:
+            lock.release()
+
+    thread = threading.Thread(target=_worker, name="nv-cache-sync", daemon=True)
+    thread.start()
+    return thread
