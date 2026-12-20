@@ -603,3 +603,60 @@ def test_strata_server_wait_returns_once_the_port_closes_and_times_out_otherwise
     stuck = StrataServer(_Launcher(), Path("strata"), {}, 1, port_probe=lambda h, p: True)
     with pytest.raises(subprocess.TimeoutExpired):
         stuck.wait(timeout=0.05, interval=0.01)
+
+
+def test_ensure_strata_tokenizer_keeps_raw_hf_files_under_models_dir(tmp_path: Path, monkeypatch):
+    import sys
+    import types
+
+    from colab_llm.strata_engine import ensure_strata_tokenizer
+
+    calls: list[str] = []
+
+    def fake_snapshot_download(repo_id, allow_patterns, local_dir, token=None):
+        calls.append(local_dir)
+        tok = Path(local_dir) / "tokenizer"
+        tok.mkdir(parents=True, exist_ok=True)
+        (tok / "tokenizer.json").write_text(
+            json.dumps(
+                {
+                    "model": {"vocab": {"a": 0, "b": 2}, "merges": [["a", "b"]]},
+                    "added_tokens": [{"id": 3, "content": "<|eos|>", "special": True}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (tok / "merges.txt").write_bytes(b"a b\n")
+
+    fake_hub = types.SimpleNamespace(snapshot_download=fake_snapshot_download)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    data_dir = tmp_path / "strata-data"
+    tok_dir = ensure_strata_tokenizer(
+        "SC117/Qwen4-35B-A3B-abliterated-Strata",
+        data_dir,
+        "sc117/qwen4-35b-a3b-abliterated-strata",
+    )
+
+    raw_tok_dir = data_dir / "models" / "qwen4-35b-a3b" / "tokenizer"
+    assert calls == [str(data_dir / "models" / "qwen4-35b-a3b")]
+    assert (raw_tok_dir / "tokenizer.json").is_file()
+    assert (raw_tok_dir / "merges.txt").read_bytes() == b"a b\n"
+    assert tok_dir == (
+        data_dir
+        / "packs"
+        / "qwen4-35b-a3b-custom-sc117-qwen4-35b-a3b-abliterated-strata"
+        / "tokenizer"
+    )
+    assert (tok_dir / "merges.txt").read_bytes() == b"a b"
+    vocab = json.loads((tok_dir / "vocab.json").read_text(encoding="utf-8"))
+    token_types = json.loads((tok_dir / "token_type.json").read_text(encoding="utf-8"))
+    assert vocab == {"a": 0, "b": 2, "<|eos|>": 3, "<|unused_1|>": 1}
+    assert token_types == [1, 1, 1, 3]
+
+    ensure_strata_tokenizer(
+        "SC117/Qwen4-35B-A3B-abliterated-Strata",
+        data_dir,
+        "sc117/qwen4-35b-a3b-abliterated-strata",
+    )
+    assert len(calls) == 1

@@ -297,6 +297,8 @@ def ensure_strata_tokenizer(
     slug = re.sub(r"[^a-z0-9]+", "-", model_id.lower()).strip("-")
     pack_dir = data_dir / "packs" / f"{family_slug}-custom-{slug}"
     tok_dir = pack_dir / "tokenizer"
+    raw_model_dir = data_dir / "models" / family_slug
+    raw_tok_dir = raw_model_dir / "tokenizer"
     vocab_path = tok_dir / "vocab.json"
     token_type_path = tok_dir / "token_type.json"
     merges_path = tok_dir / "merges.txt"
@@ -312,16 +314,22 @@ def ensure_strata_tokenizer(
                 and len(loaded_v) > 0
             )
     has_trailing_nl = merges_path.is_file() and merges_path.read_bytes().endswith(b"\n")
-    if not (vocab_ok and merges_path.is_file()) or has_trailing_nl:
+    has_raw_tok = (raw_tok_dir / "tokenizer.json").is_file()
+    if not (vocab_ok and merges_path.is_file() and has_raw_tok) or has_trailing_nl:
         from huggingface_hub import snapshot_download
 
-        pack_dir.mkdir(parents=True, exist_ok=True)
+        # Strata >= 0.2.35 looks for untouched HF tokenizer files in <data>/models/<family>/tokenizer
+        # (pinned size/SHA-256), not in <data>/packs/<tag>/tokenizer where converted files live.
+        raw_model_dir.mkdir(parents=True, exist_ok=True)
         snapshot_download(
             hf_repo,
             allow_patterns=["tokenizer/*"],
-            local_dir=str(pack_dir),
+            local_dir=str(raw_model_dir),
             token=hf_token,
         )
+        if raw_tok_dir.is_dir():
+            tok_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(raw_tok_dir, tok_dir, dirs_exist_ok=True)
         tok_json_path = tok_dir / "tokenizer.json"
         if tok_json_path.is_file():
             tok_data = json.loads(tok_json_path.read_text(encoding="utf-8"))
