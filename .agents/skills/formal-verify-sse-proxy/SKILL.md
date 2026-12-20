@@ -106,7 +106,7 @@ When changing `src/colab_llm/proxy.py` intentionally:
 
 Verified within these bounds:
 - Single concurrent SSE request (2 threads: 1 handler, 1 worker)
-- `MaxChunks = 2` upstream data chunks (323 generated / 218 distinct states)
+- `MaxChunks = 2` upstream data chunks (315 generated / 214 distinct states)
 - Unbounded FIFO `queue.Queue` (matches stdlib default)
 - Weak fairness on handler and worker actions
 

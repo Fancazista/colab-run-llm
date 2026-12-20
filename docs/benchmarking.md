@@ -72,10 +72,28 @@ Key flags:
 | `--prompt-preset {voxel-pagoda,medical,coding}` | `voxel-pagoda` | Built-in prompt preset (use `medical` for MedGemma). |
 | `--prompt <text\|->` | *(preset)* | Inline custom prompt text, or `-` to read from stdin. |
 | `--prompt-file <path>` | *(preset)* | Read custom prompt text from a local file. |
+| `--strata-set KEY=VAL` | *(none)* | Override or append a Strata `--set KEY=VAL` flag (repeatable, Strata only). |
+| `--strata-context <N>` | *(profile)* | Override Strata context length for A/B testing (Strata only, `>= 256`). |
+| `--strata-kv {int8,k8v4,q4_0,fp16}` | *(profile)* | Override Strata KV cache format for A/B testing (Strata only). |
+| `--env KEY[=VAL]` | *(none)* | Inject an env var into the remote VM (repeatable; pass `KEY` alone to read from local `os.environ`, e.g. `--env HF_TOKEN`). Secret-looking keys are redacted in dry-run, logs, and JSON output. |
 | `--max-tokens <N>` | `2048` | Cap output tokens to limit runtime and credit usage. |
 | `--repo-url` / `--repo-ref` | `main` | Git repository and branch/tag cloned on the remote VM. |
 | `--dry-run` | `false` | Validate locally and print the exact `colab run` command JSON. |
 | `--out <path>` | *(stdout only)* | Write JSON output to a file in addition to printing stdout. |
+| `--out-dir <dir>` | *(stdout only)* | Write JSON output to `<dir>/<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json`. |
+
+Strata A/B override example (with `--env HF_TOKEN` read from local `os.environ` and secret-masked in `--dry-run`, logs, and JSON output):
+
+```bash
+uv run scripts/bench_colab.py \
+  --profile ista-daslab/qwen4-35b-a3b-gsq-rco \
+  --gpu T4 \
+  --engine strata \
+  --env HF_TOKEN \
+  --strata-kv q4_0 \
+  --strata-set STRATA_SPEC_GUMBEL=1 \
+  --out-dir notes/benchmarks
+```
 
 ## Live progress and early stop
 
@@ -92,6 +110,7 @@ Every live run assigns a short session name (`-s bench-<id>`), streams `[bench <
 On success, stdout contains one redacted JSON object:
 
 - `run_id`, `profile`, `engine`, `mode`, `quant`, `ctx_size`, `parallel`, `with_proxy`
+- `strata_overrides` (`set`, `context`, `kv`) and `env_keys` (injected env var names only, never secret values)
 - `gpu` (`name`, `vram_mb`, `compute_cap`, `cuda_arch`, `tier`, `driver_version`)
 - `hardware` (CPU, RAM, disk profile)
 - `timings_s` (`bin_resolve_s`, `model_download_s`, `server_ready_s`, `total_s`)

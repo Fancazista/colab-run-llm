@@ -26,6 +26,7 @@ import base64
 import http.client
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -35,7 +36,8 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, suppress
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -78,6 +80,9 @@ PROMPT_PRESETS: dict[str, str] = {
 }
 
 ALLOWED_GPUS: tuple[str, ...] = ("T4", "L4", "A100", "H100")
+ALLOWED_STRATA_KV: tuple[str, ...] = ("int8", "k8v4", "q4_0", "fp16")
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SECRET_ENV_SUBSTRINGS = ("TOKEN", "KEY", "SECRET", "PASSWORD", "AUTH")
 GPU_TIER_CANDIDATES: dict[str, tuple[tuple[str, int, str, str], ...]] = {
     "T4": (("Tesla T4", 15360, "7.5", "sm_75"),),
     "L4": (("NVIDIA L4", 22528, "8.9", "sm_89"),),
@@ -110,6 +115,10 @@ class BenchConfig:
     llama_release_tag: str = "cached_or_latest"
     port: int = DEFAULT_PORT
     proxy_port: int = DEFAULT_PROXY_PORT
+    strata_set: tuple[str, ...] = ()
+    strata_context: int | None = None
+    strata_kv: str | None = None
+    env_vars: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -139,7 +148,94 @@ def decode_payload(encoded: str) -> BenchConfig:
         raise ValueError(f"Invalid payload mode {mode!r}")
     if engine not in ("llama.cpp", "strata"):
         raise ValueError(f"Invalid payload engine {engine!r}")
+    if "strata_set" in data and isinstance(data["strata_set"], list):
+        data["strata_set"] = tuple(data["strata_set"])
+    if "env_vars" in data and isinstance(data["env_vars"], list):
+        data["env_vars"] = tuple((str(k), str(v)) for k, v in data["env_vars"])
     return BenchConfig(**data)
+
+
+def _is_secret_env_key(key: str) -> bool:
+    upper = key.upper()
+    return any(tok in upper for tok in _SECRET_ENV_SUBSTRINGS)
+
+
+def resolve_env_entries(entries: list[str] | tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """Parse repeatable --env entries (KEY=VAL or KEY pulled from os.environ)."""
+    resolved: list[tuple[str, str]] = []
+    for entry in entries:
+        if "=" in entry:
+            key, val = entry.split("=", 1)
+        else:
+            key = entry
+            if key not in os.environ:
+                raise ValueError(
+                    f"Environment variable {key!r} is not set in environment.\n"
+                    f"  Export it first or pass --env {key}=<value>."
+                )
+            val = os.environ[key]
+        if not _ENV_KEY_RE.match(key):
+            raise ValueError(
+                f"Invalid --env entry {entry!r}. Expected KEY=VAL or KEY "
+                "with a valid environment variable name.\n"
+                "  Example: --env HF_TOKEN  or  --env STRATA_SPEC_GUMBEL=1"
+            )
+        resolved.append((key, val))
+    return tuple(resolved)
+
+
+def apply_injected_env(env_vars: tuple[tuple[str, str], ...]) -> list[str]:
+    """Apply injected env vars into os.environ and return values that should be redacted."""
+    secrets_found: list[str] = []
+    for key, val in env_vars:
+        os.environ[key] = val
+        if val and _is_secret_env_key(key):
+            secrets_found.append(val)
+    return secrets_found
+
+
+def mask_env_vars(env_vars: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    """Mask values of secret-looking keys for safe display in dry-run output."""
+    return tuple((k, "<redacted>" if _is_secret_env_key(k) else v) for k, v in env_vars)
+
+
+def apply_strata_overrides(profile: Any, config: BenchConfig) -> Any:
+    """Return a copy of profile with BenchConfig Strata overrides applied."""
+    if config.engine != "strata" or profile.strata is None:
+        return profile
+    merged_set = list(profile.strata.set_args)
+    for item in config.strata_set:
+        key = item.split("=", 1)[0]
+        prefix = f"{key}="
+        for idx, existing in enumerate(merged_set):
+            if existing.startswith(prefix):
+                merged_set[idx] = item
+                break
+        else:
+            merged_set.append(item)
+    new_strata = replace(
+        profile.strata,
+        kv=config.strata_kv if config.strata_kv is not None else profile.strata.kv,
+        set_args=tuple(merged_set),
+    )
+    new_ctx = config.strata_context if config.strata_context is not None else profile.ctx_size
+    return replace(profile, ctx_size=new_ctx, strata=new_strata)
+
+
+def build_timestamped_out_path(
+    out_dir: Path,
+    config: BenchConfig,
+    *,
+    run_id: str | None = None,
+) -> Path:
+    """Build `<out_dir>/<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json`."""
+    if run_id and len(run_id) >= 15 and run_id[8] == "_":
+        ts = run_id[:15]
+    else:
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    model_slug = config.profile.split("/")[-1]
+    engine_slug = config.engine.replace(".", "")
+    return out_dir / f"{ts}_{config.gpu.lower()}-{model_slug}-{engine_slug}.json"
 
 
 def extract_sentinel_json(raw_stdout: str) -> str:
@@ -176,6 +272,30 @@ def validate_preflight(
         )
     if config.max_tokens < 1:
         raise ValueError("--max-tokens must be >= 1.")
+    has_strata_overrides = bool(
+        config.strata_set or config.strata_context is not None or config.strata_kv is not None
+    )
+    if has_strata_overrides and config.engine != "strata":
+        raise ValueError(
+            "Strata override flags (--strata-set, --strata-context, --strata-kv) "
+            "require --engine strata.\n"
+            "  Example: uv run scripts/bench_colab.py --profile ista-daslab/qwen4-35b-a3b-gsq-rco "
+            "--gpu T4 --engine strata --strata-kv q4_0 --dry-run"
+        )
+    for item in config.strata_set:
+        if "=" not in item or not item.split("=", 1)[0].strip():
+            raise ValueError(
+                f"Invalid --strata-set {item!r}. Expected KEY=VAL.\n"
+                "  Example: --strata-set STRATA_SPEC_GUMBEL=1"
+            )
+    if config.strata_context is not None and config.strata_context < 256:
+        raise ValueError(
+            f"Invalid --strata-context {config.strata_context}. Must be >= 256.\n"
+            "  Example: --strata-context 32768"
+        )
+    if config.strata_kv is not None and config.strata_kv not in ALLOWED_STRATA_KV:
+        allowed_kv = ", ".join(ALLOWED_STRATA_KV)
+        raise ValueError(f"Invalid --strata-kv {config.strata_kv!r}. Allowed values: {allowed_kv}.")
 
     repo_root = Path(__file__).resolve().parents[1]
     src_dir = repo_root / "src"
@@ -508,6 +628,7 @@ def _bootstrap_remote_repo(repo_url: str, repo_ref: str, repo_dir: Path) -> None
 
 def run_remote_benchmark(config: BenchConfig) -> int:
     """Execute one benchmark inside a Google Colab VM and print sentinel-framed JSON."""
+    injected_secrets = apply_injected_env(config.env_vars)
     os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
     t_all = time.monotonic()
     work_root = Path("/content/bench-colab")
@@ -565,7 +686,7 @@ def run_remote_benchmark(config: BenchConfig) -> int:
     )
 
     secrets_obj = load_session_secrets()
-    secrets_list = [secrets_obj.api_key, secrets_obj.hf_token]
+    secrets_list = [secrets_obj.api_key, secrets_obj.hf_token, *injected_secrets]
     gpu = detect_gpu()
     profile = resolve_profile(
         model_slug=config.profile,
@@ -574,6 +695,8 @@ def run_remote_benchmark(config: BenchConfig) -> int:
         profiles_dir=repo_dir / "profiles",
         engine=config.engine,
     )
+    if config.engine == "strata":
+        profile = apply_strata_overrides(profile, config)
     hw_profile = collect_hardware_profile(disk_path="/content")
     snap_startup = collect_resource_snapshot(disk_path="/content")
     system_ram_gb = detect_system_ram_gb()
@@ -833,6 +956,12 @@ def run_remote_benchmark(config: BenchConfig) -> int:
         "ctx_size": profile.ctx_size,
         "parallel": profile.parallel,
         "with_proxy": config.with_proxy,
+        "strata_overrides": {
+            "set": list(config.strata_set),
+            "context": config.strata_context,
+            "kv": config.strata_kv,
+        },
+        "env_keys": [k for k, _v in config.env_vars],
         "prompt_source": config.prompt_source,
         "prompt_chars": len(config.prompt),
         "gpu": asdict(gpu),
@@ -949,8 +1078,11 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  uv run scripts/bench_colab.py --profile ista-daslab/qwen4-35b-a3b-gsq-rco "
             "--gpu T4 --engine strata --dry-run\n"
+            "  uv run scripts/bench_colab.py --profile ista-daslab/qwen4-35b-a3b-gsq-rco "
+            "--gpu T4 --engine strata --env HF_TOKEN --strata-kv q4_0 "
+            "--strata-set STRATA_SPEC_GUMBEL=1 --out-dir notes/benchmarks\n"
             "  uv run scripts/bench_colab.py --profile unsloth/medgemma-2-e4b-it "
-            "--gpu T4 --engine llama.cpp --out results/t4-medgemma.json\n"
+            "--gpu T4 --engine llama.cpp --prompt-preset medical --out-dir notes/benchmarks\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -959,6 +1091,37 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mode", choices=("single", "parallel"), default="single")
     parser.add_argument("--engine", choices=("llama.cpp", "strata"), default="llama.cpp")
     parser.add_argument("--strata-version", default="latest")
+    parser.add_argument(
+        "--strata-set",
+        action="append",
+        default=[],
+        metavar="KEY=VAL",
+        help="Override or append a Strata --set KEY=VAL setting (repeatable, Strata only).",
+    )
+    parser.add_argument(
+        "--strata-context",
+        type=int,
+        default=None,
+        metavar="TOKENS",
+        help="Override Strata context length for A/B testing (Strata only, >= 256).",
+    )
+    parser.add_argument(
+        "--strata-kv",
+        choices=ALLOWED_STRATA_KV,
+        default=None,
+        help="Override Strata KV cache format for A/B testing (Strata only).",
+    )
+    parser.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        metavar="KEY[=VAL]",
+        help=(
+            "Inject an env var into the remote VM (repeatable). "
+            "Pass KEY alone to read from local os.environ (e.g. --env HF_TOKEN). "
+            "Secret-looking keys are redacted in dry-run, logs, and JSON output."
+        ),
+    )
     parser.add_argument("--vision", choices=("on", "off"), default="on")
     parser.add_argument("--control-vector", choices=("on", "off"), default="on")
     parser.add_argument("--backend-sampling", choices=("on", "off"), default="on")
@@ -1011,6 +1174,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Write the resulting JSON report to this path (also prints to stdout).",
     )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Write the JSON report to <out-dir>/<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json.",
+    )
     parser.add_argument("--remote-payload", default=None, help=argparse.SUPPRESS)
     return parser
 
@@ -1028,6 +1197,14 @@ def main(argv: list[str] | None = None) -> int:
             "Error: --profile and --gpu are required.\n"
             "  Example: uv run scripts/bench_colab.py "
             "--profile unsloth/medgemma-2-e4b-it --gpu T4 --dry-run",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.out is not None and args.out_dir is not None:
+        print(
+            "Error: specify at most one of --out or --out-dir.\n"
+            "  Example: --out-dir notes/benchmarks",
             file=sys.stderr,
         )
         return 2
@@ -1060,6 +1237,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Error: benchmark prompt must not be empty.", file=sys.stderr)
         return 2
 
+    try:
+        env_vars = resolve_env_entries(args.env)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
     config = BenchConfig(
         profile=args.profile,
         gpu=args.gpu,
@@ -1076,6 +1259,10 @@ def main(argv: list[str] | None = None) -> int:
         repo_url=args.repo_url,
         repo_ref=args.repo_ref,
         llama_release_tag=args.llama_release_tag,
+        strata_set=tuple(args.strata_set),
+        strata_context=args.strata_context,
+        strata_kv=args.strata_kv,
+        env_vars=env_vars,
     )
 
     try:
@@ -1098,19 +1285,36 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.dry_run:
+        display_config = replace(config, env_vars=mask_env_vars(config.env_vars))
+        display_cmd = build_colab_run_cmd(
+            display_config,
+            auth=args.auth,
+            session_name=session_name,
+            timeout_s=args.timeout,
+            colab_bin=colab_bin or "colab",
+        )
         summary = {
             "dry_run": True,
             "colab_installed": colab_bin is not None,
             "session_name": session_name,
             "supported_tiers": list(preflight.supported_tiers),
             "warnings": list(preflight.warnings),
-            "command": cmd,
-            "config": asdict(config),
+            "command": display_cmd,
+            "config": asdict(display_config),
         }
         output = json.dumps(summary, indent=2)
-        if args.out is not None:
-            args.out.parent.mkdir(parents=True, exist_ok=True)
-            args.out.write_text(output + "\n", encoding="utf-8")
+        out_path = (
+            args.out
+            if args.out is not None
+            else (
+                build_timestamped_out_path(args.out_dir, config)
+                if args.out_dir is not None
+                else None
+            )
+        )
+        if out_path is not None:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(output + "\n", encoding="utf-8")
         print(output)
         return 0
 
@@ -1138,9 +1342,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: failed to parse benchmark JSON: {exc}", file=sys.stderr)
         return 1
 
-    if args.out is not None:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(clean_json + "\n", encoding="utf-8")
+    out_path = args.out
+    if out_path is None and args.out_dir is not None:
+        run_id_val: str | None = None
+        with suppress(ValueError, TypeError):
+            parsed = json.loads(clean_json)
+            if isinstance(parsed, dict) and isinstance(parsed.get("run_id"), str):
+                run_id_val = parsed["run_id"]
+        out_path = build_timestamped_out_path(args.out_dir, config, run_id=run_id_val)
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(clean_json + "\n", encoding="utf-8")
     print(clean_json)
     return 0
 

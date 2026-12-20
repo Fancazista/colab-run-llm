@@ -11,6 +11,8 @@
 - `bench-sentinel-json` strips non-sentinel stdout noise (tqdm/warnings) using `__BENCH_JSON_START__` / `__BENCH_JSON_END__`.
 - `bench-streaming-cancel` streams `stderr` live, routes non-sentinel `stdout` to `stderr`, and calls `colab stop -s <session>` on `KeyboardInterrupt`.
 - `bench-stream-stats` captures `ttft_ms`, `prompt_eval_tok_s`, `eval_tok_s`, token counts, and `finish_reason` from a streaming chat completion response.
+- `bench-strata-overrides` validates and applies `--strata-set KEY=VAL`, `--strata-context <N>`, and `--strata-kv {int8,k8v4,q4_0,fp16}` (rejecting them on `--engine llama.cpp`) and replaces matching keys in `profile.strata.set_args`.
+- `bench-env-and-out-dir` injects `--env KEY[=VAL]` into the remote VM (redacting secret-looking keys in `--dry-run`, logs, and final JSON) and writes timestamped `<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json` files via `--out-dir`.
 
 ## How to get to it (user POV)
 
@@ -25,7 +27,7 @@ Preconditions:
 - `uv` is available on `PATH`.
 
 - **Dry-run validation.** Run `uv run --no-project --with pyyaml --with jsonschema scripts/bench_colab.py --profile unsloth/medgemma-2-e4b-it --gpu T4 --dry-run`. Exit code `0` and stdout prints JSON with `"dry_run": true`, `"session_name": "bench-..."`, and `"supported_tiers": ["t4_16gb"]`.
-- **Unit tests.** Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_bench_colab.py -v`. Exit code `0` and all 18 tests pass.
+- **Unit tests.** Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_bench_colab.py -v`. Exit code `0` and all 29 tests pass.
 - **Proof.** Save stdout, stderr, and exit codes to `$EVIDENCE_DIR/bench-colab.txt`.
 
 ## Gotchas

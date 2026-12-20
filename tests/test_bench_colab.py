@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -421,3 +422,249 @@ def test_stream_completion_benchmark_captures_stats() -> None:
     assert result["eval_tok_s"] == 50.0
     assert result["finish_reason"] == "stop"
     assert result["ttft_ms"] is not None
+
+
+def test_encode_decode_payload_roundtrip_with_strata_overrides() -> None:
+    mod = _load_bench_module()
+    cfg = mod.BenchConfig(
+        profile="ista-daslab/qwen4-35b-a3b-gsq-rco",
+        gpu="T4",
+        mode="single",
+        engine="strata",
+        strata_set=("STRATA_SPEC_GUMBEL=1", "STRATA_NV8211=1"),
+        strata_context=32768,
+        strata_kv="q4_0",
+    )
+    decoded = mod.decode_payload(mod.encode_payload(cfg))
+    assert decoded == cfg
+
+
+def test_decode_payload_accepts_list_strata_set() -> None:
+    import base64
+
+    mod = _load_bench_module()
+    raw = json.dumps(
+        {
+            "profile": "ista-daslab/qwen4-35b-a3b-gsq-rco",
+            "gpu": "T4",
+            "engine": "strata",
+            "strata_set": ["STRATA_SPEC_GUMBEL=1"],
+            "strata_context": 65536,
+            "strata_kv": "k8v4",
+        }
+    ).encode("utf-8")
+    encoded = base64.urlsafe_b64encode(raw).decode("ascii")
+    decoded = mod.decode_payload(encoded)
+    assert decoded.strata_set == ("STRATA_SPEC_GUMBEL=1",)
+    assert decoded.strata_context == 65536
+    assert decoded.strata_kv == "k8v4"
+
+
+def test_apply_strata_overrides_replaces_existing_key_and_updates_ctx_kv() -> None:
+    mod = _load_bench_module()
+    src_dir = REPO_ROOT / "src"
+    if str(src_dir) not in sys.path:
+        sys.path.insert(0, str(src_dir))
+    from colab_llm.hardware import parse_nvidia_smi
+    from colab_llm.profiles import resolve_profile
+
+    gpu = parse_nvidia_smi("Tesla T4, 15360, 7.5, 580.82.07")
+    profile = resolve_profile(
+        model_slug="ista-daslab/qwen4-35b-a3b-gsq-rco",
+        gpu=gpu,
+        mode="single",
+        profiles_dir=REPO_ROOT / "profiles",
+        engine="strata",
+    )
+    cfg = mod.BenchConfig(
+        profile="ista-daslab/qwen4-35b-a3b-gsq-rco",
+        gpu="T4",
+        engine="strata",
+        strata_set=("STRATA_SPEC_COST=0", "STRATA_SPEC_GUMBEL=1"),
+        strata_context=32768,
+        strata_kv="q4_0",
+    )
+    updated = mod.apply_strata_overrides(profile, cfg)
+    assert updated.ctx_size == 32768
+    assert updated.strata is not None
+    assert updated.strata.kv == "q4_0"
+    assert updated.strata.set_args == ("STRATA_SPEC_COST=0", "STRATA_SPEC_GUMBEL=1")
+
+
+def test_validate_preflight_rejects_strata_overrides_on_llama_cpp() -> None:
+    mod = _load_bench_module()
+    cfg = mod.BenchConfig(
+        profile="unsloth/medgemma-2-e4b-it",
+        gpu="T4",
+        engine="llama.cpp",
+        strata_kv="q4_0",
+    )
+    with pytest.raises(ValueError, match="require --engine strata"):
+        mod.validate_preflight(cfg)
+
+
+def test_validate_preflight_rejects_bad_strata_set_and_context() -> None:
+    mod = _load_bench_module()
+    bad_set = mod.BenchConfig(
+        profile="ista-daslab/qwen4-35b-a3b-gsq-rco",
+        gpu="T4",
+        engine="strata",
+        strata_set=("NO_EQUALS",),
+    )
+    with pytest.raises(ValueError, match="KEY=VAL"):
+        mod.validate_preflight(bad_set)
+
+    bad_ctx = mod.BenchConfig(
+        profile="ista-daslab/qwen4-35b-a3b-gsq-rco",
+        gpu="T4",
+        engine="strata",
+        strata_context=128,
+    )
+    with pytest.raises(ValueError, match="--strata-context"):
+        mod.validate_preflight(bad_ctx)
+
+
+def test_main_strata_overrides_and_out_dir_timestamp(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    mod = _load_bench_module()
+    monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
+    out_dir = tmp_path / "benchmarks"
+    rc = mod.main(
+        [
+            "--profile",
+            "ista-daslab/qwen4-35b-a3b-gsq-rco",
+            "--gpu",
+            "T4",
+            "--engine",
+            "strata",
+            "--strata-kv",
+            "q4_0",
+            "--strata-context",
+            "32768",
+            "--strata-set",
+            "STRATA_SPEC_GUMBEL=1",
+            "--strata-set",
+            "STRATA_NV8211=1",
+            "--out-dir",
+            str(out_dir),
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    captured = json.loads(capsys.readouterr().out)
+    assert captured["config"]["strata_kv"] == "q4_0"
+    assert captured["config"]["strata_context"] == 32768
+    assert captured["config"]["strata_set"] == [
+        "STRATA_SPEC_GUMBEL=1",
+        "STRATA_NV8211=1",
+    ]
+    files = list(out_dir.glob("*.json"))
+    assert len(files) == 1
+    assert re.fullmatch(r"\d{8}_\d{6}_t4-qwen4-35b-a3b-gsq-rco-strata\.json", files[0].name)
+
+
+def test_main_rejects_both_out_and_out_dir(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    mod = _load_bench_module()
+    rc = mod.main(
+        [
+            "--profile",
+            "ista-daslab/qwen4-35b-a3b-gsq-rco",
+            "--gpu",
+            "T4",
+            "--engine",
+            "strata",
+            "--out",
+            str(tmp_path / "a.json"),
+            "--out-dir",
+            str(tmp_path / "dir"),
+            "--dry-run",
+        ]
+    )
+    assert rc == 2
+    assert "at most one of --out or --out-dir" in capsys.readouterr().err
+
+
+def test_encode_decode_payload_roundtrip_with_env() -> None:
+    mod = _load_bench_module()
+    cfg = mod.BenchConfig(
+        profile="ista-daslab/qwen4-35b-a3b-gsq-rco",
+        gpu="T4",
+        engine="strata",
+        env_vars=(("STRATA_DEBUG", "1"), ("HF_TOKEN", "hf_secret_123")),
+    )
+    decoded = mod.decode_payload(mod.encode_payload(cfg))
+    assert decoded == cfg
+
+
+def test_resolve_env_entries_reads_os_environ_and_validates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mod = _load_bench_module()
+    monkeypatch.setenv("HF_TOKEN", "hf_from_env")
+    resolved = mod.resolve_env_entries(["HF_TOKEN", "FOO=bar=baz"])
+    assert resolved == (("HF_TOKEN", "hf_from_env"), ("FOO", "bar=baz"))
+
+    monkeypatch.delenv("MISSING_VAR", raising=False)
+    with pytest.raises(ValueError, match="not set in environment"):
+        mod.resolve_env_entries(["MISSING_VAR"])
+
+    with pytest.raises(ValueError, match="Invalid --env"):
+        mod.resolve_env_entries(["123BAD=val"])
+
+
+def test_apply_injected_env_sets_environ_and_collects_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mod = _load_bench_module()
+    monkeypatch.delenv("TEST_BENCH_FLAG", raising=False)
+    monkeypatch.delenv("TEST_BENCH_TOKEN", raising=False)
+    secrets_found = mod.apply_injected_env(
+        (("TEST_BENCH_FLAG", "on"), ("TEST_BENCH_TOKEN", "tok_xyz"))
+    )
+    assert mod.os.environ["TEST_BENCH_FLAG"] == "on"
+    assert mod.os.environ["TEST_BENCH_TOKEN"] == "tok_xyz"
+    assert secrets_found == ["tok_xyz"]
+
+
+def test_main_env_masks_secret_in_dry_run_output(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mod = _load_bench_module()
+    monkeypatch.setattr(mod.shutil, "which", lambda _name: None)
+    monkeypatch.setenv("HF_TOKEN", "hf_super_secret")
+    rc = mod.main(
+        [
+            "--profile",
+            "ista-daslab/qwen4-35b-a3b-gsq-rco",
+            "--gpu",
+            "T4",
+            "--engine",
+            "strata",
+            "--env",
+            "HF_TOKEN",
+            "--env",
+            "STRATA_SPEC_GUMBEL=1",
+            "--dry-run",
+        ]
+    )
+    assert rc == 0
+    raw_out = capsys.readouterr().out
+    assert "hf_super_secret" not in raw_out
+    data = json.loads(raw_out)
+    assert data["config"]["env_vars"] == [
+        ["HF_TOKEN", "<redacted>"],
+        ["STRATA_SPEC_GUMBEL", "1"],
+    ]
+    payload_idx = data["command"].index("--remote-payload") + 1
+    decoded_cmd = mod.decode_payload(data["command"][payload_idx])
+    assert decoded_cmd.env_vars == (
+        ("HF_TOKEN", "<redacted>"),
+        ("STRATA_SPEC_GUMBEL", "1"),
+    )

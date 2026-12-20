@@ -96,7 +96,7 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 ## Learned Workspace Facts
 
 - Local `google-colab-cli` (`colab`) uses default `oauth2` auth (`--auth=adc` fails with Unauthorized); `colab run` defaults to a 30s kernel-silence timeout, so `scripts/bench_colab.py` passes `--timeout 1800`.
-- `scripts/bench_colab.py` supports `--prompt`, `--prompt-file`, and `--prompt-preset` (e.g., `medical`), streaming live `[1/6]`–`[6/6]` stages and 15s heartbeats while framing the final JSON report with a sentinel.
+- `scripts/bench_colab.py` supports `--prompt`, `--prompt-file`, `--prompt-preset` (e.g., `medical`), `--strata-set KEY=VAL`, `--strata-context`, `--strata-kv`, `--env KEY[=VAL]` (secret-redacted in dry-run/logs/JSON), and `--out-dir` (`<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json`), streaming live `[1/6]`–`[6/6]` stages and 15s heartbeats while framing the final JSON report with a sentinel.
 - When `ENABLE_CHAT_UI = True` (default), `KeepaliveProxyServer` intercepts `GET`/`HEAD` `/` and `/chat` to serve `src/colab_llm/web_ui.py`; when `False`, it passes `chat_ui_html=None` so `/` passes through transparently to the running engine (`llama-server` or `strata`).
 - Connect entrypoints (`src/colab_llm/client_config_cli.py`, `src/colab_llm/notebook_ui.py`, `docs/clients.md`) default to `--client all`.
 - Short links on `links.samuele.lol`: `/colab` (repo) and `/runcolab` (open `colab_serve.ipynb` in Colab).
