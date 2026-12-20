@@ -6,6 +6,7 @@
 !.agents/skills/llama-cpp/
 !.agents/skills/strata/
 !.agents/skills/verify-colab-run-llm/
+!.agents/skills/formal-verify-sse-proxy/
 # Local notes & planning workspace
 /notes/
 /notes/plans/
