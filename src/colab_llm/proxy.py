@@ -348,6 +348,28 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+class _AbortableHTTPConnection(http.client.HTTPConnection):
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        timeout: float,
+        abort_event: threading.Event,
+    ) -> None:
+        super().__init__(host, port=port, timeout=timeout)
+        self._abort_event = abort_event
+
+    def connect(self) -> None:
+        if self._abort_event.is_set():
+            raise OSError("Upstream request aborted before connect")
+        sock = socket.create_connection((self.host, self.port), self.timeout)
+        if self._abort_event.is_set():
+            with contextlib.suppress(OSError):
+                sock.close()
+            raise OSError("Upstream request aborted during connect")
+        self.sock = sock
+
+
 class KeepaliveProxyServer:
     """Stdlib HTTP/SSE proxy that forces Connection: close and emits SSE keepalives."""
 
@@ -578,10 +600,11 @@ class KeepaliveProxyServer:
                 )
 
                 abort_event = threading.Event()
-                conn = http.client.HTTPConnection(
+                conn = _AbortableHTTPConnection(
                     proxy._upstream_host,
                     proxy._upstream_port,
                     timeout=proxy._upstream_timeout_s,
+                    abort_event=abort_event,
                 )
 
                 def _abort_upstream() -> None:
@@ -594,6 +617,8 @@ class KeepaliveProxyServer:
                         conn.close()
 
                 def _fetch_upstream() -> None:
+                    if abort_event.is_set():
+                        return
                     try:
                         conn.request(
                             self.command, self.path, body=upstream_body, headers=upstream_headers

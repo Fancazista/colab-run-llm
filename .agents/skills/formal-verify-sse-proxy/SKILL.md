@@ -16,9 +16,10 @@ Read every TLC result with the pstack `/statechart` skill so invariant violation
 - **Runner:** `.agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py`
 - **Covered file:** `src/colab_llm/proxy.py`
   - `_is_valid_bearer` (lines 47-53)
-  - `KeepaliveProxyServer._handle_sse_stream` (lines 519-707)
-  - `_abort_upstream` (lines 589-595)
-  - `_fetch_upstream` (lines 597-617)
+  - `_AbortableHTTPConnection` (lines 351-370)
+  - `KeepaliveProxyServer._handle_sse_stream` (lines 546-734)
+  - `_abort_upstream` (lines 610-617)
+  - `_fetch_upstream` (lines 619-642)
 - **Tool:** TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25
 - **sync_commit:** `77044d0d5252a19a2edd8a0940d3a915ec04cb7f`
 
@@ -54,7 +55,7 @@ Prove every safety invariant still catches its broken variant:
 uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py --mutate
 ```
 
-Check the open `NoRequestAfterAbort` finding (exits 1 while the race exists in `proxy.py`, 0 once fixed and `CheckAbortBeforeReq = TRUE` is set):
+Check `NoRequestAfterAbort` directly (exits 0 while `CheckAbortBeforeReq = TRUE`):
 
 ```bash
 uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py --check-finding
@@ -72,20 +73,18 @@ uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_
 | `NoLeakedConn` | After both handler and worker finish, no upstream socket stays open. | Exhausted sockets / wedged upstream slots on long Colab sessions. |
 | `NoHang` (liveness) | The handler always reaches `"done"` under weak fairness. | Streaming requests stall indefinitely behind Cloudflare Quick Tunnel. |
 | `WorkerAlwaysFinishes` (liveness) | Once started, `_fetch_upstream` always reaches `"w_done"` under weak fairness. | Orphaned daemon threads accumulate on the proxy. |
-| `NoRequestAfterAbort` (**open finding**) | `_fetch_upstream` should not call `conn.request()` after `_abort_upstream()` has already set `abort_event`. | Wasted upstream generation after the client already disconnected. |
+| `NoRequestAfterAbort` | `_fetch_upstream` does not call `conn.request()` after `_abort_upstream()` sets `abort_event`. | Wasted upstream generation after the client already disconnected. |
 
-## Open finding on current code
+## Resolved finding
 
-**`NoRequestAfterAbort` is violated** at `sync_commit` `77044d0d5252a19a2edd8a0940d3a915ec04cb7f`.
+`NoRequestAfterAbort` failed at `77044d0d5252a19a2edd8a0940d3a915ec04cb7f`. `test_sse_client_disconnect_before_worker_request_skips_upstream` in `tests/test_proxy.py` reproduced the failure.
+1. The request passes `_is_valid_bearer()` (line 521).
+2. The handler calls `worker.start()` for `_fetch_upstream` (line 644).
+3. Before the worker executes `conn.request()`, the handler detects a closed client socket and enters `finally`.
+4. `_abort_upstream()` sets `abort_event` (line 610), finds `conn.sock` is `None`, and calls `conn.close()` as a no-op.
+5. Before the fix, `_fetch_upstream` did not check `abort_event.is_set()` before `conn.request()`, so it opened a new upstream connection.
 
-Shortest counterexample in code terms (6 states):
-1. Authenticated SSE request passes `_is_valid_bearer()` (line 521).
-2. Handler calls `worker.start()` for `_fetch_upstream` (line 620).
-3. Before the worker executes `conn.request()`, the handler sees the client socket closed via `_is_client_socket_closed()` (line 640) and jumps to `finally`.
-4. `_abort_upstream()` sets `abort_event` (line 590), sees `conn.sock` is still `None`, and calls `conn.close()` (no-op).
-5. `_fetch_upstream` is then scheduled; it does not check `abort_event.is_set()` before line 599, so it calls `conn.request()` and opens a fresh upstream connection anyway.
-
-Do not weaken `NoRequestAfterAbort` to silence this. If `src/colab_llm/proxy.py` is updated to check `if abort_event.is_set(): return` before `conn.request(...)`, set `CheckAbortBeforeReq = TRUE` in both `.cfg` files and re-run `--check-finding`.
+The fix returns early in `_fetch_upstream` when `abort_event.is_set()`. `_AbortableHTTPConnection.connect()` re-checks `abort_event` before and after `socket.create_connection()`. Both `.cfg` files set `CheckAbortBeforeReq = TRUE`, and `SseStreamProxy.cfg` checks `NoRequestAfterAbort` on every run.
 
 ## Real bug vs modeling error
 

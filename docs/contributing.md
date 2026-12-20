@@ -87,6 +87,7 @@ CI (`.github/workflows/test.yml`) runs `ruff`, `sync_profiles.py --check`, `pyte
 - **`.agents/skills/llama-cpp/`** (`SKILL.md`, `references/`): offline mirror of `ggml-org/llama.cpp` CLI flags, env vars, server docs, and tools.
 - **`.agents/skills/strata/`** (`SKILL.md`, `references/`): offline Strata reference (CLI flags, env vars, upstream docs).
 - **`.agents/skills/verify-colab-run-llm/`** (`SKILL.md`, `features/`, `scripts/verify_proxy.py`): local verification recipes and loopback proxy harness.
+- **`.agents/skills/formal-verify-sse-proxy/`** (`SKILL.md`, `specs/SseStreamProxy.tla`, `specs/*.cfg`, `scripts/check_proxy_spec.py`): TLA+ / TLC model checking for `KeepaliveProxyServer._handle_sse_stream`, `_fetch_upstream`, and `_AbortableHTTPConnection` (auth ordering, error propagation, abort race, liveness). Run with `uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py` (requires Java and `tla2tools.jar`).
 
 ## Repository structure
 

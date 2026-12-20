@@ -28,12 +28,17 @@ SKILL_MD = SKILL_DIR / "SKILL.md"
 REPO_ROOT = SKILL_DIR.parents[2]
 COVERED_FILE = "src/colab_llm/proxy.py"
 
-MUTATIONS: tuple[tuple[str, dict[str, str], str], ...] = (
-    ("disable_auth_check", {"CheckAuth": "FALSE"}, "AuthBeforeUpstream"),
-    ("drop_worker_except", {"CatchWorkerExc": "FALSE"}, "WorkerTerminalOrAborted"),
-    ("skip_finally_abort", {"CallAbortInFinally": "FALSE"}, "AbortEventSetOnHandlerDone"),
-    ("skip_worker_close", {"CloseConnInWorker": "FALSE"}, "NoLeakedConn"),
-    ("abort_race_guard_off", {"CheckAbortBeforeReq": "FALSE"}, "NoRequestAfterAbort"),
+MUTATIONS: tuple[tuple[str, dict[str, str], str, tuple[str, ...]], ...] = (
+    ("disable_auth_check", {"CheckAuth": "FALSE"}, "AuthBeforeUpstream", ()),
+    ("drop_worker_except", {"CatchWorkerExc": "FALSE"}, "WorkerTerminalOrAborted", ()),
+    ("skip_finally_abort", {"CallAbortInFinally": "FALSE"}, "AbortEventSetOnHandlerDone", ()),
+    (
+        "skip_worker_close",
+        {"CloseConnInWorker": "FALSE", "CheckAbortBeforeReq": "FALSE"},
+        "NoLeakedConn",
+        ("NoRequestAfterAbort",),
+    ),
+    ("abort_race_guard_off", {"CheckAbortBeforeReq": "FALSE"}, "NoRequestAfterAbort", ()),
 )
 
 
@@ -136,11 +141,16 @@ def check_sync() -> int:
 
 
 def build_mutated_cfg(
-    base_text: str, overrides: dict[str, str], include_inv: str | None = None
+    base_text: str,
+    overrides: dict[str, str],
+    include_inv: str | None = None,
+    exclude_invs: tuple[str, ...] = (),
 ) -> str:
     text = base_text
     for key, val in overrides.items():
         text = re.sub(rf"(?m)^(\s*{re.escape(key)}\s*=\s*)\S+", rf"\g<1>{val}", text)
+    for inv in exclude_invs:
+        text = re.sub(rf"(?m)^\s*{re.escape(inv)}\s*\n?", "", text)
     if include_inv and include_inv not in text:
         text = text.replace("INVARIANTS\n", f"INVARIANTS\n    {include_inv}\n", 1)
     return text
@@ -193,13 +203,14 @@ def main() -> int:
         if args.mutate:
             base_text = BASE_CFG.read_text(encoding="utf-8")
             failed = False
-            for name, overrides, expected_inv in MUTATIONS:
+            for name, overrides, expected_inv, exclude_invs in MUTATIONS:
                 mut_cfg = tmp_path / f"{name}.cfg"
                 include_inv = (
                     "NoRequestAfterAbort" if expected_inv == "NoRequestAfterAbort" else None
                 )
                 mut_cfg.write_text(
-                    build_mutated_cfg(base_text, overrides, include_inv), encoding="utf-8"
+                    build_mutated_cfg(base_text, overrides, include_inv, exclude_invs),
+                    encoding="utf-8",
                 )
                 proc = run_tlc(java, jar, mut_cfg, tmp_path / f"meta-{name}")
                 combined = proc.stdout + proc.stderr

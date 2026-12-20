@@ -11,6 +11,7 @@ Keepalive SSE proxy sits between `cloudflared` and the inference engine on `127.
 - `proxy-max-input-tokens` rejects oversized POST bodies (`len(body) // 4 > max_input_tokens`) with HTTP `413` before Bearer auth. This applies to `/v1/chat/completions`, `/v1/completions`, and `/v1/messages` whether `stream` is `true` or `false`.
 - `proxy-log-redaction` writes `proxy-events.jsonl` without leaking the Bearer token.
 - `proxy-sse-upstream-error` emits a `data: {"error": {"message": "...", "type": "upstream_error"}}` SSE event before closing when the upstream fails or refuses connection, instead of returning an empty `200 OK` stream.
+- `proxy-abort-before-connect` checks `abort_event.is_set()` before `conn.request()` in `_fetch_upstream` and re-checks before and after `socket.create_connection()` inside `_AbortableHTTPConnection.connect()`. Disconnecting before the worker connects skips upstream completely without leaking a socket. Formally checked by `.agents/skills/formal-verify-sse-proxy/`.
 - `proxy-chat-ui` serves the optional zero-dependency HTML chat page on `GET`/`HEAD` `/` and `/chat` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, strict CSP (`connect-src 'self'`), and no embedded API key. Setting `ENABLE_CHAT_UI = False` in Cell 1 passes `chat_ui_html=None`, leaving `/` transparent to the upstream engine.
 
 ## How to get to it (user POV)

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from colab_llm.proxy import KeepaliveProxyServer
+from colab_llm.proxy import KeepaliveProxyServer, _AbortableHTTPConnection
 from colab_llm.web_ui import render_chat_html
 
 
@@ -1269,3 +1269,155 @@ def test_proxy_sse_emits_error_event_when_upstream_refused() -> None:
         assert "still starting up" in raw
     finally:
         proxy.stop()
+
+
+def test_sse_client_disconnect_before_worker_request_skips_upstream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upstream_hits: list[str] = []
+    client_disconnected = threading.Event()
+    release_worker = threading.Event()
+    worker_finished = threading.Event()
+    worker_started = threading.Event()
+
+    class RecordingUpstreamHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def do_POST(self) -> None:
+            upstream_hits.append(self.path)
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 0:
+                self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), RecordingUpstreamHandler)
+    upstream.daemon_threads = True
+    upstream_thread = threading.Thread(
+        target=upstream.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
+    upstream_thread.start()
+
+    real_thread = threading.Thread
+    captured_abort: list[threading.Event] = []
+    real_conn_init = _AbortableHTTPConnection.__init__
+
+    def _recording_init(
+        self: _AbortableHTTPConnection,
+        host: str,
+        port: int,
+        timeout: float,
+        abort_event: threading.Event,
+    ) -> None:
+        captured_abort.append(abort_event)
+        real_conn_init(self, host, port, timeout, abort_event)
+
+    class DelayedWorkerThread(real_thread):
+        def __init__(
+            self,
+            target: object = None,
+            args: tuple[object, ...] = (),
+            kwargs: dict[str, object] | None = None,
+            daemon: bool | None = None,
+        ) -> None:
+            if callable(target) and getattr(target, "__name__", "") == "_fetch_upstream":
+                fetch_fn = target
+
+                def _delayed() -> None:
+                    worker_started.set()
+                    release_worker.wait(timeout=5.0)
+                    try:
+                        fetch_fn()
+                    finally:
+                        worker_finished.set()
+
+                super().__init__(target=_delayed, daemon=daemon)
+                return
+            super().__init__(
+                target=target if callable(target) else None,
+                args=args,
+                kwargs=kwargs or {},
+                daemon=daemon,
+            )
+
+    monkeypatch.setattr(_AbortableHTTPConnection, "__init__", _recording_init)
+    monkeypatch.setattr(threading, "Thread", DelayedWorkerThread)
+
+    def _on_event(event: str, _details: dict[str, object]) -> None:
+        if event == "client_disconnect":
+            client_disconnected.set()
+
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key="test-secret-key",
+        keepalive_interval_s=15.0,
+        on_event=_on_event,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {"model": "test-model", "stream": True, "messages": [{"role": "user", "content": "hi"}]}
+        ).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={"Content-Type": "application/json", "Authorization": "Bearer test-secret-key"},
+        )
+        assert worker_started.wait(timeout=2.0)
+        conn.close()
+        assert client_disconnected.wait(timeout=2.0)
+        assert len(captured_abort) == 1
+        assert captured_abort[0].wait(timeout=2.0)
+        release_worker.set()
+        assert worker_finished.wait(timeout=2.0)
+        assert upstream_hits == [], f"Upstream received request after abort: {upstream_hits}"
+    finally:
+        release_worker.set()
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_abortable_http_connection_closes_socket_when_aborted_during_connect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    abort_event = threading.Event()
+    closed_sockets: list[object] = []
+
+    class _FakeSocket:
+        def close(self) -> None:
+            closed_sockets.append(self)
+
+    def _fake_create_connection(addr: tuple[str, int], timeout: float) -> _FakeSocket:
+        abort_event.set()
+        return _FakeSocket()
+
+    monkeypatch.setattr(socket, "create_connection", _fake_create_connection)
+    conn = _AbortableHTTPConnection("127.0.0.1", 18080, timeout=5.0, abort_event=abort_event)
+    with pytest.raises(OSError, match="during connect"):
+        conn.connect()
+    assert conn.sock is None
+    assert len(closed_sockets) == 1
+
+    called_before = False
+
+    def _should_not_be_called(addr: tuple[str, int], timeout: float) -> _FakeSocket:
+        nonlocal called_before
+        called_before = True
+        return _FakeSocket()
+
+    monkeypatch.setattr(socket, "create_connection", _should_not_be_called)
+    with pytest.raises(OSError, match="before connect"):
+        conn.connect()
+    assert not called_before
