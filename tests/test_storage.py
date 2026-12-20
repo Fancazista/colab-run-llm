@@ -1,14 +1,17 @@
 import os
 import sys
+import threading
 import types
 from pathlib import Path
 
 import pytest
 
 from colab_llm.storage import (
+    ModelBundlePaths,
     ModelPathResult,
     download_gguf_to_drive,
     download_mmproj_to_drive,
+    download_model_bundle_to_drive,
     download_mtp_to_drive,
     ensure_drive_layout,
     prepare_model_for_serving,
@@ -654,3 +657,247 @@ def test_prepare_model_counts_already_staged_files_on_rerun(tmp_path, monkeypatc
     res = prepare_model_for_serving([shard], ssd)
     assert res.source == "local_ssd"
     assert res.model_path == ssd / "model.gguf"
+
+
+def test_download_model_bundle_lists_each_unique_repo_once(tmp_path, monkeypatch):
+    fake_hub = types.ModuleType("huggingface_hub")
+    list_calls: list[str] = []
+    download_calls: list[tuple[str, str]] = []
+    lock = threading.Lock()
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            self.token = token
+
+        def list_repo_files(self, repo_id: str):
+            with lock:
+                list_calls.append(repo_id)
+            if repo_id == "org/main":
+                return [
+                    "model-Q4_K_M-00001-of-00002.gguf",
+                    "model-Q4_K_M-00002-of-00002.gguf",
+                    "mmproj-F16.gguf",
+                    "ngram/model-ngram-Q8_0.gguf",
+                    "cvec-nht.gguf",
+                ]
+            if repo_id == "org/mtp-repo":
+                return ["mtp-model-Q8_0.gguf"]
+            raise AssertionError(f"Unexpected repo_id: {repo_id}")
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        with lock:
+            download_calls.append((repo_id, filename))
+        dst = Path(local_dir) / filename
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"PAYLOAD")
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="org/main",
+        quant="Q4_K_M",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        mmproj_repo="org/main",
+        mmproj_filename="mmproj-F16.gguf",
+        mtp_repo="org/mtp-repo",
+        mtp_filename="mtp-model-Q8_0.gguf",
+        ple_repo="org/main",
+        ple_filename="ngram/model-ngram-Q8_0.gguf",
+        control_vector_repo="org/main",
+        control_vector_filename="cvec-nht.gguf",
+        verify_sha256=True,
+        max_workers=3,
+    )
+    assert isinstance(bundle, ModelBundlePaths)
+    assert list_calls == ["org/main", "org/mtp-repo"]
+    assert [p.name for p in bundle.shard_paths] == [
+        "model-Q4_K_M-00001-of-00002.gguf",
+        "model-Q4_K_M-00002-of-00002.gguf",
+    ]
+    assert bundle.mmproj_path is not None and bundle.mmproj_path.name == "mmproj-F16.gguf"
+    assert bundle.mtp_path is not None and bundle.mtp_path.name == "mtp-model-Q8_0.gguf"
+    assert bundle.ple_path is not None and bundle.ple_path.name == "model-ngram-Q8_0.gguf"
+    assert (
+        bundle.control_vector_path is not None
+        and bundle.control_vector_path.name == "cvec-nht.gguf"
+    )
+    for p in (
+        *bundle.shard_paths,
+        bundle.mmproj_path,
+        bundle.mtp_path,
+        bundle.ple_path,
+        bundle.control_vector_path,
+    ):
+        assert p.with_suffix(p.suffix + ".sha256").exists()
+
+
+def test_download_model_bundle_runs_concurrently_and_preserves_shard_order(tmp_path, monkeypatch):
+    fake_hub = types.ModuleType("huggingface_hub")
+    barrier = threading.Barrier(3, timeout=5.0)
+    shard2_done = threading.Event()
+    completion_order: list[str] = []
+    lock = threading.Lock()
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            pass
+
+        def list_repo_files(self, repo_id: str):
+            return [
+                "m-Q4_K_M-00001-of-00002.gguf",
+                "m-Q4_K_M-00002-of-00002.gguf",
+                "mmproj-F16.gguf",
+            ]
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        barrier.wait()
+        if filename.endswith("00001-of-00002.gguf"):
+            assert shard2_done.wait(timeout=5.0), "shard 2 should finish before shard 1"
+        dst = Path(local_dir) / filename
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(filename.encode("utf-8"))
+        with lock:
+            completion_order.append(filename)
+        if filename.endswith("00002-of-00002.gguf"):
+            shard2_done.set()
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="org/concurrent",
+        quant="Q4_K_M",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        mmproj_repo="org/concurrent",
+        mmproj_filename="mmproj-F16.gguf",
+        max_workers=3,
+    )
+    assert completion_order.index("m-Q4_K_M-00002-of-00002.gguf") < completion_order.index(
+        "m-Q4_K_M-00001-of-00002.gguf"
+    )
+    assert [p.name for p in bundle.shard_paths] == [
+        "m-Q4_K_M-00001-of-00002.gguf",
+        "m-Q4_K_M-00002-of-00002.gguf",
+    ]
+
+
+def test_download_gguf_propagates_exception_without_hanging_sibling(tmp_path, monkeypatch):
+    fake_hub = types.ModuleType("huggingface_hub")
+    release_sibling = threading.Event()
+    entered_both = threading.Barrier(2, timeout=5.0)
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            pass
+
+        def list_repo_files(self, repo_id: str):
+            return [
+                "m-Q4_K_M-00001-of-00002.gguf",
+                "m-Q4_K_M-00002-of-00002.gguf",
+            ]
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        entered_both.wait()
+        if filename.endswith("00002-of-00002.gguf"):
+            raise RuntimeError("boom on shard 2")
+        release_sibling.wait(timeout=5.0)
+        dst = Path(local_dir) / filename
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"OK")
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    try:
+        with pytest.raises(RuntimeError, match="boom on shard 2"):
+            download_gguf_to_drive(
+                hf_repo="org/failing",
+                quant="Q4_K_M",
+                fallback_quant=None,
+                drive_models_dir=tmp_path,
+                max_workers=2,
+            )
+    finally:
+        release_sibling.set()
+
+
+def test_download_model_bundle_cached_files_bypass_hub_api(tmp_path, monkeypatch):
+    repo_dir = tmp_path / "org--cached"
+    repo_dir.mkdir(parents=True)
+    shard = repo_dir / "model-Q4_K_M.gguf"
+    mmproj = repo_dir / "mmproj-F16.gguf"
+    shard.write_bytes(b"WEIGHTS")
+    mmproj.write_bytes(b"VISION")
+
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FailHfApi:
+        def __init__(self, token=None):
+            raise AssertionError("HfApi must not be called when all artifacts are cached")
+
+    def _fail_download(*args, **kwargs):
+        raise AssertionError("hf_hub_download must not be called when all artifacts are cached")
+
+    fake_hub.HfApi = _FailHfApi
+    fake_hub.hf_hub_download = _fail_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="org/cached",
+        quant="Q4_K_M",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        mmproj_repo="org/cached",
+        mmproj_filename="mmproj-F16.gguf",
+    )
+    assert bundle.shard_paths == (shard,)
+    assert bundle.mmproj_path == mmproj
+
+
+def test_download_model_bundle_partial_cache_lists_only_uncached_repo(tmp_path, monkeypatch):
+    main_dir = tmp_path / "org--main"
+    main_dir.mkdir(parents=True)
+    shard = main_dir / "model-Q4_K_M.gguf"
+    shard.write_bytes(b"CACHED_MAIN")
+
+    list_calls: list[str] = []
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            pass
+
+        def list_repo_files(self, repo_id: str):
+            list_calls.append(repo_id)
+            return ["mtp-model-Q8_0.gguf"]
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        dst = Path(local_dir) / filename
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"MTP")
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="org/main",
+        quant="Q4_K_M",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        mtp_repo="org/mtp",
+        mtp_filename="mtp-model-Q8_0.gguf",
+    )
+    assert list_calls == ["org/mtp"]
+    assert bundle.shard_paths == (shard,)
+    assert bundle.mtp_path is not None and bundle.mtp_path.name == "mtp-model-Q8_0.gguf"

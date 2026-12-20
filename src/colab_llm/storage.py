@@ -6,12 +6,25 @@ import hashlib
 import os
 import re
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 _SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+DEFAULT_DOWNLOAD_MAX_WORKERS = 3
+
+
+@dataclass(frozen=True)
+class ModelBundlePaths:
+    """Resolved Drive or local paths for model weight shards and optional sidecars."""
+
+    shard_paths: tuple[Path, ...]
+    mmproj_path: Path | None = None
+    mtp_path: Path | None = None
+    ple_path: Path | None = None
+    control_vector_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +188,94 @@ def _find_cached_gguf_files(
     return tuple(repo_dir / rel for rel in selected)
 
 
+def _write_sha256_sidecar(local_path: Path) -> None:
+    sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
+    if not sidecar.exists():
+        sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
+
+
+def _download_one_file(
+    hf_hub_download: Callable[..., str],
+    hf_repo: str,
+    rel_path: str,
+    repo_dir: Path,
+    hf_token: str | None,
+    verify_sha256: bool,
+) -> Path:
+    local_path = Path(
+        hf_hub_download(
+            repo_id=hf_repo,
+            filename=rel_path,
+            local_dir=str(repo_dir),
+            token=hf_token,
+        )
+    )
+    if verify_sha256:
+        _write_sha256_sidecar(local_path)
+    return local_path
+
+
+def _download_files(
+    hf_hub_download: Callable[..., str],
+    jobs: Sequence[tuple[str, str, Path]],
+    hf_token: str | None,
+    verify_sha256: bool,
+    max_workers: int,
+) -> list[Path]:
+    if not jobs:
+        return []
+    if len(jobs) == 1 or max_workers <= 1:
+        return [
+            _download_one_file(
+                hf_hub_download, hf_repo, rel_path, repo_dir, hf_token, verify_sha256
+            )
+            for hf_repo, rel_path, repo_dir in jobs
+        ]
+
+    pool = ThreadPoolExecutor(max_workers=min(max_workers, len(jobs)))
+    futures = []
+    try:
+        futures = [
+            pool.submit(
+                _download_one_file,
+                hf_hub_download,
+                hf_repo,
+                rel_path,
+                repo_dir,
+                hf_token,
+                verify_sha256,
+            )
+            for hf_repo, rel_path, repo_dir in jobs
+        ]
+        results: list[Path | None] = [None] * len(futures)
+        fut_to_idx = {fut: idx for idx, fut in enumerate(futures)}
+        for fut in as_completed(futures):
+            results[fut_to_idx[fut]] = fut.result()
+        return [p for p in results if p is not None]
+    except BaseException:
+        for fut in futures:
+            fut.cancel()
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    else:
+        pool.shutdown(wait=True)
+
+
+def _find_cached_aux_gguf_file(repo_dir: Path, filename: str, label: str) -> Path | None:
+    if not repo_dir.is_dir():
+        return None
+    local_rel_files = [
+        p.relative_to(repo_dir).as_posix()
+        for p in repo_dir.rglob("*.gguf")
+        if p.is_file() and p.stat().st_size > 0
+    ]
+    try:
+        cached_rel = _resolve_aux_gguf_file(local_rel_files, filename, label=label)
+    except FileNotFoundError:
+        return None
+    return repo_dir / cached_rel
+
+
 def download_gguf_to_drive(
     hf_repo: str,
     quant: str,
@@ -185,6 +286,7 @@ def download_gguf_to_drive(
     filename_contains: str | None = None,
     verify_sha256: bool = False,
     skip_hub_check_if_cached: bool = True,
+    max_workers: int = DEFAULT_DOWNLOAD_MAX_WORKERS,
 ) -> tuple[Path, ...]:
     """Download single or multi-shard GGUF files from Hugging Face using hf_xet."""
     os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
@@ -202,9 +304,7 @@ def download_gguf_to_drive(
         if cached is not None:
             if verify_sha256:
                 for local_path in cached:
-                    sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
-                    if not sidecar.exists():
-                        sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
+                    _write_sha256_sidecar(local_path)
             return cached
 
     from huggingface_hub import HfApi, hf_hub_download
@@ -221,22 +321,14 @@ def download_gguf_to_drive(
         filename_contains=filename_contains,
     )
 
-    downloaded: list[Path] = []
-    for rel_path in selected:
-        local_path = Path(
-            hf_hub_download(
-                repo_id=hf_repo,
-                filename=rel_path,
-                local_dir=str(repo_dir),
-                token=hf_token,
-            )
-        )
-        if verify_sha256:
-            sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
-            if not sidecar.exists():
-                sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
-        downloaded.append(local_path)
-
+    jobs = [(hf_repo, rel_path, repo_dir) for rel_path in selected]
+    downloaded = _download_files(
+        hf_hub_download,
+        jobs,
+        hf_token=hf_token,
+        verify_sha256=verify_sha256,
+        max_workers=max_workers,
+    )
     return tuple(downloaded)
 
 
@@ -257,22 +349,11 @@ def _download_aux_gguf_to_drive(
     repo_dir.mkdir(parents=True, exist_ok=True)
 
     if skip_hub_check_if_cached and repo_files is None:
-        local_rel_files = [
-            p.relative_to(repo_dir).as_posix()
-            for p in repo_dir.rglob("*.gguf")
-            if p.is_file() and p.stat().st_size > 0
-        ]
-        try:
-            cached_rel = _resolve_aux_gguf_file(local_rel_files, filename, label=label)
-        except FileNotFoundError:
-            cached_rel = None
-        if cached_rel is not None:
-            local_path = repo_dir / cached_rel
+        cached_path = _find_cached_aux_gguf_file(repo_dir, filename, label=label)
+        if cached_path is not None:
             if verify_sha256:
-                sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
-                if not sidecar.exists():
-                    sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
-            return local_path
+                _write_sha256_sidecar(cached_path)
+            return cached_path
 
     from huggingface_hub import HfApi, hf_hub_download
 
@@ -282,19 +363,144 @@ def _download_aux_gguf_to_drive(
         else HfApi(token=hf_token).list_repo_files(repo_id=hf_repo)
     )
     rel_path = _resolve_aux_gguf_file(files_list, filename, label=label)
-    local_path = Path(
-        hf_hub_download(
-            repo_id=hf_repo,
-            filename=rel_path,
-            local_dir=str(repo_dir),
-            token=hf_token,
-        )
+    return _download_one_file(
+        hf_hub_download,
+        hf_repo,
+        rel_path,
+        repo_dir,
+        hf_token,
+        verify_sha256,
     )
-    if verify_sha256:
-        sidecar = local_path.with_suffix(local_path.suffix + ".sha256")
-        if not sidecar.exists():
-            sidecar.write_text(_sha256_file(local_path), encoding="utf-8")
-    return local_path
+
+
+def download_model_bundle_to_drive(
+    hf_repo: str,
+    quant: str,
+    fallback_quant: str | None,
+    drive_models_dir: Path,
+    hf_token: str | None = None,
+    filename_contains: str | None = None,
+    mmproj_repo: str | None = None,
+    mmproj_filename: str | None = None,
+    mtp_repo: str | None = None,
+    mtp_filename: str | None = None,
+    ple_repo: str | None = None,
+    ple_filename: str | None = None,
+    control_vector_repo: str | None = None,
+    control_vector_filename: str | None = None,
+    verify_sha256: bool = False,
+    skip_hub_check_if_cached: bool = True,
+    max_workers: int = DEFAULT_DOWNLOAD_MAX_WORKERS,
+) -> ModelBundlePaths:
+    """Download model weights and optional sidecars concurrently, sharing repo listings per unique repo."""
+    os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
+
+    def _repo_dir(repo_id: str) -> Path:
+        path = drive_models_dir / repo_id.replace("/", "--")
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    main_dir = _repo_dir(hf_repo)
+    cached_shards: tuple[Path, ...] | None = None
+    if skip_hub_check_if_cached:
+        cached_shards = _find_cached_gguf_files(
+            main_dir,
+            quant=quant,
+            fallback_quant=fallback_quant,
+            filename_contains=filename_contains,
+        )
+        if cached_shards is not None and verify_sha256:
+            for local_path in cached_shards:
+                _write_sha256_sidecar(local_path)
+
+    sidecar_specs: list[tuple[str, str, str, str]] = []
+    for key, repo_id, filename, label in (
+        ("mmproj", mmproj_repo or hf_repo, mmproj_filename, "Vision mmproj"),
+        ("mtp", mtp_repo or hf_repo, mtp_filename, "MTP sidecar"),
+        ("ple", ple_repo or hf_repo, ple_filename, "PLE sidecar"),
+        (
+            "control_vector",
+            control_vector_repo or hf_repo,
+            control_vector_filename,
+            "Control vector",
+        ),
+    ):
+        if filename:
+            sidecar_specs.append((key, repo_id, filename, label))
+
+    sidecar_paths: dict[str, Path | None] = {
+        "mmproj": None,
+        "mtp": None,
+        "ple": None,
+        "control_vector": None,
+    }
+    uncached_sidecars: list[tuple[str, str, str, str, Path]] = []
+    for key, repo_id, filename, label in sidecar_specs:
+        sdir = _repo_dir(repo_id)
+        if skip_hub_check_if_cached:
+            cached_aux = _find_cached_aux_gguf_file(sdir, filename, label=label)
+            if cached_aux is not None:
+                if verify_sha256:
+                    _write_sha256_sidecar(cached_aux)
+                sidecar_paths[key] = cached_aux
+                continue
+        uncached_sidecars.append((key, repo_id, filename, label, sdir))
+
+    needed_repos: list[str] = []
+    if cached_shards is None:
+        needed_repos.append(hf_repo)
+    for _, repo_id, _, _, _ in uncached_sidecars:
+        if repo_id not in needed_repos:
+            needed_repos.append(repo_id)
+
+    if needed_repos:
+        from huggingface_hub import HfApi, hf_hub_download
+
+        api = HfApi(token=hf_token)
+        repo_files_by_repo = {
+            repo_id: list(api.list_repo_files(repo_id=repo_id)) for repo_id in needed_repos
+        }
+
+        jobs: list[tuple[str, str, Path]] = []
+        shard_slice: slice | None = None
+        if cached_shards is None:
+            selected_shards = resolve_gguf_files(
+                repo_files_by_repo[hf_repo],
+                quant=quant,
+                fallback_quant=fallback_quant,
+                filename_contains=filename_contains,
+            )
+            start = len(jobs)
+            for rel_path in selected_shards:
+                jobs.append((hf_repo, rel_path, main_dir))
+            shard_slice = slice(start, len(jobs))
+
+        sidecar_indices: list[tuple[str, int]] = []
+        for key, repo_id, filename, label, sdir in uncached_sidecars:
+            rel_path = _resolve_aux_gguf_file(repo_files_by_repo[repo_id], filename, label=label)
+            sidecar_indices.append((key, len(jobs)))
+            jobs.append((repo_id, rel_path, sdir))
+
+        downloaded = _download_files(
+            hf_hub_download,
+            jobs,
+            hf_token=hf_token,
+            verify_sha256=verify_sha256,
+            max_workers=max_workers,
+        )
+        if shard_slice is not None:
+            cached_shards = tuple(downloaded[shard_slice])
+        for key, idx in sidecar_indices:
+            sidecar_paths[key] = downloaded[idx]
+
+    assert cached_shards is not None
+    return ModelBundlePaths(
+        shard_paths=cached_shards,
+        mmproj_path=sidecar_paths["mmproj"],
+        mtp_path=sidecar_paths["mtp"],
+        ple_path=sidecar_paths["ple"],
+        control_vector_path=sidecar_paths["control_vector"],
+    )
 
 
 def download_mmproj_to_drive(
