@@ -14,7 +14,7 @@ Every change maps to one or more features below. Read the matching verification 
 | :--- | :--- | :--- |
 | Profile schema and sync | `profiles/<owner>/<model>.yaml`, `profiles/schema.json`, `src/colab_llm/profiles.py`, `scripts/sync_profiles.py` | `.agents/skills/verify-colab-run-llm/features/profile-sync.md` |
 | Client config updater (`pi`, Hermes, DSH, Claude Code) | `src/colab_llm/client_config.py`, `src/colab_llm/client_config_cli.py`, `scripts/update_clients.py`, `scripts/connect.sh`, `scripts/connect.ps1` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
-| Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py`, `src/colab_llm/web_ui.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md` |
+| Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py`, `src/colab_llm/web_ui.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md`, `.agents/skills/formal-verify-sse-proxy/SKILL.md` |
 | Notebook orchestration | `notebooks/colab_serve.ipynb`, `src/colab_llm/notebook_ui.py` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
 | HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
 | Colab benchmark CLI | `scripts/bench_colab.py`, `docs/benchmarking.md` | `.agents/skills/verify-colab-run-llm/features/bench-colab.md` |
@@ -46,6 +46,7 @@ Every change maps to one or more features below. Read the matching verification 
 - Pass `LLAMA_API_KEY` and `STRATA_API_KEY` only through subprocess env, never CLI flags.
 - `KeepaliveProxyServer` checks Bearer auth on streaming SSE requests (`_handle_sse_stream`, including OpenAI `/v1/chat/completions`, `/v1/completions`, and Anthropic `/v1/messages`). Non-streaming transparent routes (`_handle_transparent`, including `GET /v1/models`) rely on the upstream engine for auth. Never inject `stream_options.include_usage` into `/v1/messages`.
 - `KeepaliveProxyServer._fetch_upstream` keeps `except Exception` so background-thread failures propagate through `chunk_queue` instead of hanging the request handler.
+- `KeepaliveProxyServer._fetch_upstream` returns early when `abort_event.is_set()`, and `_AbortableHTTPConnection.connect()` re-checks `abort_event` before and after `socket.create_connection()` so aborted SSE requests never open or send to upstream (`NoRequestAfterAbort` in `.agents/skills/formal-verify-sse-proxy/`).
 - `SessionLogManager._refresh_engine_data` keeps `except Exception` around the injected `_engine_metrics_source` callback during final sync.
 - Never hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.
 - Keep `docs/models.md` tables and `notebooks/colab_serve.ipynb` `MODEL_SLUG` synced via `scripts/sync_profiles.py`.
@@ -100,3 +101,4 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 - Connect entrypoints (`src/colab_llm/client_config_cli.py`, `src/colab_llm/notebook_ui.py`, `docs/clients.md`) default to `--client all`.
 - Short links on `links.samuele.lol`: `/colab` (repo) and `/runcolab` (open `colab_serve.ipynb` in Colab).
 - Project write-up URL: `https://samuele.lol/writing/colab-run-llm/`.
+- `ensure_strata_tokenizer()` keeps untouched raw HF tokenizer files under `data_dir / "models" / family_slug / "tokenizer"` because Strata 0.2.35 `qwen4_tokenizer_raw()` checks pinned file size and SHA-256.
