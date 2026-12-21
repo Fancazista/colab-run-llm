@@ -1,4 +1,4 @@
-"""Config generators and atomic updaters for pi, Hermes Agent, and DeepSeek Harness."""
+"""Config generators and atomic updaters for pi, Hermes Agent, DeepSeek Harness, and Claude Code."""
 
 from __future__ import annotations
 

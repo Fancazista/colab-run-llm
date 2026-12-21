@@ -63,6 +63,8 @@ Key flags:
 | `--gpu {T4,L4,A100,H100}` | *(required)* | Strict GPU allowlist (prevents silent fallback to `A100`). |
 | `--mode {single,parallel}` | `single` | Concurrency mode. |
 | `--engine {llama.cpp,strata}` | `llama.cpp` | Inference backend. |
+| `--strata-version <ver>` | `latest` | Strata release version to install/use (Strata only). |
+| `--llama-release-tag <tag>` | `cached_or_latest` | `llama.cpp` release tag to fetch or reuse. |
 | `--vision {on,off}` | `on` | Include `--mmproj` (`llama.cpp`) or `--vision on` (Strata). |
 | `--control-vector {on,off}` | `on` | Include control vector (`llama.cpp` only). |
 | `--backend-sampling {on,off}` | `on` | Enable `--backend-sampling` (`llama.cpp` only). |
@@ -80,7 +82,7 @@ Key flags:
 | `--repo-url` / `--repo-ref` | `main` | Git repository and branch/tag cloned on the remote VM. |
 | `--dry-run` | `false` | Validate locally and print the exact `colab run` command JSON. |
 | `--out <path>` | *(stdout only)* | Write JSON output to a file in addition to printing stdout. |
-| `--out-dir <dir>` | *(stdout only)* | Write JSON output to `<dir>/<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json`. |
+| `--out-dir <dir>` | *(stdout only)* | Write JSON output to `<dir>/<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json` (dots stripped from `<engine>`, e.g. `llama.cpp` → `llamacpp`). |
 
 Strata A/B override example (with `--env HF_TOKEN` read from local `os.environ` and secret-masked in `--dry-run`, logs, and JSON output):
 
