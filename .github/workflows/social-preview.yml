@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   social-preview:
@@ -27,7 +28,9 @@ jobs:
       - name: Generate assets/social-preview.png
         run: uv run scripts/generate_social_preview.py
 
-      - name: Commit updated image if changed
+      - name: Open PR with updated image if changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if git diff --quiet assets/social-preview.png; then
             echo "assets/social-preview.png is already up to date."
@@ -36,5 +39,17 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add assets/social-preview.png
-          git commit -m "chore: regenerate social preview image [skip ci]"
-          git push
+          git commit -m "chore: regenerate social preview image"
+          git push --force origin HEAD:automation/social-preview
+
+          existing="$(gh pr list --head automation/social-preview --state open --json number --jq 'length')"
+          if [ "$existing" = "0" ]; then
+            gh pr create \
+              --base main \
+              --head automation/social-preview \
+              --title "chore: regenerate social preview image" \
+              --body "Automated update of \`assets/social-preview.png\`.
+
+          If the \`test\` check did not auto-start (GitHub suppresses \`pull_request\` events created by \`GITHUB_TOKEN\`), run:
+          \`gh workflow run test.yml --ref automation/social-preview\`"
+          fi
