@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: write
   pull-requests: write
 
@@ -48,8 +49,6 @@ jobs:
               --base main \
               --head automation/social-preview \
               --title "chore: regenerate social preview image" \
-              --body "Automated update of \`assets/social-preview.png\`.
-
-          If the \`test\` check did not auto-start (GitHub suppresses \`pull_request\` events created by \`GITHUB_TOKEN\`), run:
-          \`gh workflow run test.yml --ref automation/social-preview\`"
+              --body "Automated update of \`assets/social-preview.png\`. The \`test\` check is dispatched automatically via \`workflow_dispatch\`."
           fi
+          gh workflow run test.yml --ref automation/social-preview
