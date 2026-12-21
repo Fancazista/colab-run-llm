@@ -9,7 +9,8 @@ Client config updater writes atomic configuration updates for `pi`, Hermes Agent
 - `client-dsh` updates `~/.dsh/.credentials.yaml` and `profiles/{web,desktop}/cordis.patch.yml` under `--dsh-home` (or `$DSH_HOME`).
 - `client-claude` updates `~/.claude/settings.json` (or `--claude-settings`) with `ANTHROPIC_BASE_URL` (no `/v1`), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`, and default tier model env vars.
 - `client-connect-scripts` confirms `scripts/connect.sh` and `scripts/connect.ps1` install `uv` if missing and invoke `colab-llm-connect` from the GitHub archive tarball (no `git` required).
-- `client-profile-caps` loads vision, reasoning, and per-thinking-level sampling metadata from `--profile <owner>/<model>`.
+- `client-profile-caps` loads vision, reasoning, and per-thinking-level sampling metadata from `--profile <owner>/<model>` (passing `thinking_level_map` and `sampling_by_thinking_level` to `pi` via `update_pi_models_json`, not `dsh`).
+- `client-remote-config-autofetch` fetches `GET <url>/v1/colab-config` (using `--config-key` or `--api-key`) when `--model` or `--ctx` are omitted, with explicit CLI flags overriding fetched values.
 
 ## How to get to it (user POV)
 
@@ -21,6 +22,7 @@ Client config updater writes atomic configuration updates for `pi`, Hermes Agent
 Preconditions:
 
 - Create a disposable directory `TMP_HOME="$(mktemp -d)"` so the user's real `~/.pi`, `~/.hermes`, `~/.dsh`, and `~/.claude` are never touched.
+- Define `EVIDENCE_DIR` outside the repo and run commands in Git Bash / a POSIX shell (PowerShell 5.1 does not support `env -u`).
 - Working directory is the repository root.
 
 - **Update all clients (isolated home).** Run `env -u DSH_HOME HOME="$TMP_HOME" USERPROFILE="$TMP_HOME" uv run --no-project --with pyyaml scripts/update_clients.py --url "https://example.trycloudflare.com" --api-key "verify-key-123" --model "ista-daslab/qwen4-35b-a3b-gsq-rco" --ctx 131072 --profile "ista-daslab/qwen4-35b-a3b-gsq-rco" --dsh-home "$TMP_HOME/.dsh" --claude-settings "$TMP_HOME/.claude/settings.json"`. Exit code `0` and stdout lists updated `pi`, Hermes, DSH, and Claude Code paths inside `$TMP_HOME`.
