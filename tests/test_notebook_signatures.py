@@ -348,3 +348,43 @@ def test_notebook_cell_cleanups_and_empty_outputs() -> None:
     assert "prewarm_ple_page_cache" not in cell4
     assert "compute_autotune_decision" not in cell4
     assert '_use_warmup = "--no-warmup" not in server_cmd' in cell4
+
+
+def test_notebook_wires_tunnel_config_and_redaction() -> None:
+    cell2 = _cell_source_containing("#@title Cell 2")
+    cell3 = _cell_source_containing("#@title Cell 3")
+    cell4 = _cell_source_containing("#@title Cell 4")
+    cell5 = _cell_source_containing("#@title Cell 5")
+
+    assert "secrets.all_redacted()" in cell2
+    assert "Tunnel mode: named" in cell2
+    assert "Tunnel mode: quick" in cell2
+    for cell in (cell3, cell4, cell5):
+        assert "start_tunnel(" in cell
+        assert "start_quick_tunnel" not in cell
+    assert "verify_or_restart_tunnel(" in cell4
+    assert "config_api_key=secrets.config_api_key" in cell4
+    assert "tunnel_mode=secrets.tunnel.mode" in cell4
+    assert "proxy.set_runtime_config(" in cell4
+    assert "proxy.set_runtime_config(" in cell5
+    assert "on_tunnel_restart=_on_tunnel_restart" in cell5
+
+
+def test_ready_card_persistent_badge() -> None:
+    from colab_llm.notebook_ui import render_ready_card_html
+
+    common = {
+        "tunnel_url": "https://llm.example.com",
+        "api_key_display": "sk-test",
+        "api_key_is_masked": False,
+        "model_id": "owner/model",
+        "ctx_per_slot": 65536,
+        "engine": "llama.cpp",
+        "update_clients_cmd": "uv run scripts/update_clients.py",
+        "pi_snippet": "{}",
+        "hermes_snippet": "model: {}",
+        "dsh_snippet": "providers: {}",
+        "claude_snippet": "{}",
+    }
+    assert "persistent" not in render_ready_card_html(**common, tunnel_mode="quick")
+    assert "persistent" in render_ready_card_html(**common, tunnel_mode="named")

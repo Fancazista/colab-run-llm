@@ -802,3 +802,39 @@ def test_resolve_engine_auto_and_explicit() -> None:
     bad_engine: Any = "bad"
     with pytest.raises(ValueError, match="ENGINE must be"):
         resolve_engine("unsloth/medgemma-2-e4b-it", t4, "single", PROFILES_DIR, bad_engine)
+
+
+def test_build_runtime_config_returns_non_secret_metadata() -> None:
+    from colab_llm.profiles import build_runtime_config
+
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    prof = resolve_profile("unsloth/medgemma-2-e4b-it", t4, "single", PROFILES_DIR)
+    cfg = build_runtime_config(
+        prof,
+        engine="llama.cpp",
+        gpu_tier=t4.tier,
+        mode="single",
+        base_url="https://llm.example.com/",
+        chat_ui_enabled=False,
+    )
+    assert cfg["schema_version"] == 1
+    assert cfg["status"] == "ready"
+    assert cfg["base_url"] == "https://llm.example.com"
+    assert cfg["openai_base_url"] == "https://llm.example.com/v1"
+    assert cfg["model"] == prof.model_id
+    assert cfg["engine"] == "llama.cpp"
+    assert cfg["gpu_tier"] == "t4_16gb"
+    assert cfg["mode"] == "single"
+    assert cfg["context_window"] == prof.ctx_per_slot
+    assert cfg["parallel"] == prof.parallel
+    assert cfg["chat_ui_enabled"] is False
+    assert set(cfg["reasoning"].keys()) == {
+        "supported",
+        "thinking_format",
+        "level_map",
+        "budget_field",
+        "sampling_by_thinking_level",
+    }
+    assert "api_key" not in cfg
+    assert "hf_token" not in cfg
+    assert "cf_tunnel_token" not in cfg
