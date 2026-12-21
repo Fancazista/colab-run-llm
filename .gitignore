@@ -7,6 +7,7 @@
 !.agents/skills/strata/
 !.agents/skills/verify-colab-run-llm/
 !.agents/skills/formal-verify-sse-proxy/
+!.agents/skills/formal-verify-tunnel-lifecycle/
 # Local notes & planning workspace
 /notes/
 /notes/plans/
