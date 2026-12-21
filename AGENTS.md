@@ -95,6 +95,7 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 - Keep end-user setup flows zero-clone and free of pre-installed `python`/`git`/`uv` prerequisites by bootstrapping `uv` and delegating to `colab-llm-connect` rather than duplicating logic in standalone native scripts.
 - Default connect commands and docs to `--client all` instead of a single client like `claude`.
 - Commit changes only when explicitly requested, after verification passes.
+- Never commit directly to `main`; route changes through feature branches and pull requests (repo owner/admin included).
 
 ## Learned Workspace Facts
 
@@ -105,3 +106,4 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 - Short links on `links.samuele.lol`: `/colab` (repo) and `/runcolab` (open `colab_serve.ipynb` in Colab).
 - Project write-up URL: `https://samuele.lol/writing/colab-run-llm/`.
 - `ensure_strata_tokenizer()` keeps untouched raw HF tokenizer files under `data_dir / "models" / family_slug / "tokenizer"` because Strata 0.2.35 `qwen4_tokenizer_raw()` checks pinned file size and SHA-256.
+- `src/colab_llm/client_config_cli.py` auto-fetches `model`, `context_window`, `max_tokens`, `vision`, and `reasoning` from `GET <url>/v1/colab-config` (Bearer `<config_key or api_key>`) when `--model` or `--ctx` is omitted; `/v1/colab-config` never returns `LLM_API_KEY`, so `--api-key` stays required.
