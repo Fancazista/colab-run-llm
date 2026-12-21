@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import queue
 import re
 import socket
@@ -13,10 +14,11 @@ import time
 import urllib.parse
 import urllib.request
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from colab_llm.secrets_mgr import TunnelConfig, redact
 from colab_llm.server import HttpGetFn, _default_http_get
 
 _TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
@@ -37,6 +39,113 @@ def build_cloudflared_cmd(cloudflared_bin: Path, local_port: int = 8080) -> list
         f"http://127.0.0.1:{local_port}",
         "--no-autoupdate",
     ]
+
+
+def build_named_tunnel_cmd(cloudflared_bin: Path) -> list[str]:
+    """Build the remotely-managed Cloudflare Named Tunnel command (token via env)."""
+    return [str(cloudflared_bin), "tunnel", "run", "--no-autoupdate"]
+
+
+def build_named_tunnel_env(
+    tunnel_token: str,
+    base_env: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Build subprocess environment passing TUNNEL_TOKEN without CLI exposure."""
+    env = dict(os.environ if base_env is None else base_env)
+    env["TUNNEL_TOKEN"] = tunnel_token
+    return env
+
+
+def start_named_tunnel(
+    cloudflared_bin: Path,
+    tunnel_token: str,
+    tunnel_url: str,
+    *,
+    startup_grace_s: float = 1.5,
+    log_path: Path | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[subprocess.Popen, str]:
+    """Start a remotely-managed Named Tunnel and return its process and fixed URL."""
+    cmd = build_named_tunnel_cmd(cloudflared_bin)
+    env = build_named_tunnel_env(tunnel_token)
+    proc = subprocess.Popen(
+        cmd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    tail_lines: deque[str] = deque(maxlen=10)
+
+    def _drain_named_stdout(
+        p: subprocess.Popen = proc,
+        tail: deque[str] = tail_lines,
+    ) -> None:
+        log_fh = None
+        try:
+            if log_path is not None:
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                log_fh = log_path.open("a", encoding="utf-8")
+            assert p.stdout is not None
+            for line in iter(p.stdout.readline, ""):
+                safe_line = redact(line, [tunnel_token])
+                if log_fh is not None:
+                    log_fh.write(safe_line)
+                    log_fh.flush()
+                stripped = safe_line.strip()
+                if stripped:
+                    tail.append(stripped)
+        finally:
+            if log_fh is not None:
+                log_fh.close()
+
+    threading.Thread(target=_drain_named_stdout, daemon=True).start()
+    if startup_grace_s > 0:
+        sleep_fn(startup_grace_s)
+    if proc.poll() is not None:
+        tail_text = " | ".join(tail_lines)
+        msg = f"cloudflared named tunnel exited early with code {proc.returncode}"
+        if tail_text:
+            msg += f": {tail_text}"
+        raise RuntimeError(msg)
+    return proc, tunnel_url.rstrip("/")
+
+
+def start_tunnel(
+    cloudflared_bin: Path,
+    local_port: int = 8080,
+    tunnel_config: TunnelConfig | None = None,
+    *,
+    timeout_s: float = 45.0,
+    log_path: Path | None = None,
+    max_attempts: int = 3,
+    retry_delay_s: float = 2.0,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    startup_grace_s: float = 1.5,
+) -> tuple[subprocess.Popen, str]:
+    """Start either a Quick Tunnel (default) or a remotely-managed Named Tunnel."""
+    if tunnel_config is not None and tunnel_config.mode == "named":
+        if not tunnel_config.token or not tunnel_config.url:
+            raise ValueError("Named tunnel config requires both token and url.")
+        return start_named_tunnel(
+            cloudflared_bin,
+            tunnel_token=tunnel_config.token,
+            tunnel_url=tunnel_config.url,
+            startup_grace_s=startup_grace_s,
+            log_path=log_path,
+            sleep_fn=sleep_fn,
+        )
+    return start_quick_tunnel(
+        cloudflared_bin,
+        local_port=local_port,
+        timeout_s=timeout_s,
+        log_path=log_path,
+        max_attempts=max_attempts,
+        retry_delay_s=retry_delay_s,
+        sleep_fn=sleep_fn,
+    )
 
 
 def start_quick_tunnel(
@@ -270,6 +379,9 @@ def verify_or_restart_quick_tunnel(
             process=new_proc,
         )
         return new_proc, new_url, payload
+
+
+verify_or_restart_tunnel = verify_or_restart_quick_tunnel
 
 
 class SessionWatchdog:

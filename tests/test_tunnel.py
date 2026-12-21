@@ -3,13 +3,19 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from colab_llm.secrets_mgr import TunnelConfig
 from colab_llm.tunnel import (
     SessionWatchdog,
     _doh_resolve_a,
     build_cloudflared_cmd,
+    build_named_tunnel_cmd,
+    build_named_tunnel_env,
     extract_trycloudflare_url,
+    start_named_tunnel,
     start_quick_tunnel,
+    start_tunnel,
     verify_or_restart_quick_tunnel,
+    verify_or_restart_tunnel,
     verify_tunnel_auth,
 )
 
@@ -387,3 +393,89 @@ def test_doh_resolve_a_parses_cloudflare_json(monkeypatch: pytest.MonkeyPatch):
         "colab_llm.tunnel.urllib.request.urlopen", lambda req, timeout=5.0: _FakeResp()
     )
     assert _doh_resolve_a("demo.trycloudflare.com") == "104.16.1.2"
+
+
+def test_build_named_tunnel_cmd_and_env_keep_token_out_of_argv():
+    cmd = build_named_tunnel_cmd(Path("/usr/local/bin/cloudflared"))
+    assert cmd == [str(Path("/usr/local/bin/cloudflared")), "tunnel", "run", "--no-autoupdate"]
+    env = build_named_tunnel_env("secret-cf-token", base_env={"PATH": "/bin"})
+    assert env["TUNNEL_TOKEN"] == "secret-cf-token"
+    assert env["PATH"] == "/bin"
+    assert "secret-cf-token" not in " ".join(cmd)
+
+
+def test_start_named_tunnel_redacts_token_in_log_and_returns_fixed_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import io
+    import time
+
+    log_file = tmp_path / "named.log"
+    captured: dict[str, object] = {}
+
+    class _FakeProc:
+        def __init__(self) -> None:
+            self.stdout = io.StringIO("INF connecting with secret-cf-token\nINF Registered\n")
+            self.returncode = None
+
+        def poll(self):
+            return None
+
+    def fake_popen(cmd, env=None, **kw):
+        captured["cmd"] = cmd
+        captured["env"] = env
+        return _FakeProc()
+
+    monkeypatch.setattr("colab_llm.tunnel.subprocess.Popen", fake_popen)
+    proc, url = start_named_tunnel(
+        Path("/bin/cloudflared"),
+        tunnel_token="secret-cf-token",
+        tunnel_url="https://llm.example.com/",
+        startup_grace_s=0.0,
+        log_path=log_file,
+    )
+    assert proc is not None
+    assert url == "https://llm.example.com"
+    assert "secret-cf-token" not in " ".join(captured["cmd"])  # type: ignore[arg-type]
+    assert captured["env"]["TUNNEL_TOKEN"] == "secret-cf-token"  # type: ignore[index]
+
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if log_file.exists() and "Registered" in log_file.read_text(encoding="utf-8"):
+            break
+        time.sleep(0.02)
+    logged = log_file.read_text(encoding="utf-8")
+    assert "secret-cf-token" not in logged
+    assert "***REDACTED***" in logged
+
+
+def test_start_tunnel_dispatches_named_and_quick(monkeypatch: pytest.MonkeyPatch):
+    named_calls: list[tuple[str, str]] = []
+    quick_calls: list[int] = []
+
+    def fake_named(bin_path, *, tunnel_token, tunnel_url, **kw):
+        named_calls.append((tunnel_token, tunnel_url))
+        return MagicMock(), tunnel_url
+
+    def fake_quick(bin_path, *, local_port, **kw):
+        quick_calls.append(local_port)
+        return MagicMock(), "https://rand.trycloudflare.com"
+
+    monkeypatch.setattr("colab_llm.tunnel.start_named_tunnel", fake_named)
+    monkeypatch.setattr("colab_llm.tunnel.start_quick_tunnel", fake_quick)
+
+    _, named_url = start_tunnel(
+        Path("/bin/cloudflared"),
+        local_port=18081,
+        tunnel_config=TunnelConfig(mode="named", url="https://llm.example.com", token="tok"),
+    )
+    _, quick_url = start_tunnel(
+        Path("/bin/cloudflared"),
+        local_port=18081,
+        tunnel_config=TunnelConfig(mode="quick"),
+    )
+    assert named_url == "https://llm.example.com"
+    assert quick_url == "https://rand.trycloudflare.com"
+    assert named_calls == [("tok", "https://llm.example.com")]
+    assert quick_calls == [18081]
+    assert verify_or_restart_tunnel is verify_or_restart_quick_tunnel

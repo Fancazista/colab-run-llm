@@ -388,6 +388,8 @@ class KeepaliveProxyServer:
         inject_include_usage: bool = True,
         max_input_tokens: int | None = None,
         chat_ui_html: bytes | None = None,
+        runtime_config: dict[str, Any] | None = None,
+        config_api_key: str | None = None,
     ) -> None:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
@@ -402,9 +404,17 @@ class KeepaliveProxyServer:
         self._inject_include_usage = inject_include_usage
         self._max_input_tokens = max_input_tokens
         self._chat_ui_html = chat_ui_html
+        self._runtime_config: dict[str, Any] | None = (
+            dict(runtime_config) if runtime_config is not None else None
+        )
+        self._config_api_key = config_api_key
         self._log_lock = threading.Lock()
         self._server: _ReusableThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
+
+    def set_runtime_config(self, config: dict[str, Any] | None) -> None:
+        """Atomically replace the JSON payload served at GET/HEAD /v1/colab-config."""
+        self._runtime_config = dict(config) if config is not None else None
 
     def _emit_request_metrics(self, record: dict[str, Any]) -> None:
         if self._on_request_metrics is not None:
@@ -506,6 +516,30 @@ class KeepaliveProxyServer:
                     self.wfile.write(payload)
                     self.wfile.flush()
 
+            def _send_runtime_config(self) -> None:
+                expected_key = proxy._config_api_key or proxy._api_key
+                if not expected_key or not _is_valid_bearer(
+                    self.headers.get("Authorization"), expected_key
+                ):
+                    proxy._emit_event(
+                        "auth_failed", {"method": self.command, "path": "/v1/colab-config"}
+                    )
+                    self._send_json_error(401, "Invalid API key", "authentication_error")
+                    return
+                payload = json.dumps(proxy._runtime_config, separators=(",", ":")).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(len(payload)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                if self.command.upper() != "HEAD":
+                    self.wfile.write(payload)
+                    self.wfile.flush()
+
             def _handle(self) -> None:
                 body = self._read_request_body()
                 endpoint = urlsplit(self.path).path
@@ -515,6 +549,13 @@ class KeepaliveProxyServer:
                     and endpoint in ("/", "/chat")
                 ):
                     self._send_chat_ui()
+                    return
+                if (
+                    proxy._runtime_config is not None
+                    and self.command.upper() in ("GET", "HEAD")
+                    and endpoint == "/v1/colab-config"
+                ):
+                    self._send_runtime_config()
                     return
                 if (
                     proxy._max_input_tokens is not None

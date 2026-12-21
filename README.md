@@ -76,6 +76,7 @@ curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scrip
 | Guide | What it covers |
 | :--- | :--- |
 | [Architecture](docs/architecture.md) | System diagram, `KeepaliveProxyServer`, fast startup, tunnel DoH verification, redaction, auto-tuning. |
+| [Tunnels and config discovery](docs/tunnels.md) | Default Quick Tunnel, opt-in Persistent Named Tunnel setup, Colab Secrets, and `/v1/colab-config`. |
 | [Engines and notebook cells](docs/engines.md) | `llama.cpp` vs Strata, compatible profiles, `strata:` schema, Cell 0 through Cell 7. |
 | [Models and GPU profiles](docs/models.md) | Auto-generated table of all 21 included models and per-tier VRAM/context configs. |
 | [Client configuration](docs/clients.md) | Configuring Claude Code, `pi`, Hermes Agent, DeepSeek Harness (`dsh`), and OpenAI SDKs. |

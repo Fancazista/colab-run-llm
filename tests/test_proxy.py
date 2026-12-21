@@ -1421,3 +1421,124 @@ def test_abortable_http_connection_closes_socket_when_aborted_during_connect(
     with pytest.raises(OSError, match="before connect"):
         conn.connect()
     assert not called_before
+
+
+def test_runtime_config_endpoint_requires_auth_and_updates_atomically() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_port=0,
+        api_key="session-key",
+        runtime_config={
+            "schema_version": 1,
+            "model": "qwen/qwen3-32b",
+            "context_window": 65536,
+            "base_url": "https://old.trycloudflare.com",
+        },
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request("GET", "/v1/colab-config")
+        resp = conn.getresponse()
+        assert resp.status == 401
+        resp.read()
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request("GET", "/v1/colab-config", headers={"Authorization": "Bearer wrong"})
+        resp = conn.getresponse()
+        assert resp.status == 401
+        resp.read()
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request("GET", "/v1/colab-config", headers={"Authorization": "Bearer session-key"})
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert resp.getheader("Cache-Control") == "no-store"
+        assert resp.getheader("X-Content-Type-Options") == "nosniff"
+        body = json.loads(resp.read().decode("utf-8"))
+        conn.close()
+        assert body["model"] == "qwen/qwen3-32b"
+        assert body["base_url"] == "https://old.trycloudflare.com"
+        assert "session-key" not in json.dumps(body)
+
+        proxy.set_runtime_config(
+            {
+                "schema_version": 1,
+                "model": "qwen/qwen3-32b",
+                "context_window": 65536,
+                "base_url": "https://new.trycloudflare.com",
+            }
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request("HEAD", "/v1/colab-config", headers={"Authorization": "Bearer session-key"})
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert resp.read() == b""
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request("GET", "/v1/colab-config", headers={"Authorization": "Bearer session-key"})
+        resp = conn.getresponse()
+        updated = json.loads(resp.read().decode("utf-8"))
+        conn.close()
+        assert updated["base_url"] == "https://new.trycloudflare.com"
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2.0)
+
+
+def test_runtime_config_endpoint_prefers_config_api_key_and_fails_closed_when_empty() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy_scoped = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_port=0,
+        api_key="session-key",
+        config_api_key="config-only-key",
+        runtime_config={"schema_version": 1, "model": "demo/model"},
+    )
+    proxy_empty = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_port=0,
+        api_key="",
+        config_api_key=None,
+        runtime_config={"schema_version": 1, "model": "demo/model"},
+    )
+    proxy_scoped.start()
+    proxy_empty.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy_scoped.port, timeout=5.0)
+        conn.request("GET", "/v1/colab-config", headers={"Authorization": "Bearer session-key"})
+        resp = conn.getresponse()
+        assert resp.status == 401
+        resp.read()
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy_scoped.port, timeout=5.0)
+        conn.request("GET", "/v1/colab-config", headers={"Authorization": "Bearer config-only-key"})
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert json.loads(resp.read().decode("utf-8"))["model"] == "demo/model"
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy_empty.port, timeout=5.0)
+        conn.request("GET", "/v1/colab-config")
+        resp = conn.getresponse()
+        assert resp.status == 401
+        resp.read()
+        conn.close()
+    finally:
+        proxy_scoped.stop()
+        proxy_empty.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2.0)

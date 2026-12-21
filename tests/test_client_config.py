@@ -532,3 +532,73 @@ def test_client_config_cli_and_connect_scripts_contract(
         assert "archive/refs/heads/main.tar.gz" in text
         assert "colab-llm-connect" in text
         assert "astral.sh/uv/install" in text
+
+
+def test_connect_cli_autofetches_runtime_config_and_allows_overrides(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from colab_llm.client_config_cli import main as cli_main
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    seen_auth: list[str] = []
+
+    def fake_fetch(base_url: str, bearer_token: str, timeout_s: float = 15.0):
+        seen_auth.append(bearer_token)
+        return {
+            "schema_version": 1,
+            "model": "qwen/qwen3-32b",
+            "context_window": 98304,
+            "max_tokens": 16384,
+            "vision": True,
+            "reasoning": {
+                "supported": True,
+                "thinking_format": "openai",
+                "level_map": {"off": "none", "low": "low"},
+                "budget_field": "thinking_budget_tokens",
+                "sampling_by_thinking_level": {"low": {"temperature": 0.4}},
+            },
+        }
+
+    monkeypatch.setattr("colab_llm.client_config_cli._fetch_remote_runtime_config", fake_fetch)
+
+    rc = cli_main(
+        [
+            "--url",
+            "https://llm.example.com",
+            "--api-key",
+            "sk-main",
+            "--config-key",
+            "sk-cfg",
+            "--client",
+            "pi",
+        ]
+    )
+    assert rc == 0
+    assert seen_auth == ["sk-cfg"]
+    pi_data = json.loads((tmp_path / ".pi" / "agent" / "models.json").read_text(encoding="utf-8"))
+    model = pi_data["providers"]["colab-llm"]["models"][0]
+    assert model["id"] == "qwen/qwen3-32b"
+    assert model["contextWindow"] == 98304
+    assert model["maxTokens"] == 16384
+    assert model["input"] == ["text", "image"]
+    assert model["thinkingLevelMap"] == {"off": "none", "low": "low"}
+    assert model["samplingParamsByThinkingLevel"] == {"low": {"temperature": 0.4}}
+
+    rc2 = cli_main(
+        [
+            "--url",
+            "https://llm.example.com",
+            "--api-key",
+            "sk-main",
+            "--model",
+            "override/model",
+            "--client",
+            "pi",
+        ]
+    )
+    assert rc2 == 0
+    assert seen_auth == ["sk-cfg", "sk-main"]
+    pi_data2 = json.loads((tmp_path / ".pi" / "agent" / "models.json").read_text(encoding="utf-8"))
+    assert pi_data2["providers"]["colab-llm"]["models"][0]["id"] == "override/model"
+    assert pi_data2["providers"]["colab-llm"]["models"][0]["contextWindow"] == 98304

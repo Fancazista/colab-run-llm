@@ -375,3 +375,43 @@ def _resolve_strata(
         ),
         **_common_profile_fields(model_slug, data),
     )
+
+
+def build_runtime_config(
+    profile: ResolvedProfile,
+    *,
+    engine: Engine,
+    gpu_tier: str,
+    mode: Mode,
+    base_url: str,
+    chat_ui_enabled: bool,
+) -> dict[str, Any]:
+    """Build a JSON-safe, non-secret runtime config payload for /v1/colab-config."""
+    clean_root = base_url.strip().rstrip("/")
+    ctx_window = int(profile.ctx_per_slot)
+    max_tokens = min(32768, max(1024, ctx_window // 2))
+    return {
+        "schema_version": 1,
+        "status": "ready",
+        "base_url": clean_root,
+        "openai_base_url": f"{clean_root}/v1",
+        "model": profile.model_id,
+        "engine": engine,
+        "gpu_tier": gpu_tier,
+        "mode": mode,
+        "context_window": ctx_window,
+        "parallel": int(profile.parallel),
+        "max_tokens": max_tokens,
+        "vision": bool(profile.has_vision),
+        "reasoning": {
+            "supported": bool(profile.reasoning_supported),
+            "thinking_format": profile.reasoning_thinking_format,
+            "level_map": dict(profile.reasoning_level_map),
+            "budget_field": profile.reasoning_budget_field,
+            "sampling_by_thinking_level": {
+                str(lvl): dict(params) for lvl, params in profile.sampling_by_thinking_level.items()
+            },
+        },
+        "sampling": dict(profile.sampling),
+        "chat_ui_enabled": bool(chat_ui_enabled),
+    }

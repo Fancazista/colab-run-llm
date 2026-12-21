@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import uuid
+from typing import Literal
 
 
 def _copy_button(value: str, label: str = "copy") -> str:
@@ -27,6 +28,7 @@ def render_ready_card_html(
     claude_snippet: str,
     chat_url: str | None = None,
     api_key_secret: str | None = None,
+    tunnel_mode: Literal["quick", "named"] = "quick",
 ) -> str:
     """Render a flat dual-theme Ready Card with per-field copy buttons."""
     root = tunnel_url.rstrip("/")
@@ -64,6 +66,7 @@ def render_ready_card_html(
         if can_reveal
         else ""
     )
+    tunnel_badge_html = " &middot; persistent" if tunnel_mode == "named" else ""
 
     key_note = (
         "Hidden on screen. Click reveal to view, or copy to copy the real key."
@@ -237,7 +240,7 @@ def render_ready_card_html(
   <div class="cr-head">
     <div>
       <div class="cr-title">ready to chat</div>
-      <div class="cr-meta">{e(model_id)} &middot; {e(engine)} &middot; {ctx_per_slot:,} tokens</div>
+      <div class="cr-meta">{e(model_id)} &middot; {e(engine)} &middot; {ctx_per_slot:,} tokens{tunnel_badge_html}</div>
     </div>
     <a class="cr-open" href="{e(effective_chat_url, quote=True)}" target="_blank" rel="noopener noreferrer">open web chat</a>
   </div>
