@@ -272,7 +272,7 @@ def render_ready_card_html(
     <pre>{e(sh_display_cmd)}</pre>
     <div class="cr-snip-head"><span>windows powershell (no clone needed)</span>{_copy_button(ps_copy_cmd)}</div>
     <pre>{e(ps_display_cmd)}</pre>
-    <p class="cr-p">Change <code>claude</code> to <code>pi</code>, <code>hermes</code>, <code>dsh</code>, or <code>all</code>.</p>
+    <p class="cr-p">Change <code>all</code> to <code>claude</code>, <code>pi</code>, <code>hermes</code>, or <code>dsh</code>.</p>
   </details>
 
   <details>
