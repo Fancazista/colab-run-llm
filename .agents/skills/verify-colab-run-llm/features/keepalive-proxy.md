@@ -13,6 +13,7 @@ Keepalive SSE proxy sits between `cloudflared` and the inference engine on `127.
 - `proxy-sse-upstream-error` emits a `data: {"error": {"message": "...", "type": "upstream_error"}}` SSE event before closing when the upstream fails or refuses connection, instead of returning an empty `200 OK` stream.
 - `proxy-abort-before-connect` checks `abort_event.is_set()` before `conn.request()` in `_fetch_upstream` and re-checks before and after `socket.create_connection()` inside `_AbortableHTTPConnection.connect()`. Disconnecting before the worker connects skips upstream completely without leaking a socket. Formally checked by `.agents/skills/formal-verify-sse-proxy/`.
 - `proxy-chat-ui` serves the optional zero-dependency HTML chat page on `GET`/`HEAD` `/` and `/chat` with `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, strict CSP (`connect-src 'self'`), and no embedded API key. Setting `ENABLE_CHAT_UI = False` in Cell 1 passes `chat_ui_html=None`, leaving `/` transparent to the upstream engine.
+- `proxy-colab-config` serves `GET`/`HEAD /v1/colab-config` directly from `KeepaliveProxyServer` (never forwarded upstream) with fail-closed Bearer auth (`COLAB_CONFIG_KEY` or `api_key`), `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and atomic updates via `set_runtime_config()`.
 
 ## How to get to it (user POV)
 
@@ -28,7 +29,7 @@ Preconditions:
 - `EVIDENCE_DIR` is created outside the repo.
 
 - **Run isolated proxy harness.** Run `uv run --no-project --with pyyaml --with jsonschema python .agents/skills/verify-colab-run-llm/scripts/verify_proxy.py --evidence-dir "$EVIDENCE_DIR/keepalive-proxy"`. Exit code `0` and stdout prints JSON with `"passed": true`.
-- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true` and all 8 `checks.*` entries passing: `checks.auth_unauthenticated_sse.status: 401`, `checks.transparent_models.status: 200`, `checks.sse_keepalive` (`keepalive_count >= 1`, `has_done: true`), `checks.anthropic_messages_sse` (`unauth_status: 401`, `status: 200`, `keepalive_count >= 1`, `has_message_stop: true`), `checks.max_input_tokens_413.status: 413`, `checks.log_redaction.api_key_leaked: false`, `checks.chat_ui_root.ok: true`, and `checks.upstream_refused_sse_error.ok: true`.
+- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true` and all 9 `checks.*` entries passing: `checks.auth_unauthenticated_sse.status: 401`, `checks.transparent_models.status: 200`, `checks.sse_keepalive` (`keepalive_count >= 1`, `has_done: true`), `checks.anthropic_messages_sse` (`unauth_status: 401`, `status: 200`, `keepalive_count >= 1`, `has_message_stop: true`, `stream_options_absent: true`), `checks.colab_config` (`unauth_status: 401`, `wrong_key_status: 401`, `status: 200`, `head_status: 200`, `updated_base_url: "https://updated.example.com"`, `secret_leaked: false`), `checks.max_input_tokens_413.status: 413`, `checks.log_redaction.api_key_leaked: false`, `checks.chat_ui_root.ok: true`, and `checks.upstream_refused_sse_error.ok: true`.
 - **Confirm cleanup.** Verify `report.json` and `proxy-events.jsonl` remain in `$EVIDENCE_DIR/keepalive-proxy` after the script exits, and no listener remains on `report.proxy_port` or `report.upstream_port`.
 
 ## Gotchas

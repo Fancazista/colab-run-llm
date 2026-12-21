@@ -1,10 +1,10 @@
 # Profile sync and schema validation
 
-Profile sync ensures every model YAML under `profiles/<owner>/<model>.yaml` conforms to `profiles/schema.json` and stays synchronized with `docs/models.md` model tables, `README.md` profile and GPU-tier counts, `notebooks/colab_serve.ipynb` (`MODEL_SLUG`), and `assets/social-preview.png`.
+Profile sync ensures every model YAML under `profiles/<owner>/<model>.yaml` stays synchronized with `docs/models.md` model tables, `README.md` profile and GPU-tier counts, and `notebooks/colab_serve.ipynb` (`MODEL_SLUG`). Schema validation runs separately in `src/colab_llm/profiles.py` / `tests/test_profiles.py`, and `assets/social-preview.png` is generated separately by `scripts/generate_social_preview.py`.
 
 ## Sub-features
 
-- `profile-sync-check` verifies `docs/models.md`, `README.md`, and `notebooks/colab_serve.ipynb` match `profiles/*/*.yaml` and `profiles/schema.json`.
+- `profile-sync-check` verifies `docs/models.md`, `README.md` counts, and `notebooks/colab_serve.ipynb` `MODEL_SLUG` match `profiles/*/*.yaml` and tier names from `profiles/schema.json`.
 - `profile-schema` validates all YAML profiles against `profiles/schema.json` (Draft 2020-12).
 - `profile-audit` enforces anti-OOM VRAM margins, no hardcoded dynamic autotune flags, and Strata compatibility rules.
 - `social-preview` renders a `1280x640` evergreen PNG matching `samuele.lol`'s OG layout from vendored `assets/fonts/`.

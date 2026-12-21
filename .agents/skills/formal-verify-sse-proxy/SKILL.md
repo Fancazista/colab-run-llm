@@ -17,11 +17,11 @@ Read every TLC result with the pstack `/statechart` skill so invariant violation
 - **Covered file:** `src/colab_llm/proxy.py`
   - `_is_valid_bearer` (lines 47-53)
   - `_AbortableHTTPConnection` (lines 351-370)
-  - `KeepaliveProxyServer._handle_sse_stream` (lines 546-734)
-  - `_abort_upstream` (lines 610-617)
-  - `_fetch_upstream` (lines 619-642)
+  - `KeepaliveProxyServer._handle_sse_stream` (lines 587-774)
+  - `_abort_upstream` (lines 651-658)
+  - `_fetch_upstream` (lines 660-683)
 - **Tool:** TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25
-- **sync_commit:** `fa8a47f675719a76fd500eeac72eff300ac58c1c`
+- **sync_commit:** `d5a4c378426b4b9dbb78568e4625f9fc70fa5c83`
 
 Move `sync_commit` forward **only** after confirming that `SseStreamProxy.tla` still matches `src/colab_llm/proxy.py` at the new commit and re-running the check.
 
@@ -39,7 +39,7 @@ Start with the sync check:
 uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py --check-sync
 ```
 
-If it prints `DRIFT`, inspect `git diff fa8a47f675719a76fd500eeac72eff300ac58c1c..HEAD -- src/colab_llm/proxy.py` and confirm whether the changed lines affect any modeled step before running TLC.
+If it prints `DRIFT`, inspect `git diff d5a4c378426b4b9dbb78568e4625f9fc70fa5c83..HEAD -- src/colab_llm/proxy.py` and confirm whether the changed lines affect any modeled step before running TLC.
 
 ## Commands
 
@@ -114,4 +114,4 @@ Not covered:
 - Multiple simultaneous requests contending on `llama-server` slots or `_log_lock`
 - OS-level TCP/socket semantics (`select.select`, `MSG_PEEK`, `sock.shutdown` raising/blocking during `conn.request`)
 - Actual Python `worker.join(timeout=1.0)` timing behavior or `cloudflared` buffering
-- Non-streaming transparent routes (`_handle_transparent`) and `_SseMetricsCollector` byte parsing
+- Non-streaming transparent routes (`_handle_transparent`), `/v1/colab-config` (`_send_runtime_config`), and `_SseMetricsCollector` byte parsing

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -9,11 +12,44 @@ import yaml
 
 from colab_llm.client_config import (
     DEFAULT_THINKING_LEVEL_MAP,
+    normalize_anthropic_base_url,
     update_claude_code_settings_json,
     update_dsh_config,
     update_hermes_config_yaml,
     update_pi_models_json,
 )
+
+
+def _fetch_remote_runtime_config(
+    base_url: str,
+    bearer_token: str,
+    timeout_s: float = 15.0,
+) -> dict[str, Any]:
+    root = normalize_anthropic_base_url(base_url)
+    url = f"{root}/v1/colab-config"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {bearer_token}",
+            "Accept": "application/json",
+            "User-Agent": "colab-run-llm/1.0",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            raw = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(
+            f"Failed to fetch {url}: HTTP {exc.code}. "
+            "Check --api-key / --config-key and ensure the Colab tunnel is running."
+        ) from exc
+    except (OSError, urllib.error.URLError) as exc:
+        raise SystemExit(f"Failed to fetch {url}: {exc}") from exc
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise SystemExit(f"Invalid JSON payload from {url}: expected an object.")
+    return data
 
 
 def _load_profile_capabilities(
@@ -69,12 +105,24 @@ def main(argv: list[str] | None = None) -> int:
             "DeepSeek Harness (~/.dsh/), and Claude Code (~/.claude/settings.json)."
         )
     )
+    parser.add_argument("--url", required=True, help="Cloudflare Tunnel URL (with or without /v1)")
+    parser.add_argument("--api-key", required=True, help="Session API key for the proxy/engine")
     parser.add_argument(
-        "--url", required=True, help="Cloudflare Quick Tunnel URL (with or without /v1)"
+        "--config-key",
+        default=None,
+        help="Optional dedicated Bearer key for /v1/colab-config (defaults to --api-key)",
     )
-    parser.add_argument("--api-key", required=True, help="Session API key for llama-server")
-    parser.add_argument("--model", required=True, help="Model alias exposed by /v1/models")
-    parser.add_argument("--ctx", required=True, type=int, help="Per-slot context window in tokens")
+    parser.add_argument(
+        "--model",
+        default=None,
+        help="Model alias exposed by /v1/models (auto-fetched from /v1/colab-config if omitted)",
+    )
+    parser.add_argument(
+        "--ctx",
+        default=None,
+        type=int,
+        help="Per-slot context window in tokens (auto-fetched from /v1/colab-config if omitted)",
+    )
     parser.add_argument(
         "--profile",
         default=None,
@@ -112,13 +160,47 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    remote_cfg: dict[str, Any] = {}
+    if args.model is None or args.ctx is None:
+        remote_cfg = _fetch_remote_runtime_config(args.url, args.config_key or args.api_key)
+
+    model_id = args.model or remote_cfg.get("model")
+    raw_ctx = args.ctx if args.ctx is not None else remote_cfg.get("context_window")
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise SystemExit("Could not determine --model from CLI or /v1/colab-config.")
+    if not isinstance(raw_ctx, int) or raw_ctx <= 0:
+        raise SystemExit("Could not determine --ctx from CLI or /v1/colab-config.")
+    ctx_window = int(raw_ctx)
+
+    remote_reasoning = (
+        remote_cfg.get("reasoning") if isinstance(remote_cfg.get("reasoning"), dict) else {}
+    )
     caps = _load_profile_capabilities(args.profile, _default_profiles_dir())
-    vision = True if args.vision else bool(caps.get("vision", False))
-    reasoning = False if args.no_reasoning else bool(caps.get("reasoning", True))
-    thinking_format = str(caps.get("thinking_format", "openai"))
-    thinking_level_map = caps.get("thinking_level_map")
-    thinking_budget_field = caps.get("thinking_budget_field", "thinking_budget_tokens")
-    sampling_by_thinking_level = caps.get("sampling_by_thinking_level")
+    vision = True if args.vision else bool(caps.get("vision", remote_cfg.get("vision", False)))
+    reasoning = (
+        False
+        if args.no_reasoning
+        else bool(caps.get("reasoning", remote_reasoning.get("supported", True)))
+    )
+    thinking_format = str(
+        caps.get("thinking_format", remote_reasoning.get("thinking_format", "openai"))
+    )
+    thinking_level_map = caps.get("thinking_level_map", remote_reasoning.get("level_map"))
+    thinking_budget_field = caps.get(
+        "thinking_budget_field",
+        remote_reasoning.get("budget_field", "thinking_budget_tokens"),
+    )
+    sampling_by_thinking_level = caps.get(
+        "sampling_by_thinking_level",
+        remote_reasoning.get("sampling_by_thinking_level"),
+    )
+    max_tokens = (
+        args.max_tokens
+        if args.max_tokens is not None
+        else (
+            int(remote_cfg["max_tokens"]) if isinstance(remote_cfg.get("max_tokens"), int) else None
+        )
+    )
 
     home = Path.home()
     if args.client in ("pi", "all"):
@@ -127,10 +209,10 @@ def main(argv: list[str] | None = None) -> int:
             config_path=pi_path,
             base_url=args.url,
             api_key=args.api_key,
-            model_id=args.model,
-            context_window=args.ctx,
+            model_id=model_id,
+            context_window=ctx_window,
             provider_name=args.provider_name,
-            max_tokens=args.max_tokens,
+            max_tokens=max_tokens,
             vision=vision,
             reasoning=reasoning,
             thinking_format=thinking_format,
@@ -146,8 +228,8 @@ def main(argv: list[str] | None = None) -> int:
             config_path=hermes_path,
             base_url=args.url,
             api_key=args.api_key,
-            model_id=args.model,
-            context_length=args.ctx,
+            model_id=model_id,
+            context_length=ctx_window,
         )
         print(f"Updated Hermes config: {hermes_path}")
         for warning in warnings:
@@ -158,10 +240,10 @@ def main(argv: list[str] | None = None) -> int:
             dsh_home=args.dsh_home,
             base_url=args.url,
             api_key=args.api_key,
-            model_id=args.model,
-            context_window=args.ctx,
+            model_id=model_id,
+            context_window=ctx_window,
             provider_name=args.provider_name,
-            max_tokens=args.max_tokens,
+            max_tokens=max_tokens,
             vision=vision,
             reasoning=reasoning,
             thinking_format=thinking_format,
@@ -181,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
             config_path=claude_path,
             base_url=args.url,
             api_key=args.api_key,
-            model_id=args.model,
+            model_id=model_id,
         )
         print(f"Updated Claude Code settings: {claude_path}")
 

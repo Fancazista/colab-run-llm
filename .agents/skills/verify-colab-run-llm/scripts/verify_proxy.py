@@ -25,6 +25,7 @@ from colab_llm.web_ui import render_chat_html  # noqa: E402
 class _StubUpstreamHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     sse_delay_s = 0.6
+    last_messages_body: dict[str, Any] | None = None
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         return
@@ -40,9 +41,12 @@ class _StubUpstreamHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or "0")
-        if length > 0:
-            self.rfile.read(length)
+        raw_body = self.rfile.read(length) if length > 0 else b""
         if self.path.startswith("/v1/messages"):
+            try:
+                _StubUpstreamHandler.last_messages_body = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                _StubUpstreamHandler.last_messages_body = None
             time.sleep(self.sse_delay_s)
             body = (
                 b'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}\n\n'
@@ -135,24 +139,32 @@ def main(argv: list[str] | None = None) -> int:
     report_path = evidence_dir / "report.json"
 
     _StubUpstreamHandler.sse_delay_s = args.sse_delay_s
+    _StubUpstreamHandler.last_messages_body = None
     upstream = ThreadingHTTPServer(("127.0.0.1", 0), _StubUpstreamHandler)
     upstream_port = int(upstream.server_address[1])
     upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
     upstream_thread.start()
 
     api_key = f"verify-{secrets.token_urlsafe(18)}"
+    config_api_key = f"verify-cfg-{secrets.token_urlsafe(18)}"
     proxy = KeepaliveProxyServer(
         upstream_host="127.0.0.1",
         upstream_port=upstream_port,
         listen_host="127.0.0.1",
         listen_port=0,
         api_key=api_key,
+        config_api_key=config_api_key,
         keepalive_interval_s=args.keepalive_interval_s,
         log_path=log_path,
         on_request_metrics=None,
         inject_include_usage=False,
         max_input_tokens=args.max_input_tokens,
         chat_ui_html=render_chat_html(model_id="stub-model"),
+        runtime_config={
+            "schema_version": 1,
+            "model": "stub-model",
+            "base_url": "https://old.example.com",
+        },
     )
 
     report: dict[str, Any] = {
@@ -264,18 +276,75 @@ def main(argv: list[str] | None = None) -> int:
             body=msg_body,
         )
         msg_text = msg_raw.decode("utf-8", errors="replace")
+        stream_options_absent = (
+            isinstance(_StubUpstreamHandler.last_messages_body, dict)
+            and "stream_options" not in _StubUpstreamHandler.last_messages_body
+        )
         report["checks"]["anthropic_messages_sse"] = {
             "unauth_status": msg_unauth_status,
             "status": msg_status,
             "content_type": msg_resp_headers.get("content-type", ""),
             "keepalive_count": msg_text.count(": keepalive"),
             "has_message_stop": "event: message_stop" in msg_text,
+            "stream_options_absent": stream_options_absent,
             "ok": (
                 msg_unauth_status == 401
                 and msg_status == 200
                 and "text/event-stream" in msg_resp_headers.get("content-type", "")
                 and msg_text.count(": keepalive") >= 1
                 and "event: message_stop" in msg_text
+                and stream_options_absent
+            ),
+        }
+
+        cfg_unauth_status, _, _ = _request(proxy.port, "GET", "/v1/colab-config")
+        cfg_wrong_status, _, _ = _request(
+            proxy.port, "GET", "/v1/colab-config", headers=auth_headers
+        )
+        cfg_headers = {"Authorization": f"Bearer {config_api_key}"}
+        cfg_ok_status, cfg_resp_headers, cfg_raw = _request(
+            proxy.port, "GET", "/v1/colab-config", headers=cfg_headers
+        )
+        cfg_body_text = cfg_raw.decode("utf-8", errors="replace")
+        cfg_payload = json.loads(cfg_body_text) if cfg_ok_status == 200 else {}
+        proxy.set_runtime_config(
+            {
+                "schema_version": 1,
+                "model": "stub-model",
+                "base_url": "https://updated.example.com",
+            }
+        )
+        cfg_head_status, _, cfg_head_raw = _request(
+            proxy.port, "HEAD", "/v1/colab-config", headers=cfg_headers
+        )
+        cfg_updated_status, _, cfg_updated_raw = _request(
+            proxy.port, "GET", "/v1/colab-config", headers=cfg_headers
+        )
+        cfg_updated = json.loads(cfg_updated_raw.decode("utf-8")) if cfg_updated_status == 200 else {}
+        cfg_key_leaked = api_key in cfg_body_text or config_api_key in cfg_body_text
+        report["checks"]["colab_config"] = {
+            "unauth_status": cfg_unauth_status,
+            "wrong_key_status": cfg_wrong_status,
+            "status": cfg_ok_status,
+            "head_status": cfg_head_status,
+            "updated_base_url": cfg_updated.get("base_url"),
+            "cache_control": cfg_resp_headers.get("cache-control", ""),
+            "referrer_policy": cfg_resp_headers.get("referrer-policy", ""),
+            "nosniff": cfg_resp_headers.get("x-content-type-options", ""),
+            "secret_leaked": cfg_key_leaked,
+            "ok": (
+                cfg_unauth_status == 401
+                and cfg_wrong_status == 401
+                and cfg_ok_status == 200
+                and cfg_payload.get("model") == "stub-model"
+                and cfg_head_status == 200
+                and cfg_head_raw == b""
+                and cfg_updated_status == 200
+                and cfg_updated.get("base_url") == "https://updated.example.com"
+                and cfg_resp_headers.get("cache-control") == "no-store"
+                and cfg_resp_headers.get("referrer-policy") == "no-referrer"
+                and cfg_resp_headers.get("x-content-type-options") == "nosniff"
+                and not cfg_key_leaked
             ),
         }
 

@@ -1,4 +1,6 @@
-from colab_llm.secrets_mgr import SessionSecrets, load_session_secrets, redact
+import pytest
+
+from colab_llm.secrets_mgr import SessionSecrets, TunnelConfig, load_session_secrets, redact
 
 
 def test_fallback_generates_strong_api_key_when_missing(monkeypatch):
@@ -50,3 +52,59 @@ def test_session_secrets_repr_and_str_redact_values():
         assert "hf_token=None" in rendered
         assert "api_key='***REDACTED***'" in rendered
         assert "api_key_source='generated'" in rendered
+
+
+def test_default_tunnel_config_is_quick_when_no_cf_secrets(monkeypatch):
+    monkeypatch.delenv("CF_TUNNEL_TOKEN", raising=False)
+    monkeypatch.delenv("CF_TUNNEL_URL", raising=False)
+    monkeypatch.delenv("COLAB_CONFIG_KEY", raising=False)
+    sec = load_session_secrets(colab_userdata_getter=lambda k: None)
+    assert sec.tunnel == TunnelConfig(mode="quick", url=None, token=None)
+    assert sec.config_api_key is None
+    assert sec.effective_config_api_key == sec.api_key
+
+
+def test_named_tunnel_config_loads_and_normalizes_url(monkeypatch):
+    monkeypatch.delenv("CF_TUNNEL_TOKEN", raising=False)
+    monkeypatch.delenv("CF_TUNNEL_URL", raising=False)
+    store = {
+        "CF_TUNNEL_TOKEN": "cf_tok_secret_value",
+        "CF_TUNNEL_URL": "https://llm.example.com/",
+        "COLAB_CONFIG_KEY": "cfg_secret_value",
+        "LLM_API_KEY": "api_secret_value",
+    }
+    sec = load_session_secrets(colab_userdata_getter=store.get)
+    assert sec.tunnel.mode == "named"
+    assert sec.tunnel.url == "https://llm.example.com"
+    assert sec.tunnel.token == "cf_tok_secret_value"
+    assert sec.config_api_key == "cfg_secret_value"
+    assert sec.effective_config_api_key == "cfg_secret_value"
+    assert sec.all_redacted() == (
+        None,
+        "api_secret_value",
+        "cf_tok_secret_value",
+        "cfg_secret_value",
+    )
+    rendered = repr(sec)
+    assert "cf_tok_secret_value" not in rendered
+    assert "cfg_secret_value" not in rendered
+    assert "api_secret_value" not in rendered
+    assert "mode='named'" in rendered
+
+
+@pytest.mark.parametrize(
+    ("store", "match"),
+    [
+        ({"CF_TUNNEL_TOKEN": "tok_only"}, "CF_TUNNEL_URL is missing"),
+        ({"CF_TUNNEL_URL": "https://llm.example.com"}, "CF_TUNNEL_TOKEN is missing"),
+        (
+            {"CF_TUNNEL_TOKEN": "tok", "CF_TUNNEL_URL": "http://llm.example.com"},
+            "https://",
+        ),
+    ],
+)
+def test_partial_or_invalid_named_tunnel_secrets_fail_fast(monkeypatch, store, match):
+    monkeypatch.delenv("CF_TUNNEL_TOKEN", raising=False)
+    monkeypatch.delenv("CF_TUNNEL_URL", raising=False)
+    with pytest.raises(ValueError, match=match):
+        load_session_secrets(colab_userdata_getter=store.get)
