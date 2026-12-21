@@ -602,3 +602,34 @@ def test_connect_cli_autofetches_runtime_config_and_allows_overrides(
     pi_data2 = json.loads((tmp_path / ".pi" / "agent" / "models.json").read_text(encoding="utf-8"))
     assert pi_data2["providers"]["colab-llm"]["models"][0]["id"] == "override/model"
     assert pi_data2["providers"]["colab-llm"]["models"][0]["contextWindow"] == 98304
+
+
+def test_fetch_remote_runtime_config_sends_user_agent_and_bearer(monkeypatch) -> None:
+    from colab_llm.client_config_cli import _fetch_remote_runtime_config
+
+    seen: dict[str, object] = {}
+
+    class _FakeResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self) -> bytes:
+            return json.dumps({"schema_version": 1, "model": "demo/model"}).encode("utf-8")
+
+    def fake_urlopen(req, timeout=15.0):
+        seen["url"] = req.full_url
+        seen["headers"] = {k.lower(): v for k, v in req.header_items()}
+        return _FakeResp()
+
+    monkeypatch.setattr("colab_llm.client_config_cli.urllib.request.urlopen", fake_urlopen)
+    data = _fetch_remote_runtime_config("https://llm.example.com/v1/", "sk-cfg-123")
+    assert data == {"schema_version": 1, "model": "demo/model"}
+    assert seen["url"] == "https://llm.example.com/v1/colab-config"
+    headers = seen["headers"]
+    assert isinstance(headers, dict)
+    assert headers["authorization"] == "Bearer sk-cfg-123"
+    assert headers["accept"] == "application/json"
+    assert headers["user-agent"] == "colab-run-llm/1.0"
