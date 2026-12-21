@@ -1,6 +1,6 @@
 # Architecture
 
-`colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint served by `llama.cpp` (`llama-server`) or headless [Strata](https://github.com/Niko1221/Strata) behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel.
+`colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint served by `llama.cpp` (`llama-server`) or headless [Strata](https://github.com/Niko1221/Strata) behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel or opt-in Named Tunnel.
 
 ```text
 +----------------------------------+
@@ -9,8 +9,8 @@
                  | HTTPS + Authorization: Bearer <API_KEY>
                  v
 +----------------------------------+
-|   Cloudflare Quick Tunnel        |
-|   https://<slug>.trycloudflare   |
+|   Cloudflare Tunnel              |
+|   Quick (.trycloudflare) or Named|
 +----------------+-----------------+
                  | http://127.0.0.1:18081
                  v
@@ -38,7 +38,7 @@
 
 ## Keepalive SSE proxy (`src/colab_llm/proxy.py`)
 
-Cloudflare Quick Tunnel drops idle connections during long prompt prefills (`ECONNRESET`). `KeepaliveProxyServer` avoids that without external dependencies:
+Cloudflare tunnels drop idle connections during long prompt prefills (`ECONNRESET`). `KeepaliveProxyServer` avoids that without external dependencies:
 
 - On streaming `POST /v1/chat/completions` and `POST /v1/completions` requests, the proxy validates the Bearer token, starts the upstream request on a background thread, and sends `HTTP/1.1 200` with `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, and `Connection: close`.
 - If the engine is still in prefill after `15s` (`keepalive_interval_s=15.0`), the proxy writes `: keepalive\n\n` to keep the tunnel open.
@@ -52,7 +52,7 @@ Cloudflare Quick Tunnel drops idle connections during long prompt prefills (`ECO
 - `storage.py` sets `HF_XET_HIGH_PERFORMANCE=1` for Hugging Face downloads, resolves single or multi-shard GGUF files (`-00001-of-0000N.gguf`) with fallback quantizations, and skips Drive staging when `USE_DRIVE = False` (serving directly from `/content`).
 - `download_model_bundle_to_drive()` checks local cache first for weights and each optional sidecar (`mmproj`, `mtp`, `ple`, `control_vector`) when `skip_hub_check_if_cached=True`. Cache hits skip Hub API calls. For cache misses, it calls `HfApi.list_repo_files()` once per unique uncached repo and downloads uncached files through one `ThreadPoolExecutor` (`DEFAULT_DOWNLOAD_MAX_WORKERS = 3`). It calls `hf_hub_download` instead of `snapshot_download` to support cross-repo sidecars, keep exact shard tuple order, write `verify_sha256` sidecars, and skip `repo_info` and `list_repo_tree` calls. On failure, it cancels queued futures and calls `pool.shutdown(wait=False, cancel_futures=True)` so sibling futures do not block the caller.
 - `binaries.py` resolves `llama-server` in order: Drive cache (`cached_or_latest` checks cached `b*` tags newest-first; `latest` queries GitHub API with fallback `DEFAULT_LLAMA_RELEASE_TAG = "b13023"`), official Ubuntu CUDA 12.8 precompiled release plus `cudart`, then CMake source build targeting `sm_XX`. `ensure_cloudflared_binary()` stages to `cloudflared.new` and swaps via `os.replace()` to avoid `ETXTBSY` when an earlier tunnel is still running.
-- Cell 3 runs a 4-worker `ThreadPoolExecutor` to fetch the engine binary, fetch and pre-start `cloudflared`, run `download_model_bundle_to_drive()` plus SSD staging, and restore `nv-cache` via `sync_nv_cache()` in parallel. Pre-starting `cloudflared` overlaps `trycloudflare.com` DNS propagation with model download and load.
+- Cell 3 runs a 4-worker `ThreadPoolExecutor` to fetch the engine binary, fetch and pre-start `cloudflared`, run `download_model_bundle_to_drive()` plus SSD staging, and restore `nv-cache` via `sync_nv_cache()` in parallel. Pre-starting `cloudflared` in Quick Tunnel mode overlaps `trycloudflare.com` DNS propagation with model download and load. Named Tunnel mode keeps a fixed hostname.
 - `server.py` passes `--no-warmup` on prebuilt native-SASS GPUs (`sm_86`, `sm_89`) and enables warmup on PTX-JIT architectures (`sm_75` T4, `sm_80` A100, `sm_90` H100). It stores CUDA JIT cubins in `CUDA_CACHE_PATH=/content/nv-cache` (`CUDA_CACHE_MAXSIZE = 2 GiB`).
 - When `USE_DRIVE and ENGINE == "llama.cpp"`, `storage.py` syncs `drive_layout["nv_cache"]` and `/content/nv-cache` via `sync_dir_skip_unchanged()`. It copies only missing or size-changed files through a per-file temp path and `os.replace()`. It skips source files that vanish mid-sync and aborts with temp cleanup on destination `OSError`. A per-destination non-blocking lock prevents concurrent writers. Cell 3 restores `nv-cache` with `sync_nv_cache()`. Cell 4 starts a daemon write-back with `start_nv_cache_sync()` after `wait_for_server_ready()`. Cell 5 calls `sync_nv_cache()` in `finally` to save kernels compiled after `/health`. When `USE_DRIVE = False`, Drive `nv-cache` is untouched even if `LOG_STORAGE = "drive"`.
 

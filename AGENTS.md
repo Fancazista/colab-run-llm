@@ -4,7 +4,7 @@ Repo map and operating guide for `colab-run-llm`. Read this before making change
 
 ## What this repo is
 
-`colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint for 26B to 35B GGUF models, served by `llama-server` (`llama.cpp`) or headless `strata` behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel.
+`colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint for 26B to 35B GGUF models, served by `llama-server` (`llama.cpp`) or headless `strata` behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel or opt-in Named Tunnel.
 
 ## Feature map
 
@@ -31,6 +31,7 @@ Every change maps to one or more features below. Read the matching verification 
 | `client_config_cli.py` | `colab-llm-connect` CLI entrypoint (reused by `scripts/update_clients.py` and `uvx`) | `main` |
 | `hardware.py` | `nvidia-smi` parser, 6-tier GPU classifier, RAM/disk stats, resource snapshots | `GpuInfo`, `parse_nvidia_smi`, `detect_gpu`, `detect_gpu_and_metrics`, `detect_system_ram_gb`, `collect_hardware_profile`, `collect_resource_snapshot` |
 | `logging_mgr.py` | Secret redaction, `llama-server` metrics parsing, token-weighted aggregation, redacted `.zip` export | `SessionLogManager`, `build_run_id`, `redact_text`, `parse_llama_server_metrics`, `aggregate_request_metrics` |
+| `meta.py` | Shared project identity and repository URL constants | `AUTHOR_NAME`, `AUTHOR_URL`, `REPO_SLUG`, `REPO_URL` |
 | `notebook_ui.py` | Pure HTML Ready Card renderer for Colab Cell 4 (no IPython dep; optional `persistent` badge for named tunnels) | `render_ready_card_html` |
 | `profiles.py` | YAML loader, Draft 2020-12 JSON Schema validator, auto engine resolver, Strata compatibility gate, non-secret runtime config builder | `ResolvedProfile`, `StrataTierConfig`, `load_and_validate_profile`, `list_available_profiles`, `strata_can_run`, `resolve_engine`, `resolve_profile`, `build_runtime_config` |
 | `proxy.py` | Stdlib HTTP/SSE keepalive proxy, optional static chat UI at `/` & `/chat`, Bearer-protected `/v1/colab-config`, SSE Bearer auth, `max_input_tokens` `413` guard, client-disconnect abort, optional metrics | `KeepaliveProxyServer` |

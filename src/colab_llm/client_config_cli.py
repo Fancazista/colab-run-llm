@@ -18,6 +18,7 @@ from colab_llm.client_config import (
     update_hermes_config_yaml,
     update_pi_models_json,
 )
+from colab_llm.meta import AUTHOR_NAME, REPO_URL
 
 
 def _fetch_remote_runtime_config(
@@ -267,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(f"Updated Claude Code settings: {claude_path}")
 
+    print(f"Built by {AUTHOR_NAME}. If colab-run-llm helped, star {REPO_URL}")
     return 0
 
 

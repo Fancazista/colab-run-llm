@@ -175,11 +175,13 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def sync_notebook_text(nb_text: str, slugs: list[str]) -> str:
+def sync_notebook_text(nb_text: str, slugs: list[str], profile_count: int, tier_count: int) -> str:
     nb = json.loads(nb_text)
     param_list = json.dumps(slugs)
     pattern = re.compile(r'^(MODEL_SLUG\s*=\s*"[^"]*"\s*#@param\s*)\[.*\](\s*)$')
+    counts_pattern = re.compile(r"\d+ VRAM-calibrated profiles across \d+ GPU tiers")
     replaced = False
+    counts_replaced = False
     for cell in nb.get("cells", []):
         source = cell.get("source", [])
         for i, line in enumerate(source):
@@ -188,11 +190,17 @@ def sync_notebook_text(nb_text: str, slugs: list[str]) -> str:
                 newline = "\n" if line.endswith("\n") else ""
                 source[i] = f"{m.group(1)}{param_list}{m.group(2)}{newline}"
                 replaced = True
-                break
-        if replaced:
-            break
+            updated_line, count = counts_pattern.subn(
+                f"{profile_count} VRAM-calibrated profiles across {tier_count} GPU tiers",
+                line,
+            )
+            if count:
+                source[i] = updated_line
+                counts_replaced = True
     if not replaced:
         raise RuntimeError("Could not find MODEL_SLUG #@param line in notebooks/colab_serve.ipynb")
+    if not counts_replaced:
+        raise RuntimeError("Could not find profile/tier count line in notebooks/colab_serve.ipynb")
     return json.dumps(nb, indent=1, ensure_ascii=False) + "\n"
 
 
@@ -255,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     slugs = [p["model_id"] for p in profiles]
 
     nb_old = NOTEBOOK_PATH.read_text(encoding="utf-8")
-    nb_new = sync_notebook_text(nb_old, slugs)
+    nb_new = sync_notebook_text(nb_old, slugs, len(profiles), len(tiers))
 
     models_old = MODELS_DOC_PATH.read_text(encoding="utf-8")
     models_new = sync_readme_text(models_old, profiles)

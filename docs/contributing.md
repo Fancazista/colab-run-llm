@@ -119,7 +119,7 @@ colab-run-llm/
 │   ├── server.py                   # llama-server CLI builder, launch, healthcheck, stop_server
 │   ├── storage.py                  # HF GGUF resolver, hf_xet download & SSD staging
 │   ├── strata_engine.py            # Strata install, model dir, launch, logs & metrics
-│   ├── tunnel.py                   # cloudflared Quick Tunnel, DoH auth check & watchdog
+│   ├── tunnel.py                   # cloudflared Quick/Named Tunnel, DoH auth check & watchdog
 │   └── web_ui.py                   # Single-file temporary browser chat UI (no CDN)
 └── tests/                          # Unit test suite (17 test modules)
 ```

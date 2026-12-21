@@ -5,13 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "colab-llm"
 version = "0.1.0"
-description = "Modular GGUF LLM runner on Google Colab with llama.cpp, Drive cache, and Cloudflare Quick Tunnel."
+description = "Run 26B to 35B GGUF models on Google Colab with llama.cpp or Strata behind a keepalive SSE proxy and Cloudflare Quick or Named Tunnel."
+authors = [{ name = "Samuele Lucariello" }]
 requires-python = ">=3.10"
 dependencies = [
     "PyYAML>=6.0",
     "jsonschema>=4.20",
     "huggingface_hub>=0.25",
 ]
+
+[project.urls]
+Homepage = "https://samuele.lol"
+Repository = "https://github.com/Fancazista/colab-run-llm"
+Issues = "https://github.com/Fancazista/colab-run-llm/issues"
 
 [project.scripts]
 colab-llm-connect = "colab_llm.client_config_cli:main"

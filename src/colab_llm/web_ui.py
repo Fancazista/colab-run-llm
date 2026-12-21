@@ -5,6 +5,8 @@ from __future__ import annotations
 import html
 import json
 
+from colab_llm.meta import AUTHOR_NAME, AUTHOR_URL, REPO_URL
+
 
 def render_chat_html(
     *,
@@ -309,12 +311,30 @@ footer {{
   padding-top: 12px;
   border-top: 1px solid var(--border);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   font: 400 13px/1.5 var(--font-mono);
   color: var(--muted);
 }}
+.footer-meta {{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}}
+.footer-link {{
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  transition: color 150ms ease-out;
+}}
+.footer-link:hover {{ color: var(--primary); }}
 .theme-switcher {{
   display: flex;
   gap: 4px;
@@ -396,7 +416,13 @@ footer {{
   </section>
 
   <footer>
-    <span>messages stay in browser memory</span>
+    <div class="footer-meta">
+      <span>messages stay in browser memory</span>
+      <span aria-hidden="true">&middot;</span>
+      <span>by <a class="footer-link" href="{html.escape(AUTHOR_URL, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(AUTHOR_NAME)}</a></span>
+      <span aria-hidden="true">&middot;</span>
+      <a class="footer-link" href="{html.escape(REPO_URL, quote=True)}" target="_blank" rel="noopener noreferrer"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>star on github</a>
+    </div>
     <div class="theme-switcher" role="group" aria-label="theme">
       <button class="theme-btn" type="button" data-theme="light" aria-label="Light" title="Light" aria-pressed="false">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>

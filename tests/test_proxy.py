@@ -1173,6 +1173,12 @@ def test_proxy_serves_chat_ui_without_leaking_api_key() -> None:
             csp = resp.getheader("Content-Security-Policy") or ""
             assert "connect-src 'self'" in csp
             assert state.api_key.encode("utf-8") not in body
+            text = body.decode("utf-8")
+            assert "Samuele Lucariello" in text
+            assert "https://samuele.lol" in text
+            assert "https://github.com/Fancazista/colab-run-llm" in text
+            assert "img.shields.io" not in text
+            assert "/writing/" not in text
             assert b"demo/model" in body
 
         conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)

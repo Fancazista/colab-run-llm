@@ -76,7 +76,7 @@ Change `all` to `claude`, `pi`, `hermes`, or `dsh`.
 
 | Flag | Required | Purpose |
 | :--- | :---: | :--- |
-| `--url` | Yes | Cloudflare Quick Tunnel URL (with or without `/v1`). |
+| `--url` | Yes | Cloudflare Tunnel URL (Quick or Named, with or without `/v1`). |
 | `--api-key` | Yes | Session Bearer API key. |
 | `--model` | Yes | Model alias exposed by `/v1/models`. |
 | `--ctx` | Yes | Per-slot context window in tokens. |
