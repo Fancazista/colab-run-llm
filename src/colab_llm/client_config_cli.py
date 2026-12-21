@@ -29,7 +29,11 @@ def _fetch_remote_runtime_config(
     url = f"{root}/v1/colab-config"
     req = urllib.request.Request(
         url,
-        headers={"Authorization": f"Bearer {bearer_token}", "Accept": "application/json"},
+        headers={
+            "Authorization": f"Bearer {bearer_token}",
+            "Accept": "application/json",
+            "User-Agent": "colab-run-llm/1.0",
+        },
         method="GET",
     )
     try:

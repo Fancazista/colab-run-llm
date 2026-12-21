@@ -22,6 +22,7 @@ from colab_llm.secrets_mgr import TunnelConfig, redact
 from colab_llm.server import HttpGetFn, _default_http_get
 
 _TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+_TUNNEL_USER_AGENT = "colab-run-llm/1.0"
 
 
 def extract_trycloudflare_url(log_line: str) -> str | None:
@@ -237,7 +238,11 @@ _TRANSIENT_TUNNEL_STATUSES = frozenset({0, 502, 503, 530})
 def _doh_resolve_a(hostname: str, timeout_s: float = 5.0) -> str | None:
     """Resolve an IPv4 A record via Cloudflare DoH to bypass stale local NXDOMAIN caches."""
     doh_url = f"https://1.1.1.1/dns-query?name={urllib.parse.quote(hostname)}&type=A"
-    req = urllib.request.Request(doh_url, headers={"Accept": "application/dns-json"}, method="GET")
+    req = urllib.request.Request(
+        doh_url,
+        headers={"Accept": "application/dns-json", "User-Agent": _TUNNEL_USER_AGENT},
+        method="GET",
+    )
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -262,7 +267,8 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
 def _default_tunnel_http_get(
     url: str, headers: dict[str, str], timeout_s: float
 ) -> tuple[int, dict[str, Any]]:
-    status, payload = _default_http_get(url, headers, timeout_s)
+    req_headers = {"User-Agent": _TUNNEL_USER_AGENT, **headers}
+    status, payload = _default_http_get(url, req_headers, timeout_s)
     if status != 0:
         return status, payload
     parsed = urllib.parse.urlsplit(url)
@@ -276,7 +282,7 @@ def _default_tunnel_http_get(
         path = f"{path}?{parsed.query}"
     conn = _PinnedHTTPSConnection(ip, parsed.hostname, port=parsed.port or 443, timeout=timeout_s)
     try:
-        conn.request("GET", path, headers={"Host": parsed.hostname, **headers})
+        conn.request("GET", path, headers={"Host": parsed.hostname, **req_headers})
         resp = conn.getresponse()
         raw = resp.read().decode("utf-8", errors="replace")
         body = json.loads(raw) if raw.strip() and resp.status == 200 else {}
