@@ -14,7 +14,7 @@ Client config updater writes atomic configuration updates for `pi`, Hermes Agent
 
 ## How to get to it (user POV)
 
-- Run `uv run scripts/update_clients.py --url <url> --api-key <key>` from a local checkout (model, context, vision, and reasoning auto-fetch from `GET <url>/v1/colab-config`; pass `--config-key <key>` if `COLAB_CONFIG_KEY` differs from `LLM_API_KEY`, or pass `--model`/`--ctx`/`--profile` explicitly to override).
+- Run `uv run scripts/update_clients.py --url <url> --api-key <key>` from a local checkout. It fetches model, context, vision, and reasoning from `GET <url>/v1/colab-config`. Pass `--config-key <key>` when `COLAB_CONFIG_KEY` differs from `LLM_API_KEY`, or pass `--model`, `--ctx`, or `--profile` to override.
 - Or run `scripts/connect.sh` (macOS/Linux) / `scripts/connect.ps1` (Windows PowerShell) from the raw GitHub URL, which installs `uv` if missing and calls `uvx --from https://github.com/Fancazista/colab-run-llm/archive/refs/heads/main.tar.gz colab-llm-connect`.
 
 ## Driving it with uv

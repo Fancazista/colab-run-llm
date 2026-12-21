@@ -8,7 +8,7 @@ uv run scripts/update_clients.py \
   --api-key "<YOUR_SESSION_API_KEY>"
 ```
 
-When `--model` and `--ctx` are omitted, the CLI fetches `model`, `context_window`, `max_tokens`, `vision`, and `reasoning` from `GET <url>/v1/colab-config`. Add `--config-key "<YOUR_COLAB_CONFIG_KEY>"` when `COLAB_CONFIG_KEY` differs from `LLM_API_KEY` (see [Tunnels and config discovery](tunnels.md)).
+When `--model` and `--ctx` are omitted, the CLI fetches `model`, `context_window`, `max_tokens`, `vision`, and `reasoning` from `GET <url>/v1/colab-config`. Add `--config-key "<YOUR_COLAB_CONFIG_KEY>"` when `COLAB_CONFIG_KEY` differs from `LLM_API_KEY`. See [Tunnels and config discovery](tunnels.md).
 
 ## Use it like ChatGPT (no coding CLI needed)
 

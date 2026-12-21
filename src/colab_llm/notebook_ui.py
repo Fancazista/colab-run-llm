@@ -21,7 +21,6 @@ def _secret_row(
     is_masked: bool,
     secret: str | None,
 ) -> tuple[str, str]:
-    """Return (grid_row_html, copy_value) for a masked/revealable secret."""
     e = html.escape
     can_reveal = bool(is_masked and secret)
     copy_value = secret if can_reveal and secret else display
@@ -46,7 +45,6 @@ def _build_no_clone_cmds(
     api_key: str,
     config_key: str | None = None,
 ) -> tuple[str, str]:
-    """Return (sh_cmd, ps_cmd) using /v1/colab-config auto-fetch."""
     cfg_flag = f' --config-key "{config_key}"' if config_key else ""
     sh_cmd = (
         f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
@@ -328,7 +326,7 @@ def render_ready_card_html(
     <pre>{e(sh_display_cmd)}</pre>
     <div class="cr-snip-head"><span>windows powershell (no clone needed)</span>{_copy_button(ps_copy_cmd)}</div>
     <pre>{e(ps_display_cmd)}</pre>
-    <p class="cr-p">Model, context, vision, and reasoning auto-fetch from <code>/v1/colab-config</code>. Append <code>--client claude</code> (or <code>pi</code>, <code>hermes</code>, <code>dsh</code>) to update one client.</p>
+    <p class="cr-p">The command fetches model, context, vision, and reasoning from <code>/v1/colab-config</code>. Append <code>--client claude</code>, <code>pi</code>, <code>hermes</code>, or <code>dsh</code> to update one client.</p>
   </details>
 
   <details>

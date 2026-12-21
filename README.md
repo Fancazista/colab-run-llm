@@ -54,7 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scrip
   --api-key "<YOUR_SESSION_API_KEY>"
 ```
 
-Model, context window, vision, and reasoning auto-fetch from `GET <url>/v1/colab-config`. Defaults to `--client all`, configuring **Claude Code** (`~/.claude/settings.json` via native `/v1/messages`), **`pi`**, **Hermes Agent**, and **DeepSeek Harness** atomically with `.bak` backups. For persistent Named Tunnels and separate `--config-key` setups, see [docs/tunnels.md](docs/tunnels.md). See [docs/clients.md](docs/clients.md) for all flags and local `uv run scripts/update_clients.py` usage.
+The command fetches model, context window, vision, and reasoning from `GET <url>/v1/colab-config`. It defaults to `--client all` and updates Claude Code (`~/.claude/settings.json` via `/v1/messages`), `pi`, Hermes Agent, and DeepSeek Harness atomically with `.bak` backups. See [docs/tunnels.md](docs/tunnels.md) for persistent Named Tunnels and separate `--config-key` values, or [docs/clients.md](docs/clients.md) for all flags and local `uv run scripts/update_clients.py` usage.
 
 ## Why people use it
 
