@@ -411,7 +411,8 @@ def test_start_named_tunnel_redacts_token_in_log_and_returns_fixed_url(
     import time
 
     log_file = tmp_path / "named.log"
-    captured: dict[str, object] = {}
+    captured_cmd: list[str] = []
+    captured_env: dict[str, str] = {}
 
     class _FakeProc:
         def __init__(self) -> None:
@@ -422,8 +423,9 @@ def test_start_named_tunnel_redacts_token_in_log_and_returns_fixed_url(
             return None
 
     def fake_popen(cmd, env=None, **kw):
-        captured["cmd"] = cmd
-        captured["env"] = env
+        captured_cmd.extend(cmd)
+        if env is not None:
+            captured_env.update(env)
         return _FakeProc()
 
     monkeypatch.setattr("colab_llm.tunnel.subprocess.Popen", fake_popen)
@@ -436,8 +438,8 @@ def test_start_named_tunnel_redacts_token_in_log_and_returns_fixed_url(
     )
     assert proc is not None
     assert url == "https://llm.example.com"
-    assert "secret-cf-token" not in " ".join(captured["cmd"])  # type: ignore[arg-type]
-    assert captured["env"]["TUNNEL_TOKEN"] == "secret-cf-token"  # type: ignore[index]
+    assert "secret-cf-token" not in " ".join(captured_cmd)
+    assert captured_env["TUNNEL_TOKEN"] == "secret-cf-token"
 
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:

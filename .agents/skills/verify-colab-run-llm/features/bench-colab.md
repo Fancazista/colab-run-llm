@@ -12,7 +12,7 @@
 - `bench-streaming-cancel` streams `stderr` live, routes non-sentinel `stdout` to `stderr`, and calls `colab stop -s <session>` on `KeyboardInterrupt` or `SIGTERM`.
 - `bench-stream-stats` captures `ttft_ms`, `prompt_eval_tok_s`, `eval_tok_s`, token counts, and `finish_reason` from a streaming chat completion response.
 - `bench-strata-overrides` validates and applies `--strata-set KEY=VAL`, `--strata-context <N>`, and `--strata-kv {int8,k8v4,q4_0,fp16}` (rejecting them on `--engine llama.cpp`) and replaces matching keys in `profile.strata.set_args`.
-- `bench-env-and-out-dir` injects `--env KEY[=VAL]` into the remote VM (redacting secret-looking keys in `--dry-run`, logs, and final JSON) and writes timestamped `<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json` files (dots stripped from engine, e.g. `llama.cpp` → `llamacpp`) via `--out-dir`.
+- `bench-env-and-out-dir` injects `--env KEY[=VAL]` into the remote VM, redacting secret-looking keys in `--dry-run`, logs, and final JSON, and writes timestamped `<YYYYMMDD_HHMMSS>_<gpu>-<model>-<engine>.json` files via `--out-dir` with dots stripped from engine (for example, `llama.cpp` to `llamacpp`).
 - `bench-version-pins` accepts `--strata-version` (default `latest`) and `--llama-release-tag` (default `cached_or_latest`).
 
 ## How to get to it (user POV)
