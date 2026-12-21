@@ -155,6 +155,11 @@ def test_ready_card_html_escapes_untrusted_values() -> None:
     assert "131,072 tokens" in rendered
     assert "--client all" in rendered
     assert "--client claude" not in rendered
+    assert "Samuele Lucariello" in rendered
+    assert "https://samuele.lol" in rendered
+    assert "https://github.com/Fancazista/colab-run-llm" in rendered
+    assert "img.shields.io" not in rendered
+    assert "/writing/" not in rendered
 
 
 def test_notebook_cell4_hides_tunnel_url_until_server_ready() -> None:

@@ -4,7 +4,7 @@ Repo map and operating guide for `colab-run-llm`. Read this before making change
 
 ## What this repo is
 
-`colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint for 26B to 35B GGUF models, served by `llama-server` (`llama.cpp`) or headless `strata` behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel.
+`colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint for 26B to 35B GGUF models, served by `llama-server` (`llama.cpp`) or headless `strata` behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel or opt-in Named Tunnel.
 
 ## Feature map
 
@@ -15,7 +15,7 @@ Every change maps to one or more features below. Read the matching verification 
 | Profile schema and sync | `profiles/<owner>/<model>.yaml`, `profiles/schema.json`, `src/colab_llm/profiles.py`, `scripts/sync_profiles.py` | `.agents/skills/verify-colab-run-llm/features/profile-sync.md` |
 | Client config updater (`pi`, Hermes, DSH, Claude Code) | `src/colab_llm/client_config.py`, `src/colab_llm/client_config_cli.py`, `scripts/update_clients.py`, `scripts/connect.sh`, `scripts/connect.ps1` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
 | Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py`, `src/colab_llm/web_ui.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md`, `.agents/skills/formal-verify-sse-proxy/SKILL.md` |
-| Notebook orchestration | `notebooks/colab_serve.ipynb`, `src/colab_llm/notebook_ui.py` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
+| Notebook orchestration | `notebooks/colab_serve.ipynb`, `src/colab_llm/notebook_ui.py`, `src/colab_llm/meta.py` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
 | HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
 | Colab benchmark CLI | `scripts/bench_colab.py`, `docs/benchmarking.md` | `.agents/skills/verify-colab-run-llm/features/bench-colab.md` |
 | Inference backends | `src/colab_llm/server.py`, `src/colab_llm/strata_engine.py`, `src/colab_llm/autotune.py`, `src/colab_llm/binaries.py` | `tests/test_server.py`, `tests/test_strata_engine.py`, `tests/test_autotune.py`, `tests/test_binaries.py` |
@@ -31,6 +31,7 @@ Every change maps to one or more features below. Read the matching verification 
 | `client_config_cli.py` | `colab-llm-connect` CLI entrypoint (reused by `scripts/update_clients.py` and `uvx`) | `main` |
 | `hardware.py` | `nvidia-smi` parser, 6-tier GPU classifier, RAM/disk stats, resource snapshots | `GpuInfo`, `parse_nvidia_smi`, `detect_gpu`, `detect_gpu_and_metrics`, `detect_system_ram_gb`, `collect_hardware_profile`, `collect_resource_snapshot` |
 | `logging_mgr.py` | Secret redaction, `llama-server` metrics parsing, token-weighted aggregation, redacted `.zip` export | `SessionLogManager`, `build_run_id`, `redact_text`, `parse_llama_server_metrics`, `aggregate_request_metrics` |
+| `meta.py` | Shared project identity and repository URL constants | `AUTHOR_NAME`, `AUTHOR_URL`, `REPO_SLUG`, `REPO_URL` |
 | `notebook_ui.py` | Pure HTML Ready Card renderer for Colab Cell 4 (no IPython dep; optional `persistent` badge for named tunnels) | `render_ready_card_html` |
 | `profiles.py` | YAML loader, Draft 2020-12 JSON Schema validator, auto engine resolver, Strata compatibility gate, non-secret runtime config builder | `ResolvedProfile`, `StrataTierConfig`, `load_and_validate_profile`, `list_available_profiles`, `strata_can_run`, `resolve_engine`, `resolve_profile`, `build_runtime_config` |
 | `proxy.py` | Stdlib HTTP/SSE keepalive proxy, optional static chat UI at `/` & `/chat`, Bearer-protected `/v1/colab-config`, SSE Bearer auth, `max_input_tokens` `413` guard, client-disconnect abort, optional metrics | `KeepaliveProxyServer` |
@@ -51,7 +52,7 @@ Every change maps to one or more features below. Read the matching verification 
 - `KeepaliveProxyServer._fetch_upstream` returns early when `abort_event.is_set()`, and `_AbortableHTTPConnection.connect()` re-checks `abort_event` before and after `socket.create_connection()` so aborted SSE requests never open or send to upstream (`NoRequestAfterAbort` in `.agents/skills/formal-verify-sse-proxy/`).
 - `SessionLogManager._refresh_engine_data` keeps `except Exception` around the injected `_engine_metrics_source` callback during final sync.
 - Never hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.
-- Keep `docs/models.md` tables and `notebooks/colab_serve.ipynb` `MODEL_SLUG` synced via `scripts/sync_profiles.py`.
+- Keep `docs/models.md` tables, `README.md` counts, and `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 profile/tier counts) synced via `scripts/sync_profiles.py`.
 - Keep all code-cell outputs in `notebooks/colab_serve.ipynb` empty (`outputs == []`).
 - Never edit upstream vendored reference docs under `.agents/skills/llama-cpp/` or `.agents/skills/strata/`.
 - Keep client config tests isolated with disposable `HOME`, `USERPROFILE` (Windows), and `--dsh-home`.

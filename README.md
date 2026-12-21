@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-**Run 26B to 35B GGUF models on a free Google Colab T4 and plug it into Claude Code, `pi`, Hermes, or DeepSeek Harness in 1 command.** Private OpenAI- and Anthropic-compatible API served by `llama.cpp` or [Strata](https://github.com/Niko1221/Strata) behind a keepalive SSE proxy and a Cloudflare Quick Tunnel (T4, L4, A100, H100).
+**Run 26B to 35B GGUF models on a free Google Colab T4 and plug it into Claude Code, `pi`, Hermes, or DeepSeek Harness in 1 command.** Private OpenAI- and Anthropic-compatible API served by `llama.cpp` or [Strata](https://github.com/Niko1221/Strata) behind a keepalive SSE proxy and a Cloudflare Quick Tunnel or opt-in Named Tunnel (T4, L4, A100, H100).
 
 ![colab-run-llm — OpenAI & Anthropic API on Google Colab](assets/social-preview.png)
 
@@ -65,7 +65,7 @@ curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scrip
 ## Why people use it
 
 - **Works with both OpenAI and Anthropic clients.** Both `llama-server` and `strata` serve `/v1/chat/completions` and Anthropic `/v1/messages` natively.
-- **No `ECONNRESET` during long prefills.** `KeepaliveProxyServer` returns `200 text/event-stream` immediately and writes `: keepalive` comments every `15 s` so Cloudflare Quick Tunnel stays open while the GPU processes large prompts.
+- **No `ECONNRESET` during long prefills.** `KeepaliveProxyServer` returns `200 text/event-stream` immediately and writes `: keepalive` comments every `15 s` so Cloudflare tunnels stay open while the GPU processes large prompts.
 - **Fast local-SSD cold starts.** Downloads GGUF weights via `hf_xet` directly to `/content` in parallel with the engine and `cloudflared`, and pre-starts the tunnel to overlap DNS propagation.
 - **21 VRAM-calibrated profiles.** Detects the GPU via `nvidia-smi` and validates every YAML profile against `profiles/schema.json` across 6 GPU tiers (`t4_16gb` through `h100_80gb`).
 - **Two engines, one notebook.** Use `llama.cpp` for every profile, vision, and control vectors; switch to `strata` for faster decode on supported Qwen4 / Inkling builds.
@@ -95,7 +95,7 @@ uv run --no-project --with pytest --with pyyaml --with jsonschema pytest -q
 
 ## Support the project
 
-If `colab-run-llm` saved you setup time or got a 35B model running on your free Colab T4, leaving a **star on GitHub** helps others discover it. Benchmark runs from L4, A100, or H100 GPUs (via `scripts/bench_colab.py`) and new validated model profiles are always welcome.
+Built by [Samuele Lucariello](https://samuele.lol). If `colab-run-llm` saved you setup time or got a 35B model running on your free Colab T4, star it on GitHub so others can find it. Benchmark runs from L4, A100, or H100 GPUs (via `scripts/bench_colab.py`) and new validated model profiles are welcome.
 
 ## License and third-party notices
 

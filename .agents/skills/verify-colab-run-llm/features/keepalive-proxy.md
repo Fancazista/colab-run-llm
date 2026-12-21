@@ -35,6 +35,6 @@ Preconditions:
 ## Gotchas
 
 - `KeepaliveProxyServer` enforces Bearer auth directly on streaming SSE requests (`_handle_sse_stream`). Non-streaming transparent routes (`_handle_transparent`, including `GET /v1/models`) rely on the upstream engine (`llama-server` or `strata`) for auth, so the stub upstream returns `200`.
-- This harness uses a local stub upstream, not `llama-server`, `strata`, or `cloudflared`. Real GPU prefill cancellation and Cloudflare Quick Tunnel timeouts are not exercised locally.
+- This harness uses a local stub upstream, not `llama-server`, `strata`, or `cloudflared`. Real GPU prefill cancellation and Cloudflare tunnel timeouts are not exercised locally.
 - The script picks ephemeral ports (`0`), so concurrent runs do not collide.
 - Never pass a real `LLM_API_KEY` or `HF_TOKEN`; the script generates a disposable key per run.

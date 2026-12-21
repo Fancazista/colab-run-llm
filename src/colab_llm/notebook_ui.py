@@ -6,6 +6,8 @@ import html
 import uuid
 from typing import Literal
 
+from colab_llm.meta import AUTHOR_NAME, AUTHOR_URL, REPO_SLUG, REPO_URL
+
 
 def _copy_button(value: str, label: str = "copy") -> str:
     safe_value = html.escape(value, quote=True)
@@ -39,7 +41,7 @@ def render_ready_card_html(
     can_reveal = bool(api_key_is_masked and api_key_secret)
     copy_key_value = api_key_secret if can_reveal and api_key_secret else api_key_display
     shown_key_text = "••••••••••••" if can_reveal else api_key_display
-    raw_base = "https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts"
+    raw_base = f"https://raw.githubusercontent.com/{REPO_SLUG}/main/scripts"
     sh_display_cmd = (
         f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
         f'--url "{root}" --api-key "{api_key_display}" '
@@ -219,6 +221,20 @@ def render_ready_card_html(
   font: 400 15px/1.6 var(--cr-sans);
   color: var(--cr-prose);
 }}
+#{card_id} .cr-footer {{
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cr-border);
+  font: 400 13px/1.5 var(--cr-mono);
+  color: var(--cr-muted);
+}}
+#{card_id} .cr-footer a {{
+  color: var(--cr-heading);
+  text-decoration: underline;
+  text-decoration-color: var(--cr-muted);
+  text-underline-offset: 3px;
+}}
+#{card_id} .cr-footer a:hover {{ color: var(--cr-primary); }}
 @media (max-width: 560px) {{
   #{card_id} .cr-grid {{
     grid-template-columns: 1fr auto;
@@ -291,6 +307,12 @@ def render_ready_card_html(
     <div class="cr-snip-head"><span>deepseek harness (~/.dsh/profiles/{{web,desktop}}/cordis.patch.yml)</span>{_copy_button(dsh_snippet)}</div>
     <pre>{e(dsh_snippet)}</pre>
   </details>
+
+  <div class="cr-footer">
+    built by <a href="{e(AUTHOR_URL, quote=True)}" target="_blank" rel="noopener noreferrer">{e(AUTHOR_NAME)}</a>
+    &middot; <a href="{e(AUTHOR_URL, quote=True)}" target="_blank" rel="noopener noreferrer">samuele.lol</a>
+    &middot; if useful, <a href="{e(REPO_URL, quote=True)}" target="_blank" rel="noopener noreferrer">star {e(REPO_SLUG)} on GitHub</a>
+  </div>
 </div>
 <script>
 (() => {{
