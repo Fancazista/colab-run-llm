@@ -397,7 +397,7 @@ def test_doh_resolve_a_parses_cloudflare_json(monkeypatch: pytest.MonkeyPatch):
 
 def test_build_named_tunnel_cmd_and_env_keep_token_out_of_argv():
     cmd = build_named_tunnel_cmd(Path("/usr/local/bin/cloudflared"))
-    assert cmd == [str(Path("/usr/local/bin/cloudflared")), "tunnel", "run", "--no-autoupdate"]
+    assert cmd == [str(Path("/usr/local/bin/cloudflared")), "tunnel", "--no-autoupdate", "run"]
     env = build_named_tunnel_env("secret-cf-token", base_env={"PATH": "/bin"})
     assert env["TUNNEL_TOKEN"] == "secret-cf-token"
     assert env["PATH"] == "/bin"

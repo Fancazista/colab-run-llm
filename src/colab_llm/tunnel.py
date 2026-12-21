@@ -43,7 +43,7 @@ def build_cloudflared_cmd(cloudflared_bin: Path, local_port: int = 8080) -> list
 
 def build_named_tunnel_cmd(cloudflared_bin: Path) -> list[str]:
     """Build the remotely-managed Cloudflare Named Tunnel command (token via env)."""
-    return [str(cloudflared_bin), "tunnel", "run", "--no-autoupdate"]
+    return [str(cloudflared_bin), "tunnel", "--no-autoupdate", "run"]
 
 
 def build_named_tunnel_env(
