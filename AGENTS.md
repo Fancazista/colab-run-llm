@@ -15,7 +15,7 @@ Every change maps to one or more features below. Read the matching verification 
 | Profile schema and sync | `profiles/<owner>/<model>.yaml`, `profiles/schema.json`, `src/colab_llm/profiles.py`, `scripts/sync_profiles.py` | `.agents/skills/verify-colab-run-llm/features/profile-sync.md` |
 | Client config updater (`pi`, Hermes, DSH, Claude Code) | `src/colab_llm/client_config.py`, `src/colab_llm/client_config_cli.py`, `scripts/update_clients.py`, `scripts/connect.sh`, `scripts/connect.ps1` | `.agents/skills/verify-colab-run-llm/features/client-config.md` |
 | Keepalive HTTP/SSE proxy | `src/colab_llm/proxy.py`, `src/colab_llm/web_ui.py` | `.agents/skills/verify-colab-run-llm/features/keepalive-proxy.md`, `.agents/skills/formal-verify-sse-proxy/SKILL.md` |
-| Notebook orchestration | `notebooks/colab_serve.ipynb`, `src/colab_llm/notebook_ui.py` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
+| Notebook orchestration | `notebooks/colab_serve.ipynb`, `src/colab_llm/notebook_ui.py`, `src/colab_llm/meta.py` | `.agents/skills/verify-colab-run-llm/features/notebook-integrity.md` |
 | HF GGUF audit skill CLIs | `.agents/skills/hf-gguf-colab-audit/scripts/` | `.agents/skills/verify-colab-run-llm/features/skill-audit-clis.md` |
 | Colab benchmark CLI | `scripts/bench_colab.py`, `docs/benchmarking.md` | `.agents/skills/verify-colab-run-llm/features/bench-colab.md` |
 | Inference backends | `src/colab_llm/server.py`, `src/colab_llm/strata_engine.py`, `src/colab_llm/autotune.py`, `src/colab_llm/binaries.py` | `tests/test_server.py`, `tests/test_strata_engine.py`, `tests/test_autotune.py`, `tests/test_binaries.py` |
@@ -52,7 +52,7 @@ Every change maps to one or more features below. Read the matching verification 
 - `KeepaliveProxyServer._fetch_upstream` returns early when `abort_event.is_set()`, and `_AbortableHTTPConnection.connect()` re-checks `abort_event` before and after `socket.create_connection()` so aborted SSE requests never open or send to upstream (`NoRequestAfterAbort` in `.agents/skills/formal-verify-sse-proxy/`).
 - `SessionLogManager._refresh_engine_data` keeps `except Exception` around the injected `_engine_metrics_source` callback during final sync.
 - Never hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.
-- Keep `docs/models.md` tables and `notebooks/colab_serve.ipynb` `MODEL_SLUG` synced via `scripts/sync_profiles.py`.
+- Keep `docs/models.md` tables, `README.md` counts, and `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 profile/tier counts) synced via `scripts/sync_profiles.py`.
 - Keep all code-cell outputs in `notebooks/colab_serve.ipynb` empty (`outputs == []`).
 - Never edit upstream vendored reference docs under `.agents/skills/llama-cpp/` or `.agents/skills/strata/`.
 - Keep client config tests isolated with disposable `HOME`, `USERPROFILE` (Windows), and `--dsh-home`.

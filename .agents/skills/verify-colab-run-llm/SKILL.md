@@ -7,7 +7,7 @@ description: "Verify colab-run-llm locally: YAML profile validation and README/n
 
 This skill drives `colab-run-llm` locally using `uv`, `python`, and the repo's real CLIs and HTTP proxy.
 
-> **Stand-in boundary:** Real Google Colab execution (`llama-server`, `strata`, `cloudflared` Quick Tunnel, GPU `nvidia-smi`, Google Drive OAuth, and Hugging Face weight downloads) is **not** available locally. This skill verifies the Python package, profile schema/sync, client config updaters, notebook JSON/AST/outputs, skill CLIs, and `KeepaliveProxyServer` against a disposable local stub upstream.
+> **Stand-in boundary:** Real Google Colab execution (`llama-server`, `strata`, `cloudflared` Quick/Named Tunnel, GPU `nvidia-smi`, Google Drive OAuth, and Hugging Face weight downloads) is **not** available locally. This skill verifies the Python package, profile schema/sync, client config updaters, notebook JSON/AST/outputs, skill CLIs, and `KeepaliveProxyServer` against a disposable local stub upstream.
 
 ## Launch
 
@@ -38,7 +38,7 @@ uv run --no-project --with ruff ruff check .
 uv run --no-project --with ruff ruff format --check .
 ```
 
-Pass criteria: all three commands exit `0`. If `sync_profiles.py --check` fails, stop and note the out-of-sync files (`docs/models.md` or `notebooks/colab_serve.ipynb`).
+Pass criteria: all three commands exit `0`. If `sync_profiles.py --check` fails, stop and note the out-of-sync files (`docs/models.md`, `README.md`, or `notebooks/colab_serve.ipynb`).
 
 For the proxy surface, `verify_proxy.py` performs its own doctor check before driving requests: verifies the stub upstream responds `200` on `/health`, confirms `KeepaliveProxyServer.is_alive()` is `True`, and records both ephemeral ports and the generated disposable API key (redacted as `REDACTED` in saved JSON).
 
