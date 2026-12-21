@@ -44,23 +44,17 @@ uv run scripts/bench_colab.py --profile unsloth/medgemma-2-e4b-it --gpu T4 --eng
 # macOS / Linux (no clone needed)
 curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.sh | bash -s -- \
   --url "https://<your-tunnel>.trycloudflare.com" \
-  --api-key "<YOUR_SESSION_API_KEY>" \
-  --model "ista-daslab/qwen4-35b-a3b-gsq-rco" \
-  --ctx 131072 \
-  --client all
+  --api-key "<YOUR_SESSION_API_KEY>"
 ```
 
 ```powershell
 # Windows PowerShell (no clone needed)
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.ps1))) `
   --url "https://<your-tunnel>.trycloudflare.com" `
-  --api-key "<YOUR_SESSION_API_KEY>" `
-  --model "ista-daslab/qwen4-35b-a3b-gsq-rco" `
-  --ctx 131072 `
-  --client all
+  --api-key "<YOUR_SESSION_API_KEY>"
 ```
 
-`--client all` configures **Claude Code** (`~/.claude/settings.json` via native `/v1/messages`), **`pi`**, **Hermes Agent**, and **DeepSeek Harness** atomically with `.bak` backups. See [docs/clients.md](docs/clients.md) (including local `uv run scripts/update_clients.py` usage).
+The command fetches model, context window, vision, and reasoning from `GET <url>/v1/colab-config`. It defaults to `--client all` and updates Claude Code (`~/.claude/settings.json` via `/v1/messages`), `pi`, Hermes Agent, and DeepSeek Harness atomically with `.bak` backups. See [docs/tunnels.md](docs/tunnels.md) for persistent Named Tunnels and separate `--config-key` values, or [docs/clients.md](docs/clients.md) for all flags and local `uv run scripts/update_clients.py` usage.
 
 ## Why people use it
 

@@ -5,12 +5,10 @@ Cell 4 of `notebooks/colab_serve.ipynb` prints a ready-to-run command using `scr
 ```bash
 uv run scripts/update_clients.py \
   --url "https://<your-tunnel>.trycloudflare.com" \
-  --api-key "<YOUR_SESSION_API_KEY>" \
-  --model "openuncensored/qwen4-35b-a3b" \
-  --ctx 131072 \
-  --profile "openuncensored/qwen4-35b-a3b" \
-  --client all
+  --api-key "<YOUR_SESSION_API_KEY>"
 ```
+
+When `--model` and `--ctx` are omitted, the CLI fetches `model`, `context_window`, `max_tokens`, `vision`, and `reasoning` from `GET <url>/v1/colab-config`. Add `--config-key "<YOUR_COLAB_CONFIG_KEY>"` when `COLAB_CONFIG_KEY` differs from `LLM_API_KEY`. See [Tunnels and config discovery](tunnels.md).
 
 ## Use it like ChatGPT (no coding CLI needed)
 
@@ -34,10 +32,7 @@ macOS / Linux:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.sh | bash -s -- \
   --url "https://<your-tunnel>.trycloudflare.com" \
-  --api-key "<YOUR_SESSION_API_KEY>" \
-  --model "openuncensored/qwen4-35b-a3b" \
-  --ctx 131072 \
-  --client all
+  --api-key "<YOUR_SESSION_API_KEY>"
 ```
 
 Windows PowerShell:
@@ -45,13 +40,10 @@ Windows PowerShell:
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Fancazista/colab-run-llm/main/scripts/connect.ps1))) `
   --url "https://<your-tunnel>.trycloudflare.com" `
-  --api-key "<YOUR_SESSION_API_KEY>" `
-  --model "openuncensored/qwen4-35b-a3b" `
-  --ctx 131072 `
-  --client all
+  --api-key "<YOUR_SESSION_API_KEY>"
 ```
 
-Change `all` to `claude`, `pi`, `hermes`, or `dsh`.
+Append `--client claude` (or `pi`, `hermes`, `dsh`) to update a single client. Append `--config-key "<YOUR_COLAB_CONFIG_KEY>"` only if `COLAB_CONFIG_KEY` differs from `LLM_API_KEY`.
 
 ## Supported CLI clients
 
@@ -69,17 +61,19 @@ Change `all` to `claude`, `pi`, `hermes`, or `dsh`.
 
 ## Profile capability flags
 
-- `--profile <owner>/<model>` loads vision, reasoning, and per-thinking-level sampling metadata from `profiles/<owner>/<model>.yaml`.
-- Explicit `--vision`, `--no-reasoning`, and `--max-tokens` flags override the profile defaults.
+- `GET /v1/colab-config` already supplies vision, reasoning, and per-thinking-level sampling metadata automatically when `--model` or `--ctx` is omitted.
+- `--profile <owner>/<model>` is only needed offline or to override fetched metadata from local `profiles/<owner>/<model>.yaml`.
+- Explicit `--vision`, `--no-reasoning`, and `--max-tokens` flags override both fetched and profile defaults.
 
 ## Storage and CLI options
 
 | Flag | Required | Purpose |
 | :--- | :---: | :--- |
 | `--url` | Yes | Cloudflare Tunnel URL (Quick or Named, with or without `/v1`). |
-| `--api-key` | Yes | Session Bearer API key. |
-| `--model` | Yes | Model alias exposed by `/v1/models`. |
-| `--ctx` | Yes | Per-slot context window in tokens. |
+| `--api-key` | Yes | Session Bearer API key written to client configs. |
+| `--config-key` | No | Dedicated Bearer key for `GET /v1/colab-config` when `COLAB_CONFIG_KEY` differs from `LLM_API_KEY` (defaults to `--api-key`). |
+| `--model` | No | Model alias exposed by `/v1/models` (auto-fetched from `/v1/colab-config` if omitted). |
+| `--ctx` | No | Per-slot context window in tokens (auto-fetched from `/v1/colab-config` if omitted). |
 | `--profile` | No | Local `<owner>/<model>` slug to load vision/reasoning/sampling metadata. |
 | `--client` | No | `pi`, `hermes`, `dsh`, `claude`, or `all` (default: `all`). |
 | `--provider-name` | No | Provider slug in `pi` `models.json` and DSH `cordis.patch.yml` (default: `colab-llm`). |

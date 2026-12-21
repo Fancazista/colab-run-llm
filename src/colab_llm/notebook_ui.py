@@ -15,6 +15,48 @@ def _copy_button(value: str, label: str = "copy") -> str:
     return f'<button type="button" class="cr-copy" data-copy="{safe_value}">{safe_label}</button>'
 
 
+def _secret_row(
+    label: str,
+    display: str,
+    is_masked: bool,
+    secret: str | None,
+) -> tuple[str, str]:
+    e = html.escape
+    can_reveal = bool(is_masked and secret)
+    copy_value = secret if can_reveal and secret else display
+    shown_text = "••••••••••••" if can_reveal else display
+    reveal_btn_html = (
+        f'<button type="button" class="cr-copy cr-reveal" '
+        f'data-secret="{e(secret or "", quote=True)}" data-revealed="false">reveal</button>'
+        if can_reveal
+        else ""
+    )
+    row_html = (
+        f'    <span class="cr-label">{e(label)}</span>\n'
+        f'    <code class="cr-val cr-key-val">{e(shown_text)}</code>\n'
+        f'    <span class="cr-actions">{reveal_btn_html}{_copy_button(copy_value)}</span>'
+    )
+    return row_html, copy_value
+
+
+def _build_no_clone_cmds(
+    raw_base: str,
+    root: str,
+    api_key: str,
+    config_key: str | None = None,
+) -> tuple[str, str]:
+    cfg_flag = f' --config-key "{config_key}"' if config_key else ""
+    sh_cmd = (
+        f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
+        f'--url "{root}" --api-key "{api_key}"{cfg_flag}'
+    )
+    ps_cmd = (
+        f"& ([scriptblock]::Create((irm {raw_base}/connect.ps1))) "
+        f'--url "{root}" --api-key "{api_key}"{cfg_flag}'
+    )
+    return sh_cmd, ps_cmd
+
+
 def render_ready_card_html(
     *,
     tunnel_url: str,
@@ -30,6 +72,9 @@ def render_ready_card_html(
     claude_snippet: str,
     chat_url: str | None = None,
     api_key_secret: str | None = None,
+    config_key_display: str | None = None,
+    config_key_is_masked: bool = False,
+    config_key_secret: str | None = None,
     tunnel_mode: Literal["quick", "named"] = "quick",
 ) -> str:
     """Render a flat dual-theme Ready Card with per-field copy buttons."""
@@ -39,34 +84,26 @@ def render_ready_card_html(
     effective_chat_url = chat_url or f"{root}/"
     card_id = f"cr-card-{uuid.uuid4().hex[:8]}"
     can_reveal = bool(api_key_is_masked and api_key_secret)
-    copy_key_value = api_key_secret if can_reveal and api_key_secret else api_key_display
-    shown_key_text = "••••••••••••" if can_reveal else api_key_display
+    api_key_row_html, copy_key_value = _secret_row(
+        "api key", api_key_display, api_key_is_masked, api_key_secret
+    )
+    has_separate_config_key = bool(config_key_display or config_key_secret)
+    config_key_row_html = ""
+    copy_config_key_value: str | None = None
+    shown_config_key_flag_val: str | None = None
+    if has_separate_config_key:
+        cfg_display = config_key_display or "<YOUR_COLAB_CONFIG_KEY>"
+        config_key_row_html, copy_config_key_value = _secret_row(
+            "config key", cfg_display, config_key_is_masked, config_key_secret
+        )
+        config_key_row_html = "\n" + config_key_row_html
+        shown_config_key_flag_val = cfg_display
     raw_base = f"https://raw.githubusercontent.com/{REPO_SLUG}/main/scripts"
-    sh_display_cmd = (
-        f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
-        f'--url "{root}" --api-key "{api_key_display}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
+    sh_display_cmd, ps_display_cmd = _build_no_clone_cmds(
+        raw_base, root, api_key_display, shown_config_key_flag_val
     )
-    sh_copy_cmd = (
-        f"curl -fsSL {raw_base}/connect.sh | bash -s -- "
-        f'--url "{root}" --api-key "{copy_key_value}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
-    )
-    ps_display_cmd = (
-        f"& ([scriptblock]::Create((irm {raw_base}/connect.ps1))) "
-        f'--url "{root}" --api-key "{api_key_display}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
-    )
-    ps_copy_cmd = (
-        f"& ([scriptblock]::Create((irm {raw_base}/connect.ps1))) "
-        f'--url "{root}" --api-key "{copy_key_value}" '
-        f'--model "{model_id}" --ctx {ctx_per_slot} --client all'
-    )
-    reveal_btn_html = (
-        f'<button type="button" class="cr-copy cr-reveal" '
-        f'data-secret="{e(api_key_secret or "", quote=True)}" data-revealed="false">reveal</button>'
-        if can_reveal
-        else ""
+    sh_copy_cmd, ps_copy_cmd = _build_no_clone_cmds(
+        raw_base, root, copy_key_value, copy_config_key_value
     )
     tunnel_badge_html = " &middot; persistent" if tunnel_mode == "named" else ""
 
@@ -270,9 +307,7 @@ def render_ready_card_html(
     <span class="cr-label">anthropic url</span>
     <code class="cr-val">{e(root)}</code>
     {_copy_button(root)}
-    <span class="cr-label">api key</span>
-    <code class="cr-val cr-key-val">{e(shown_key_text)}</code>
-    <span class="cr-actions">{reveal_btn_html}{_copy_button(copy_key_value)}</span>
+{api_key_row_html}{config_key_row_html}
     <span class="cr-label">model name</span>
     <code class="cr-val">{e(model_id)}</code>
     {_copy_button(model_id)}
@@ -291,7 +326,7 @@ def render_ready_card_html(
     <pre>{e(sh_display_cmd)}</pre>
     <div class="cr-snip-head"><span>windows powershell (no clone needed)</span>{_copy_button(ps_copy_cmd)}</div>
     <pre>{e(ps_display_cmd)}</pre>
-    <p class="cr-p">Change <code>all</code> to <code>claude</code>, <code>pi</code>, <code>hermes</code>, or <code>dsh</code>.</p>
+    <p class="cr-p">The command fetches model, context, vision, and reasoning from <code>/v1/colab-config</code>. Append <code>--client claude</code>, <code>pi</code>, <code>hermes</code>, or <code>dsh</code> to update one client.</p>
   </details>
 
   <details>
@@ -318,9 +353,10 @@ def render_ready_card_html(
 (() => {{
   const root = document.getElementById("{card_id}");
   if (!root) return;
-  const revealBtn = root.querySelector(".cr-reveal");
-  const keyVal = root.querySelector(".cr-key-val");
-  if (revealBtn && keyVal) {{
+  root.querySelectorAll(".cr-reveal").forEach((revealBtn) => {{
+    const actions = revealBtn.closest(".cr-actions");
+    const keyVal = actions ? actions.previousElementSibling : null;
+    if (!keyVal) return;
     revealBtn.addEventListener("click", () => {{
       const isShown = revealBtn.getAttribute("data-revealed") === "true";
       if (isShown) {{
@@ -333,7 +369,7 @@ def render_ready_card_html(
         revealBtn.setAttribute("data-revealed", "true");
       }}
     }});
-  }}
+  }});
   root.querySelectorAll(".cr-copy:not(.cr-reveal)").forEach((btn) => {{
     btn.addEventListener("click", async () => {{
       const val = btn.getAttribute("data-copy") || "";
