@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use colab-run-llm in your work, please cite it using the metadata below."
+title: "colab-run-llm"
+type: software
+authors:
+  - family-names: Lucariello
+    given-names: Samuele
+    alias: Fancazista
+    website: "https://samuele.lol"
+version: "0.1.0"
+date-released: "2026-12-21"
+license: MIT
+repository-code: "https://github.com/Fancazista/colab-run-llm"
+url: "https://samuele.lol/writing/colab-run-llm/"
+abstract: "Run 26B to 35B GGUF models on Google Colab with llama.cpp or Strata behind a keepalive SSE proxy and Cloudflare Quick or Named Tunnel."
+keywords:
+  - google-colab
+  - llama-cpp
+  - strata
+  - gguf
+  - llm-inference
+  - openai-api
+  - anthropic-api
+  - cloudflare-tunnel
