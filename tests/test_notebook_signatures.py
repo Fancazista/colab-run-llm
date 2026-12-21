@@ -153,8 +153,16 @@ def test_ready_card_html_escapes_untrusted_values() -> None:
     assert 'data-copy="k&lt;1&gt;"' in rendered
     assert "k<1>" not in rendered
     assert "131,072 tokens" in rendered
-    assert "--client all" in rendered
-    assert "--client claude" not in rendered
+    assert (
+        "--url &quot;https://demo.trycloudflare.com&quot; --api-key &quot;k&lt;1&gt;&quot;"
+        in rendered
+    )
+    assert "--model " not in rendered
+    assert "--ctx " not in rendered
+    assert "--client all" not in rendered
+    assert "--config-key " not in rendered
+    assert "config key" not in rendered
+    assert "--client claude" in rendered
     assert "Samuele Lucariello" in rendered
     assert "https://samuele.lol" in rendered
     assert "https://github.com/Fancazista/colab-run-llm" in rendered
@@ -188,6 +196,39 @@ def test_ready_card_reveal_and_copy_real_key() -> None:
     assert 'data-secret="real&quot;key&lt;1&gt;"' in rendered
     assert 'data-copy="real&quot;key&lt;1&gt;"' in rendered
     assert ">reveal</button>" in rendered
+
+
+def test_ready_card_separate_config_key_reveal_and_copy() -> None:
+    rendered = render_ready_card_html(
+        tunnel_url="https://llm.example.com",
+        api_key_display="<YOUR_SESSION_API_KEY>",
+        api_key_is_masked=True,
+        api_key_secret="sk-api-real",
+        config_key_display="<YOUR_COLAB_CONFIG_KEY>",
+        config_key_is_masked=True,
+        config_key_secret='cfg"key<1>',
+        model_id="owner/model",
+        ctx_per_slot=131072,
+        engine="strata",
+        update_clients_cmd="uv run scripts/update_clients.py",
+        pi_snippet="{}",
+        hermes_snippet="model: {}",
+        dsh_snippet="[]",
+        claude_snippet="{}",
+    )
+    assert "config key" in rendered
+    assert rendered.count('class="cr-copy cr-reveal"') == 2
+    assert 'querySelectorAll(".cr-reveal")' in rendered
+    assert 'data-secret="cfg&quot;key&lt;1&gt;"' in rendered
+    assert 'data-copy="cfg&quot;key&lt;1&gt;"' in rendered
+    assert (
+        "--api-key &quot;&lt;YOUR_SESSION_API_KEY&gt;&quot; --config-key &quot;&lt;YOUR_COLAB_CONFIG_KEY&gt;&quot;"
+        in rendered
+    )
+    assert (
+        "--api-key &quot;sk-api-real&quot; --config-key &quot;cfg&quot;key&lt;1&gt;&quot;"
+        in rendered
+    )
 
 
 def test_notebook_log_mgr_methods_exist() -> None:
@@ -371,6 +412,8 @@ def test_notebook_wires_tunnel_config_and_redaction() -> None:
     assert "config_api_key=secrets.config_api_key" in cell4
     assert "tunnel_mode=secrets.tunnel.mode" in cell4
     assert "proxy.set_runtime_config(" in cell4
+    assert "has_separate_config_key" in cell4
+    assert "config_key_secret=secrets.config_api_key" in cell4
     assert "proxy.set_runtime_config(" in cell5
     assert "on_tunnel_restart=_on_tunnel_restart" in cell5
 
