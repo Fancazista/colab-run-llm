@@ -129,6 +129,8 @@ Tech stack: Python 3.10+, `llama.cpp` (`llama-server`), Strata, `cloudflared`, `
 
 ## Related docs
 
+- [Contributing guide](../CONTRIBUTING.md)
+- [Security policy](../SECURITY.md)
 - [Architecture](architecture.md)
 - [Models and GPU profiles](models.md)
 - [Engines and notebook cells](engines.md)

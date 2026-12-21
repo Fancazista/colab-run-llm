@@ -77,6 +77,8 @@ The command fetches model, context window, vision, and reasoning from `GET <url>
 | [Telemetry and benchmarks](docs/telemetry.md) | Storage presets, `requests_metrics.jsonl`, `run_summary.json`, Strata logs, benchmark prompt. |
 | [Benchmarking CLI](docs/benchmarking.md) | Optional ToS-safe one-shot GPU benchmarks via `google-colab-cli`. |
 | [Contributing and repo guide](docs/contributing.md) | Adding a model YAML, guardrails, sync/test commands, bundled skills, repo tree. |
+| [Contributing guidelines](CONTRIBUTING.md) | Pull request workflow, local checks, and issue reporting. |
+| [Security policy](SECURITY.md) | Vulnerability reporting and proxy, secret, and tunnel trust boundaries. |
 
 ## Local tests
 
