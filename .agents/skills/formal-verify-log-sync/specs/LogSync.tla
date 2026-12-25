@@ -1,16 +1,4 @@
 ---------------------------- MODULE LogSync ----------------------------
-(*
- * TLA+ model of SessionLogManager concurrent counter/event writes and
- * mirrored log sync in src/colab_llm/logging_mgr.py.
- *
- * Models:
- *   - 2 writer threads executing increment_counter() and _append_event()
- *   - 1 sync thread mirroring logs via _atomic_write_text()
- *
- * Mutation flags (in .cfg):
- *   UseStateLock    - TRUE when self._state_lock wraps counter & event writes
- *   UseAtomicMirror - TRUE when sync() writes via temp file + os.replace()
- *)
 EXTENDS Naturals
 
 CONSTANTS UseStateLock, UseAtomicMirror
@@ -37,7 +25,6 @@ Init ==
     /\ interleaved = FALSE
     /\ mirror_state = "clean"
 
-\* --- Writer 1: increment_counter() + _append_event() ---
 W1AcquireCounter ==
     /\ w1_pc = "idle"
     /\ IF UseStateLock THEN lock_held = "none" ELSE TRUE
@@ -69,7 +56,6 @@ W1AppendEnd ==
     /\ w1_pc' = "done"
     /\ UNCHANGED <<w2_pc, w2_tmp, w1_tmp, counter, interleaved, mirror_state>>
 
-\* --- Writer 2: increment_counter() + _append_event() ---
 W2AcquireCounter ==
     /\ w2_pc = "idle"
     /\ IF UseStateLock THEN lock_held = "none" ELSE TRUE
@@ -101,7 +87,6 @@ W2AppendEnd ==
     /\ w2_pc' = "done"
     /\ UNCHANGED <<w1_pc, w1_tmp, w2_tmp, counter, interleaved, mirror_state>>
 
-\* --- Sync thread: mirror log via _atomic_write_text() vs write_text() ---
 SyncWriteStart ==
     /\ mirror_state = "clean"
     /\ mirror_state' = IF UseAtomicMirror THEN "clean" ELSE "partial"
@@ -119,7 +104,6 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* --- Safety invariants ---
 NoLostCounterIncrement ==
     (w1_pc \in {"ev_start", "ev_end", "done"} /\ w2_pc \in {"ev_start", "ev_end", "done"})
         => counter = 2
