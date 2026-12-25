@@ -4,7 +4,8 @@ Keepalive SSE proxy sits between `cloudflared` and the inference engine on `127.
 
 ## Sub-features
 
-- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions`, `POST /v1/completions`, and `POST /v1/messages` with HTTP `401` and emits an `auth_failed` event.
+- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions`, `POST /v1/completions`, and `POST /v1/messages` with HTTP `401` (failing closed when `api_key` is empty) and emits an `auth_failed` event.
+- `proxy-body-and-stream-limits` routes `GET`/`HEAD` `/`, `/chat`, and `/v1/colab-config` before reading bodies, enforces `max_body_bytes` (default `32 MiB`, HTTP `413`), rejects invalid/negative `Content-Length` (`400`) and `Transfer-Encoding: chunked` (`501`), caps active SSE streams at `max_concurrent_streams` (default `32`, HTTP `503`), and streams non-metric transparent responses via `resp.read1(16384)`.
 - `proxy-anthropic-messages` streams `/v1/messages` with `: keepalive` comments, parses Anthropic SSE usage/stop_reason, and never injects `stream_options.include_usage`.
 - `proxy-transparent-models` forwards `GET /v1/models` transparently to the upstream engine (which enforces auth for non-streaming requests in production).
 - `proxy-sse-keepalive` returns `200 text/event-stream` immediately and emits `: keepalive` comments while the upstream delays before sending `[DONE]`.
@@ -29,7 +30,7 @@ Preconditions:
 - `EVIDENCE_DIR` is created outside the repo.
 
 - **Run isolated proxy harness.** Run `uv run --no-project --with pyyaml --with jsonschema python .agents/skills/verify-colab-run-llm/scripts/verify_proxy.py --evidence-dir "$EVIDENCE_DIR/keepalive-proxy"`. Exit code `0` and stdout prints JSON with `"passed": true`.
-- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true` and all 9 `checks.*` entries passing: `checks.auth_unauthenticated_sse.status: 401`, `checks.transparent_models.status: 200`, `checks.sse_keepalive` (`keepalive_count >= 1`, `has_done: true`), `checks.anthropic_messages_sse` (`unauth_status: 401`, `status: 200`, `keepalive_count >= 1`, `has_message_stop: true`, `stream_options_absent: true`), `checks.colab_config` (`unauth_status: 401`, `wrong_key_status: 401`, `status: 200`, `head_status: 200`, `updated_base_url: "https://updated.example.com"`, `secret_leaked: false`), `checks.max_input_tokens_413.status: 413`, `checks.log_redaction.api_key_leaked: false`, `checks.chat_ui_root.ok: true`, and `checks.upstream_refused_sse_error.ok: true`.
+- **Verify doctor and checks.** Confirm `report.json` shows `doctor.ok: true` and all 13 `checks.*` entries passing: `checks.auth_unauthenticated_sse.status: 401`, `checks.transparent_models.status: 200`, `checks.sse_keepalive` (`keepalive_count >= 1`, `has_done: true`), `checks.anthropic_messages_sse` (`unauth_status: 401`, `status: 200`, `keepalive_count >= 1`, `has_message_stop: true`, `stream_options_absent: true`), `checks.colab_config` (`unauth_status: 401`, `wrong_key_status: 401`, `status: 200`, `head_status: 200`, `updated_base_url: "https://updated.example.com"`, `secret_leaked: false`), `checks.max_input_tokens_413.status: 413`, `checks.log_redaction.api_key_leaked: false`, `checks.chat_ui_root.ok: true`, `checks.upstream_refused_sse_error.ok: true`, `checks.empty_key_sse_401.status: 401`, `checks.body_limits_413_400_501` (`413`, `400`, `501`), `checks.sse_concurrency_503` (`first_status: 200`, `second_status: 503`), and `checks.transparent_large_stream` (`40960` bytes intact).
 - **Confirm cleanup.** Verify `report.json` and `proxy-events.jsonl` remain in `$EVIDENCE_DIR/keepalive-proxy` after the script exits, and no listener remains on `report.proxy_port` or `report.upstream_port`.
 
 ## Gotchas
