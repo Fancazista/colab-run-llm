@@ -32,7 +32,6 @@ _logger = logging.getLogger(__name__)
 
 
 def _safe_extract_tar(tf: tarfile.TarFile, target_dir: Path) -> None:
-    """Extract tar members while blocking traversal, devices, and escaping links."""
     root = target_dir.resolve()
     validated: list[tarfile.TarInfo] = []
     for member in tf.getmembers():

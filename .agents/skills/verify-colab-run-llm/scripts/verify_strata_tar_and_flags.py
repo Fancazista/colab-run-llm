@@ -104,7 +104,6 @@ def _check_flag_aliases() -> dict:
         (("-lzm", "off"), "--lazy-mode"),
         (("-mm", "/custom/mmproj.gguf"), "--mmproj"),
         (("-cram", "0"), "--cache-ram"),
-        (("-cmoe",), "--kv-unified"),  # only check offload flag accepted without error
     ]
     results = []
     for extra_flags, forbidden in alias_checks:
@@ -118,8 +117,20 @@ def _check_flag_aliases() -> dict:
             vram_mb=15360,
             physical_cores=2,
         )
-        ok = (True if extra_flags == ("-cmoe",) else forbidden not in cmd)
-        results.append({"extra_flags": list(extra_flags), "forbidden": forbidden, "ok": ok})
+        results.append(
+            {"extra_flags": list(extra_flags), "forbidden": forbidden, "ok": forbidden not in cmd}
+        )
+    cmoe_prof = ResolvedProfile(**base_kwargs, extra_flags=("-cmoe",))
+    cmoe_cmd = build_llama_server_cmd(
+        binary=Path("/bin/llama-server"),
+        profile=cmoe_prof,
+        model_res=mres,
+        system_ram_gb=12.7,
+        available_ram_gb=10.0,
+        vram_mb=15360,
+        physical_cores=2,
+    )
+    results.append({"extra_flags": ["-cmoe"], "present": "-cmoe", "ok": "-cmoe" in cmoe_cmd})
     return {"cases": results, "ok": all(r["ok"] for r in results)}
 
 

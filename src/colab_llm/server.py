@@ -56,7 +56,6 @@ def ensure_port_available(host: str, port: int) -> None:
 
 
 def _has_flag(extra_flags: Sequence[str], *names: str) -> bool:
-    """Return True if any CLI flag name (or --name=value form) appears in extra_flags."""
     return any(
         flag in names or any(flag.startswith(f"{name}=") for name in names if name.startswith("--"))
         for flag in extra_flags
