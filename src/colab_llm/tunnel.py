@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from colab_llm.logging_mgr import redact_text
-from colab_llm.secrets_mgr import TunnelConfig, redact
+from colab_llm.secrets_mgr import TunnelConfig
 from colab_llm.server import HttpGetFn, default_http_get
 
 _TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
@@ -93,7 +93,7 @@ def start_named_tunnel(
                 log_fh = log_path.open("a", encoding="utf-8")
             assert p.stdout is not None
             for line in iter(p.stdout.readline, ""):
-                safe_line = redact(line, [tunnel_token])
+                safe_line = redact_text(line, [tunnel_token])
                 if log_fh is not None:
                     log_fh.write(safe_line)
                     log_fh.flush()
