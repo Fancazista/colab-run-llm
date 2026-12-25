@@ -9,7 +9,6 @@ import math
 import os
 import re
 import shutil
-import socket
 import subprocess
 import tarfile
 import tempfile
@@ -420,19 +419,61 @@ def write_strata_run_defaults(
     return path
 
 
-def _port_open(host: str, port: int) -> bool:
+def _strata_health_ok(host: str, port: int, timeout: float = 2.0) -> bool:
+    req = urllib.request.Request(
+        f"http://{host}:{port}/health",
+        headers={"Accept": "application/json"},
+        method="GET",
+    )
     try:
-        with socket.create_connection((host, port), timeout=2.0):
-            return True
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False
+            data = json.loads(resp.read().decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and data.get("service") == "strata" and data.get("status") == "ok"
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
     except OSError:
         return False
+    return True
+
+
+def _find_strata_pid(
+    port: int,
+    environ: Mapping[str, str] | None = None,
+    alive_fn: Callable[[int], bool] = _pid_alive,
+) -> int | None:
+    env = os.environ if environ is None else environ
+    runtime_dir = (
+        Path(env.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "strata" / "runtime"
+    )
+    if not runtime_dir.is_dir():
+        return None
+    best: tuple[float, int] | None = None
+    for path in runtime_dir.glob("launch-*.ready.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get("bound_port") != port:
+            continue
+        pid = data.get("pid")
+        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+            continue
+        created_at = data.get("created_at")
+        score = float(created_at) if isinstance(created_at, (int, float)) else 0.0
+        if (best is None or score > best[0]) and alive_fn(pid):
+            best = (score, pid)
+    return best[1] if best is not None else None
 
 
 class StrataServer:
     """Popen-like handle for a detached `strata launch --no-tui` server (poll/terminate/pid)."""
-
-    # shortcut: the detached server PID is unknown; resource snapshots skip its RSS.
-    pid: int | None = None
 
     def __init__(
         self,
@@ -442,7 +483,8 @@ class StrataServer:
         port: int,
         host: str = "127.0.0.1",
         failure_grace_s: float = 45.0,
-        port_probe: Callable[[str, int], bool] = _port_open,
+        port_probe: Callable[[str, int], bool] = _strata_health_ok,
+        pid_probe: Callable[[int, Mapping[str, str]], int | None] = _find_strata_pid,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._launcher = launcher
@@ -452,8 +494,14 @@ class StrataServer:
         self._host = host
         self._failure_grace_s = failure_grace_s
         self._port_probe = port_probe
+        self._pid_probe = pid_probe
         self._clock = clock
         self._closed_since: float | None = None
+
+    @property
+    def pid(self) -> int | None:
+        """Detached serve.server PID from launch-*.ready.json when alive, else None."""
+        return self._pid_probe(self._port, self._env)
 
     def poll(self) -> int | None:
         """None while alive; the launcher's code if it failed; 1 once the port stays closed."""
