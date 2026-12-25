@@ -18,7 +18,7 @@ Read every TLC result with the pstack `/statechart` skill so invariant violation
   - `_is_valid_bearer` (lines 52-58)
   - `_AbortableHTTPConnection` (lines 424-443)
   - `_ProxyHandler._handle_sse_stream` (lines 714-728)
-  - `_ProxyHandler._stream_sse_response` (lines 739-849)
+  - `_ProxyHandler._stream_sse_response` (lines 739-861)
   - `_abort_upstream` (lines 763-770)
   - `_fetch_upstream` (lines 772-794)
 - **Tool:** TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25

@@ -1,13 +1,4 @@
 --------------------------- MODULE SseStreamProxy ---------------------------
-(*
- * TLA+ model of _ProxyHandler._handle_sse_stream / _stream_sse_response and its
- * _fetch_upstream worker thread in src/colab_llm/proxy.py.
- *
- * Sync target: src/colab_llm/proxy.py (lines 47-53, 519-707).
- * Keep bounds small (MaxChunks <= 2) so TLC explores every interleaving
- * in under a second.
- *)
-
 EXTENDS Naturals, Sequences
 
 CONSTANTS
@@ -90,11 +81,6 @@ Init ==
     /\ metricStatus = 0
     /\ metricFinish = "none"
 
-\* ---------------------------------------------------------------------------
-\* Handler thread actions (_ProxyHandler._handle_sse_stream / _stream_sse_response, lines 714-849)
-\* ---------------------------------------------------------------------------
-
-\* Line 521-524: Bearer auth gate before starting worker thread
 HandlerAuth ==
     /\ handlerPc = "auth"
     /\ IF CheckAuth /\ ~authValid
