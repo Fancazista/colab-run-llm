@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import threading
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from colab_llm import logging_mgr
 from colab_llm.logging_mgr import (
     LlamaLogMetrics,
     RequestMetric,
@@ -733,3 +735,66 @@ def test_sync_survives_an_unreadable_engine_log_folder(tmp_path: Path, monkeypat
     monkeypatch.setattr(Path, "glob", boom)
     assert mgr.finalize() is True
     assert mgr.summary_path.exists()
+
+
+def test_redact_text_masks_strata_and_tunnel_env_vars() -> None:
+    raw = "LLAMA_API_KEY=llama_sec STRATA_API_KEY=strata_sec TUNNEL_TOKEN=cf_tok_sec"
+    redacted = redact_text(raw, ())
+    assert "llama_sec" not in redacted
+    assert "strata_sec" not in redacted
+    assert "cf_tok_sec" not in redacted
+    assert "LLAMA_API_KEY=***REDACTED***" in redacted
+    assert "STRATA_API_KEY=***REDACTED***" in redacted
+    assert "TUNNEL_TOKEN=***REDACTED***" in redacted
+
+
+def test_session_log_manager_sync_uses_atomic_writes_for_all_logs(
+    tmp_path: Path, monkeypatch
+) -> None:
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path / "live",
+        storage_logs_dir=tmp_path / "drive",
+        register_atexit=False,
+    )
+    mgr.server_log_path.write_text("STRATA_API_KEY=secret_value\n", encoding="utf-8")
+    mgr.record_event("started")
+
+    written_targets: list[Path] = []
+    orig_atomic = logging_mgr._atomic_write_text
+
+    def spy_atomic(dest: Path, content: str) -> None:
+        written_targets.append(dest)
+        orig_atomic(dest, content)
+
+    monkeypatch.setattr(logging_mgr, "_atomic_write_text", spy_atomic)
+    assert mgr.sync() is True
+    names = {p.name for p in written_targets if p.parent == mgr.mirror_dir}
+    assert {"run_summary.json", "llama-server.log", "session_events.jsonl"} <= names
+    assert "secret_value" not in (mgr.mirror_dir / "llama-server.log").read_text("utf-8")
+
+
+def test_session_log_manager_concurrent_counters_and_events(tmp_path: Path) -> None:
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path,
+        storage_logs_dir=None,
+        register_atexit=False,
+    )
+
+    def worker(worker_id: int) -> None:
+        for i in range(25):
+            mgr.increment_counter("requests")
+            mgr.record_event("tick", details={"w": worker_id, "i": i})
+
+    threads = [threading.Thread(target=worker, args=(idx,)) for idx in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    summary = mgr.build_summary()
+    assert summary["counters"]["requests"] == 100
+    lines = mgr.events_log_path.read_text("utf-8").splitlines()
+    assert len(lines) == 100
+    assert all(json.loads(line)["event"] == "tick" for line in lines)

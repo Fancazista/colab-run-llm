@@ -492,7 +492,7 @@ def test_default_tunnel_http_get_sets_user_agent(monkeypatch: pytest.MonkeyPatch
         seen_headers.append(headers)
         return (401, {})
 
-    monkeypatch.setattr("colab_llm.tunnel._default_http_get", fake_get)
+    monkeypatch.setattr("colab_llm.tunnel.default_http_get", fake_get)
     status, _ = _default_tunnel_http_get("https://llm.example.com/v1/models", {}, 10.0)
     assert status == 401
     assert seen_headers[0]["User-Agent"] == "colab-run-llm/1.0"
