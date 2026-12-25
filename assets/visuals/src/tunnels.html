@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #f5f5f5;
+    --hairline: #e5e5e5;
+    --ink-max: #000000;
+    --ink-primary: #171717;
+    --ink-secondary: #333333;
+    --ink-muted: #666666;
+    --error: #dc2626;
+  }
+  :root.dark {
+    --bg: #000000;
+    --surface: #1a1a1a;
+    --hairline: #1f1f1f;
+    --ink-max: #ffffff;
+    --ink-primary: #ededed;
+    --ink-secondary: #a1a1a1;
+    --ink-muted: #888888;
+    --error: #f87171;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 960px;
+    height: 440px;
+    background: var(--bg);
+    color: var(--ink-primary);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap {
+    padding: 36px 44px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--ink-primary);
+    line-height: 1.3;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 280px 90px 260px 90px 1fr;
+    align-items: center;
+    row-gap: 20px;
+  }
+  .col-tunnels {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .box {
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    padding: 16px 18px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .box.focal {
+    border-color: var(--ink-max);
+  }
+  .box.forbidden {
+    border-style: dashed;
+    border-color: var(--error);
+  }
+  .title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+  .mono {
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--ink-muted);
+    line-height: 1.45;
+  }
+  .err {
+    color: var(--error);
+  }
+  .hline {
+    height: 1px;
+    background: var(--ink-muted);
+    position: relative;
+    margin: 0 8px;
+  }
+  .hline::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    top: -4px;
+    border-top: 4.5px solid transparent;
+    border-bottom: 4.5px solid transparent;
+    border-left: 6px solid var(--ink-muted);
+  }
+  .hlabel {
+    font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--ink-muted);
+    text-align: center;
+    margin-bottom: 8px;
+  }
+  .bypass {
+    margin-top: 8px;
+    padding: 14px 18px;
+    border: 1px dashed var(--error);
+    border-radius: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Point Cloudflare ingress at port 18081, not 18080</h1>
+    <div class="grid">
+      <div class="col-tunnels">
+        <div class="box">
+          <div class="title">Quick Tunnel (default)</div>
+          <div class="mono">*.trycloudflare.com<br>No Cloudflare account</div>
+        </div>
+        <div class="box">
+          <div class="title">Named Tunnel (opt-in)</div>
+          <div class="mono">CF_TUNNEL_TOKEN +<br>CF_TUNNEL_URL</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="hlabel">HTTP</div>
+        <div class="hline"></div>
+      </div>
+
+      <div class="box focal">
+        <div class="title">KeepaliveProxyServer</div>
+        <div class="mono">127.0.0.1:18081<br>SSE keepalives (15 s)<br>Bearer auth &amp; abort<br>/v1/colab-config &amp; UI</div>
+      </div>
+
+      <div>
+        <div class="hlabel">local</div>
+        <div class="hline"></div>
+      </div>
+
+      <div class="box">
+        <div class="title">Engine</div>
+        <div class="mono">127.0.0.1:18080<br>llama-server or<br>strata</div>
+      </div>
+    </div>
+
+    <div class="bypass">
+      <div class="title err">Do not route ingress to 127.0.0.1:18080</div>
+      <div class="mono err">Bypasses SSE keepalives, streaming Bearer auth, Web Chat UI, and /v1/colab-config</div>
+    </div>
+  </div>
+</body>
+</html>

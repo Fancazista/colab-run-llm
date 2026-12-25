@@ -1,0 +1,18 @@
+[
+  {
+    "label": "qwen4-35b-a3b-gsq-rco",
+    "sublabel": "strata · IQ2_S · MTP 75.8%",
+    "eval_tok_s": 40.5,
+    "vram_used_gb": 14.3,
+    "vram_total_gb": 14.9,
+    "cold_run_min": 17.53
+  },
+  {
+    "label": "medgemma-2-e4b-it",
+    "sublabel": "llama.cpp · UD-Q8_K_XL",
+    "eval_tok_s": 32.21,
+    "vram_used_gb": 9.1,
+    "vram_total_gb": 14.9,
+    "cold_run_min": 8.17
+  }
+]

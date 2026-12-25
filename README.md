@@ -14,6 +14,11 @@
 
 Every number below was recorded with [`scripts/bench_colab.py`](docs/benchmarking.md) on a standard free-tier `Tesla T4` (`15360 MiB`, `sm_75`, driver `580.82.07`, no Google Drive OAuth, `2048` output tokens, direct loopback `127.0.0.1:18080`).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/visuals/benchmarks-t4-dark.png">
+  <img alt="Measured Colab T4 benchmark comparison: decode speed, VRAM used, and total cold run time" src="assets/visuals/benchmarks-t4-light.png">
+</picture>
+
 | Model | Engine | Quant | Context | Prompt | Decode speed | MTP accept | VRAM used | RAM used | Total cold run |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | `ista-daslab/qwen4-35b-a3b-gsq-rco` | `strata` | `IQ2_S` | `131072` | Voxel Pagoda (`91` tok) | **`40.5 tok/s`** | `75.8%` | `14.3 / 14.9 GiB` | `5.90 / 12.67 GiB` | `17m 32s` |
