@@ -1,9 +1,11 @@
 """Strata engine integration: install/cache, launch command, env, model view, server handle."""
 
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -92,6 +94,22 @@ def test_resolve_restores_pinned_tag_from_drive_tarball(tmp_path: Path):
     assert fresh.resolve("v0.2.29", drive) == (fresh.bin_path, "strata 0.2.29")
     assert fresh.install_calls == []
     assert (fresh.data_home / "components" / "engine.bin").read_bytes() == b"engine"
+
+
+def test_resolve_rejects_tar_traversal(tmp_path: Path):
+    drive = tmp_path / "drive"
+    cache = drive / "strata" / "v0.2.29.tar.gz"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(cache, "w:gz") as tf:
+        data = b"pwned"
+        info = tarfile.TarInfo(name="../escape.txt")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+
+    fresh = _FakeInstall(tmp_path / "home")
+    fresh.resolve("v0.2.29", drive)
+    assert not (tmp_path / "escape.txt").exists()
+    assert fresh.install_calls == ["v0.2.29"]
 
 
 def test_resolve_latest_installs_and_does_not_cache(tmp_path: Path):
