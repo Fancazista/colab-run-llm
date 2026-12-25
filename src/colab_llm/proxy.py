@@ -348,9 +348,77 @@ def _build_upstream_headers(
     return forwarded
 
 
+def _prepare_sse_upstream_request(
+    body: bytes,
+    endpoint: str,
+    *,
+    inject_include_usage: bool,
+    telemetry_enabled: bool,
+) -> tuple[bytes, str | None, _SseMetricsCollector | None, float]:
+    if not telemetry_enabled:
+        return body, None, None, 0.0
+    req_payload = _parse_json_object(body)
+    model = (
+        req_payload.get("model")
+        if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str)
+        else None
+    )
+    upstream_body = body
+    strip_synthetic_usage = False
+    if (
+        inject_include_usage
+        and endpoint in _OPENAI_SSE_STREAM_PATHS
+        and isinstance(req_payload, dict)
+    ):
+        stream_opts = req_payload.get("stream_options")
+        client_requested_usage = (
+            isinstance(stream_opts, dict) and stream_opts.get("include_usage") is True
+        )
+        if not client_requested_usage:
+            patched = dict(req_payload)
+            merged_opts = dict(stream_opts) if isinstance(stream_opts, dict) else {}
+            merged_opts["include_usage"] = True
+            patched["stream_options"] = merged_opts
+            upstream_body = json.dumps(patched, separators=(",", ":")).encode("utf-8")
+            strip_synthetic_usage = True
+    t_start = time.monotonic()
+    collector = _SseMetricsCollector(t_start, strip_synthetic_usage=strip_synthetic_usage)
+    return upstream_body, model, collector, t_start
+
+
+def _sse_upstream_error_frame(exc: Exception) -> bytes:
+    err_msg = (
+        "Model server is still starting up or unreachable. Wait until Colab Cell 4 finishes."
+        if isinstance(exc, ConnectionRefusedError)
+        else "Upstream model server error."
+    )
+    err_payload = json.dumps({"error": {"message": err_msg, "type": "upstream_error"}}).encode(
+        "utf-8"
+    )
+    return b"data: " + err_payload + b"\n\n"
+
+
+def _extract_non_stream_metrics(
+    resp_json: dict[str, Any], fallback_model: str | None
+) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None, str | None]:
+    timings = resp_json.get("timings") if isinstance(resp_json.get("timings"), dict) else None
+    usage = resp_json.get("usage") if isinstance(resp_json.get("usage"), dict) else None
+    finish_reason: str | None = None
+    choices = resp_json.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+        fr = choices[0].get("finish_reason")
+        if isinstance(fr, str) and fr:
+            finish_reason = fr
+    resp_model = (
+        resp_json.get("model") if isinstance(resp_json.get("model"), str) else fallback_model
+    )
+    return resp_model, timings, usage, finish_reason
+
+
 class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
+    proxy: KeepaliveProxyServer
 
 
 class _AbortableHTTPConnection(http.client.HTTPConnection):
@@ -454,499 +522,10 @@ class KeepaliveProxyServer:
     def start(self) -> None:
         if self.is_alive():
             return
-        proxy = self
-
-        class ProxyHandler(BaseHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
-                return
-
-            def do_GET(self) -> None:
-                self._handle()
-
-            def do_POST(self) -> None:
-                self._handle()
-
-            def do_PUT(self) -> None:
-                self._handle()
-
-            def do_DELETE(self) -> None:
-                self._handle()
-
-            def do_PATCH(self) -> None:
-                self._handle()
-
-            def do_HEAD(self) -> None:
-                self._handle()
-
-            def do_OPTIONS(self) -> None:
-                self._handle()
-
-            def _read_request_body(self) -> bytes | None:
-                transfer_encoding = self.headers.get("Transfer-Encoding", "")
-                if "chunked" in transfer_encoding.lower():
-                    self._send_json_error(
-                        501, "Chunked request bodies are not supported", "invalid_request_error"
-                    )
-                    return None
-                raw_len = self.headers.get("Content-Length")
-                if not raw_len:
-                    return b""
-                try:
-                    length = int(raw_len)
-                except ValueError:
-                    self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
-                    return None
-                if length < 0:
-                    self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
-                    return None
-                if length > proxy._max_body_bytes:
-                    proxy._emit_event(
-                        "body_size_exceeded",
-                        {"path": urlsplit(self.path).path, "content_length": length},
-                    )
-                    self._send_json_error(
-                        413,
-                        f"Request body exceeds max_body_bytes ({proxy._max_body_bytes})",
-                        "invalid_request_error",
-                    )
-                    return None
-                return self.rfile.read(length) if length > 0 else b""
-
-            def _send_json_error(self, status: int, message: str, err_type: str) -> None:
-                payload = json.dumps({"error": {"message": message, "type": err_type}}).encode(
-                    "utf-8"
-                )
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(payload)))
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self.wfile.write(payload)
-                self.wfile.flush()
-
-            def _send_chat_ui(self) -> None:
-                payload = proxy._chat_ui_html or b""
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header(
-                    "Content-Security-Policy",
-                    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-                    "connect-src 'self'; img-src 'self' data:",
-                )
-                self.send_header("Content-Length", str(len(payload)))
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self.close_connection = True
-                if self.command.upper() != "HEAD":
-                    self.wfile.write(payload)
-                    self.wfile.flush()
-
-            def _send_runtime_config(self, runtime_config: dict[str, Any]) -> None:
-                expected_key = proxy._config_api_key or proxy._api_key
-                if not expected_key or not _is_valid_bearer(
-                    self.headers.get("Authorization"), expected_key
-                ):
-                    proxy._emit_event(
-                        "auth_failed", {"method": self.command, "path": "/v1/colab-config"}
-                    )
-                    self._send_json_error(401, "Invalid API key", "authentication_error")
-                    return
-                payload = json.dumps(runtime_config, separators=(",", ":")).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.send_header("Content-Length", str(len(payload)))
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self.close_connection = True
-                if self.command.upper() != "HEAD":
-                    self.wfile.write(payload)
-                    self.wfile.flush()
-
-            def _handle(self) -> None:
-                endpoint = urlsplit(self.path).path
-                if (
-                    proxy._chat_ui_html is not None
-                    and self.command.upper() in ("GET", "HEAD")
-                    and endpoint in ("/", "/chat")
-                ):
-                    self._send_chat_ui()
-                    return
-                runtime_config = proxy._runtime_config
-                if (
-                    runtime_config is not None
-                    and self.command.upper() in ("GET", "HEAD")
-                    and endpoint == "/v1/colab-config"
-                ):
-                    self._send_runtime_config(runtime_config)
-                    return
-                body = self._read_request_body()
-                if body is None:
-                    return
-                if (
-                    proxy._max_input_tokens is not None
-                    and proxy._max_input_tokens > 0
-                    and self.command.upper() == "POST"
-                    and endpoint in _SSE_STREAM_PATHS
-                ):
-                    estimated_tokens = len(body) // 4
-                    if estimated_tokens > proxy._max_input_tokens:
-                        proxy._emit_event(
-                            "input_tokens_exceeded",
-                            {
-                                "path": endpoint,
-                                "estimated_tokens": estimated_tokens,
-                                "max_input_tokens": proxy._max_input_tokens,
-                            },
-                        )
-                        self._send_json_error(
-                            413,
-                            "Input prompt exceeds configured max_input_tokens limit",
-                            "invalid_request_error",
-                        )
-                        return
-                if _is_sse_stream_request(self.command, self.path, body):
-                    self._handle_sse_stream(body)
-                else:
-                    self._handle_transparent(body)
-
-            def _handle_sse_stream(self, body: bytes) -> None:
-                endpoint = urlsplit(self.path).path
-                if not _is_valid_bearer(self.headers.get("Authorization"), proxy._api_key):
-                    proxy._emit_event("auth_failed", {"method": self.command, "path": endpoint})
-                    self._send_json_error(401, "Invalid API key", "authentication_error")
-                    return
-                if not proxy._stream_slots.acquire(blocking=False):
-                    proxy._emit_event("stream_limit_reached", {"path": endpoint})
-                    self._send_json_error(503, "Too many concurrent streams", "server_overloaded")
-                    return
-                try:
-                    self._stream_sse_response(endpoint, body)
-                finally:
-                    proxy._stream_slots.release()
-
-            def _stream_sse_response(self, endpoint: str, body: bytes) -> None:
-
-                telemetry_enabled = (
-                    proxy._on_request_metrics is not None or proxy._inject_include_usage
-                )
-                upstream_body = body
-                model: str | None = None
-                t_start = 0.0
-                collector: _SseMetricsCollector | None = None
-
-                if telemetry_enabled:
-                    req_payload = _parse_json_object(body)
-                    model = (
-                        req_payload.get("model")
-                        if isinstance(req_payload, dict)
-                        and isinstance(req_payload.get("model"), str)
-                        else None
-                    )
-                    strip_synthetic_usage = False
-                    if (
-                        proxy._inject_include_usage
-                        and endpoint in _OPENAI_SSE_STREAM_PATHS
-                        and isinstance(req_payload, dict)
-                    ):
-                        stream_opts = req_payload.get("stream_options")
-                        client_requested_usage = (
-                            isinstance(stream_opts, dict)
-                            and stream_opts.get("include_usage") is True
-                        )
-                        if not client_requested_usage:
-                            patched = dict(req_payload)
-                            merged_opts = dict(stream_opts) if isinstance(stream_opts, dict) else {}
-                            merged_opts["include_usage"] = True
-                            patched["stream_options"] = merged_opts
-                            upstream_body = json.dumps(patched, separators=(",", ":")).encode(
-                                "utf-8"
-                            )
-                            strip_synthetic_usage = True
-
-                    t_start = time.monotonic()
-                    collector = _SseMetricsCollector(
-                        t_start, strip_synthetic_usage=strip_synthetic_usage
-                    )
-                chunk_queue: queue.Queue[bytes | None | Exception] = queue.Queue()
-                upstream_headers = _build_upstream_headers(
-                    self.headers,
-                    proxy._upstream_host,
-                    proxy._upstream_port,
-                    len(upstream_body),
-                )
-
-                abort_event = threading.Event()
-                conn = _AbortableHTTPConnection(
-                    proxy._upstream_host,
-                    proxy._upstream_port,
-                    timeout=proxy._upstream_timeout_s,
-                    abort_event=abort_event,
-                )
-
-                def _abort_upstream() -> None:
-                    abort_event.set()
-                    sock = conn.sock
-                    if sock is not None:
-                        with contextlib.suppress(OSError):
-                            sock.shutdown(socket.SHUT_RDWR)
-                    with contextlib.suppress(OSError):
-                        conn.close()
-
-                def _fetch_upstream() -> None:
-                    if abort_event.is_set():
-                        return
-                    try:
-                        conn.request(
-                            self.command, self.path, body=upstream_body, headers=upstream_headers
-                        )
-                        resp = conn.getresponse()
-                        while not abort_event.is_set():
-                            chunk = resp.read1(4096)
-                            if not chunk:
-                                break
-                            if abort_event.is_set():
-                                break
-                            chunk_queue.put(chunk)
-                        if not abort_event.is_set():
-                            chunk_queue.put(None)
-                    except Exception as exc:
-                        if not abort_event.is_set():
-                            chunk_queue.put(exc)
-                    finally:
-                        with contextlib.suppress(OSError):
-                            conn.close()
-
-                worker = threading.Thread(target=_fetch_upstream, daemon=True)
-                worker.start()
-
-                self.send_response(200)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Cache-Control", "no-cache")
-                self.send_header("X-Accel-Buffering", "no")
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self.close_connection = True
-
-                client_disconnected = False
-                upstream_failed = False
-                next_keepalive = time.monotonic() + proxy._keepalive_interval_s
-                try:
-                    while True:
-                        remaining = next_keepalive - time.monotonic()
-                        wait_s = max(0.01, min(0.25, remaining))
-                        try:
-                            item = chunk_queue.get(timeout=wait_s)
-                        except queue.Empty:
-                            if _is_client_socket_closed(self.connection):
-                                raise ConnectionResetError("Client closed SSE connection") from None
-                            if time.monotonic() >= next_keepalive:
-                                proxy._emit_event("sse_keepalive", {"path": endpoint})
-                                self.wfile.write(b": keepalive\n\n")
-                                self.wfile.flush()
-                                next_keepalive = time.monotonic() + proxy._keepalive_interval_s
-                            continue
-
-                        next_keepalive = time.monotonic() + proxy._keepalive_interval_s
-                        if item is None:
-                            if collector is not None:
-                                tail = collector.flush()
-                                if tail:
-                                    self.wfile.write(tail)
-                                    self.wfile.flush()
-                            break
-                        if isinstance(item, Exception):
-                            upstream_failed = True
-                            proxy._emit_event(
-                                "upstream_error",
-                                {"path": endpoint, "error": str(item)},
-                            )
-                            err_msg = (
-                                "Model server is still starting up or unreachable. "
-                                "Wait until Colab Cell 4 finishes."
-                                if isinstance(item, ConnectionRefusedError)
-                                else "Upstream model server error."
-                            )
-                            err_payload = json.dumps(
-                                {"error": {"message": err_msg, "type": "upstream_error"}}
-                            ).encode("utf-8")
-                            self.wfile.write(b"data: " + err_payload + b"\n\n")
-                            self.wfile.flush()
-                            break
-                        forwarded = collector.feed(item) if collector is not None else item
-                        if forwarded:
-                            self.wfile.write(forwarded)
-                            self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as exc:
-                    client_disconnected = True
-                    proxy._emit_event(
-                        "client_disconnect",
-                        {"path": endpoint, "error": type(exc).__name__},
-                    )
-                finally:
-                    _abort_upstream()
-                    worker.join(timeout=1.0)
-                    if proxy._on_request_metrics is not None and collector is not None:
-                        finish_reason = collector.finish_reason
-                        if client_disconnected:
-                            finish_reason = "client_disconnect"
-                        elif upstream_failed:
-                            finish_reason = "upstream_error"
-                        total_ms = (time.monotonic() - t_start) * 1_000.0
-                        proxy._emit_request_metrics(
-                            _build_request_metric(
-                                endpoint=endpoint,
-                                model=model,
-                                stream=True,
-                                status_code=502 if upstream_failed else 200,
-                                ttft_ms=collector.ttft_ms,
-                                total_duration_ms=total_ms,
-                                timings=collector.timings,
-                                usage=collector.usage,
-                                finish_reason=finish_reason,
-                                client_disconnected=client_disconnected,
-                            )
-                        )
-
-            def _handle_transparent(self, body: bytes) -> None:
-                endpoint = urlsplit(self.path).path
-                collect_metrics = (
-                    proxy._on_request_metrics is not None
-                    and self.command.upper() == "POST"
-                    and endpoint in _SSE_STREAM_PATHS
-                )
-                model: str | None = None
-                t_start = 0.0
-                if collect_metrics:
-                    req_payload = _parse_json_object(body)
-                    model = (
-                        req_payload.get("model")
-                        if isinstance(req_payload, dict)
-                        and isinstance(req_payload.get("model"), str)
-                        else None
-                    )
-                    t_start = time.monotonic()
-
-                upstream_headers = _build_upstream_headers(
-                    self.headers,
-                    proxy._upstream_host,
-                    proxy._upstream_port,
-                    len(body) if body else None,
-                )
-                conn = http.client.HTTPConnection(
-                    proxy._upstream_host,
-                    proxy._upstream_port,
-                    timeout=proxy._upstream_timeout_s,
-                )
-                try:
-                    conn.request(
-                        self.command,
-                        self.path,
-                        body=body if body else None,
-                        headers=upstream_headers,
-                    )
-                    resp = conn.getresponse()
-                    if not collect_metrics:
-                        self.send_response(resp.status, resp.reason)
-                        for key, value in resp.getheaders():
-                            lower = key.lower()
-                            if lower in _HOP_BY_HOP_HEADERS:
-                                continue
-                            self.send_header(key, value)
-                        self.send_header("Connection", "close")
-                        self.end_headers()
-                        self.close_connection = True
-                        if self.command != "HEAD":
-                            while chunk := resp.read1(_STREAM_CHUNK_BYTES):
-                                self.wfile.write(chunk)
-                            self.wfile.flush()
-                        return
-                    resp_body = resp.read()
-                    self.send_response(resp.status, resp.reason)
-                    for key, value in resp.getheaders():
-                        lower = key.lower()
-                        if lower in _HOP_BY_HOP_HEADERS or lower == "content-length":
-                            continue
-                        self.send_header(key, value)
-                    self.send_header("Content-Length", str(len(resp_body)))
-                    self.send_header("Connection", "close")
-                    self.end_headers()
-                    self.close_connection = True
-                    if self.command != "HEAD" and resp_body:
-                        self.wfile.write(resp_body)
-                        self.wfile.flush()
-
-                    if collect_metrics:
-                        resp_json = _parse_json_object(resp_body) or {}
-                        timings = (
-                            resp_json.get("timings")
-                            if isinstance(resp_json.get("timings"), dict)
-                            else None
-                        )
-                        usage = (
-                            resp_json.get("usage")
-                            if isinstance(resp_json.get("usage"), dict)
-                            else None
-                        )
-                        finish_reason: str | None = None
-                        choices = resp_json.get("choices")
-                        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-                            fr = choices[0].get("finish_reason")
-                            if isinstance(fr, str) and fr:
-                                finish_reason = fr
-                        resp_model = (
-                            resp_json.get("model")
-                            if isinstance(resp_json.get("model"), str)
-                            else model
-                        )
-                        proxy._emit_request_metrics(
-                            _build_request_metric(
-                                endpoint=endpoint,
-                                model=resp_model,
-                                stream=False,
-                                status_code=resp.status,
-                                ttft_ms=None,
-                                total_duration_ms=(time.monotonic() - t_start) * 1_000.0,
-                                timings=timings,
-                                usage=usage,
-                                finish_reason=finish_reason,
-                                client_disconnected=False,
-                            )
-                        )
-                except (OSError, http.client.HTTPException) as exc:
-                    proxy._emit_event(
-                        "upstream_error",
-                        {"method": self.command, "path": endpoint, "error": str(exc)},
-                    )
-                    if collect_metrics:
-                        proxy._emit_request_metrics(
-                            _build_request_metric(
-                                endpoint=endpoint,
-                                model=model,
-                                stream=False,
-                                status_code=502,
-                                ttft_ms=None,
-                                total_duration_ms=(time.monotonic() - t_start) * 1_000.0,
-                                timings=None,
-                                usage=None,
-                                finish_reason="upstream_error",
-                                client_disconnected=False,
-                            )
-                        )
-                    self._send_json_error(502, f"Upstream error: {exc}", "upstream_error")
-                finally:
-                    conn.close()
-
         self._server = _ReusableThreadingHTTPServer(
-            (self._listen_host, self._listen_port), ProxyHandler
+            (self._listen_host, self._listen_port), _ProxyHandler
         )
+        self._server.proxy = self
         self._thread = threading.Thread(
             target=self._server.serve_forever,
             kwargs={"poll_interval": 0.2},
@@ -965,3 +544,426 @@ class KeepaliveProxyServer:
 
     def is_alive(self) -> bool:
         return bool(self._thread is not None and self._thread.is_alive())
+
+
+class _ProxyHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server: _ReusableThreadingHTTPServer
+
+    @property
+    def _proxy(self) -> KeepaliveProxyServer:
+        return self.server.proxy
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        return
+
+    def do_GET(self) -> None:
+        self._handle()
+
+    def do_POST(self) -> None:
+        self._handle()
+
+    def do_PUT(self) -> None:
+        self._handle()
+
+    def do_DELETE(self) -> None:
+        self._handle()
+
+    def do_PATCH(self) -> None:
+        self._handle()
+
+    def do_HEAD(self) -> None:
+        self._handle()
+
+    def do_OPTIONS(self) -> None:
+        self._handle()
+
+    def _read_request_body(self) -> bytes | None:
+        transfer_encoding = self.headers.get("Transfer-Encoding", "")
+        if "chunked" in transfer_encoding.lower():
+            self._send_json_error(
+                501, "Chunked request bodies are not supported", "invalid_request_error"
+            )
+            return None
+        raw_len = self.headers.get("Content-Length")
+        if not raw_len:
+            return b""
+        try:
+            length = int(raw_len)
+        except ValueError:
+            self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
+            return None
+        if length < 0:
+            self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
+            return None
+        if length > self._proxy._max_body_bytes:
+            self._proxy._emit_event(
+                "body_size_exceeded",
+                {"path": urlsplit(self.path).path, "content_length": length},
+            )
+            self._send_json_error(
+                413,
+                f"Request body exceeds max_body_bytes ({self._proxy._max_body_bytes})",
+                "invalid_request_error",
+            )
+            return None
+        return self.rfile.read(length) if length > 0 else b""
+
+    def _send_json_error(self, status: int, message: str, err_type: str) -> None:
+        payload = json.dumps({"error": {"message": message, "type": err_type}}).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(payload)
+        self.wfile.flush()
+
+    def _send_chat_ui(self) -> None:
+        payload = self._proxy._chat_ui_html or b""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:",
+        )
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        if self.command.upper() != "HEAD":
+            self.wfile.write(payload)
+            self.wfile.flush()
+
+    def _send_runtime_config(self, runtime_config: dict[str, Any]) -> None:
+        expected_key = self._proxy._config_api_key or self._proxy._api_key
+        if not expected_key or not _is_valid_bearer(
+            self.headers.get("Authorization"), expected_key
+        ):
+            self._proxy._emit_event(
+                "auth_failed", {"method": self.command, "path": "/v1/colab-config"}
+            )
+            self._send_json_error(401, "Invalid API key", "authentication_error")
+            return
+        payload = json.dumps(runtime_config, separators=(",", ":")).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        if self.command.upper() != "HEAD":
+            self.wfile.write(payload)
+            self.wfile.flush()
+
+    def _handle(self) -> None:
+        proxy = self._proxy
+        endpoint = urlsplit(self.path).path
+        if (
+            proxy._chat_ui_html is not None
+            and self.command.upper() in ("GET", "HEAD")
+            and endpoint in ("/", "/chat")
+        ):
+            self._send_chat_ui()
+            return
+        runtime_config = proxy._runtime_config
+        if (
+            runtime_config is not None
+            and self.command.upper() in ("GET", "HEAD")
+            and endpoint == "/v1/colab-config"
+        ):
+            self._send_runtime_config(runtime_config)
+            return
+        body = self._read_request_body()
+        if body is None:
+            return
+        if (
+            proxy._max_input_tokens is not None
+            and proxy._max_input_tokens > 0
+            and self.command.upper() == "POST"
+            and endpoint in _SSE_STREAM_PATHS
+        ):
+            estimated_tokens = len(body) // 4
+            if estimated_tokens > proxy._max_input_tokens:
+                proxy._emit_event(
+                    "input_tokens_exceeded",
+                    {
+                        "path": endpoint,
+                        "estimated_tokens": estimated_tokens,
+                        "max_input_tokens": proxy._max_input_tokens,
+                    },
+                )
+                self._send_json_error(
+                    413,
+                    "Input prompt exceeds configured max_input_tokens limit",
+                    "invalid_request_error",
+                )
+                return
+        if _is_sse_stream_request(self.command, self.path, body):
+            self._handle_sse_stream(body)
+        else:
+            self._handle_transparent(body)
+
+    def _handle_sse_stream(self, body: bytes) -> None:
+        proxy = self._proxy
+        endpoint = urlsplit(self.path).path
+        if not _is_valid_bearer(self.headers.get("Authorization"), proxy._api_key):
+            proxy._emit_event("auth_failed", {"method": self.command, "path": endpoint})
+            self._send_json_error(401, "Invalid API key", "authentication_error")
+            return
+        if not proxy._stream_slots.acquire(blocking=False):
+            proxy._emit_event("stream_limit_reached", {"path": endpoint})
+            self._send_json_error(503, "Too many concurrent streams", "server_overloaded")
+            return
+        try:
+            self._stream_sse_response(endpoint, body)
+        finally:
+            proxy._stream_slots.release()
+
+    def _write_sse_headers(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+    def _stream_sse_response(self, endpoint: str, body: bytes) -> None:
+        proxy = self._proxy
+        telemetry_enabled = proxy._on_request_metrics is not None or proxy._inject_include_usage
+        upstream_body, model, collector, t_start = _prepare_sse_upstream_request(
+            body,
+            endpoint,
+            inject_include_usage=proxy._inject_include_usage,
+            telemetry_enabled=telemetry_enabled,
+        )
+        chunk_queue: queue.Queue[bytes | None | Exception] = queue.Queue()
+        upstream_headers = _build_upstream_headers(
+            self.headers,
+            proxy._upstream_host,
+            proxy._upstream_port,
+            len(upstream_body),
+        )
+        abort_event = threading.Event()
+        conn = _AbortableHTTPConnection(
+            proxy._upstream_host,
+            proxy._upstream_port,
+            timeout=proxy._upstream_timeout_s,
+            abort_event=abort_event,
+        )
+
+        def _abort_upstream() -> None:
+            abort_event.set()
+            sock = conn.sock
+            if sock is not None:
+                with contextlib.suppress(OSError):
+                    sock.shutdown(socket.SHUT_RDWR)
+            with contextlib.suppress(OSError):
+                conn.close()
+
+        def _fetch_upstream() -> None:
+            if abort_event.is_set():
+                return
+            try:
+                conn.request(self.command, self.path, body=upstream_body, headers=upstream_headers)
+                resp = conn.getresponse()
+                while not abort_event.is_set():
+                    chunk = resp.read1(4096)
+                    if not chunk:
+                        break
+                    if abort_event.is_set():
+                        break
+                    chunk_queue.put(chunk)
+                if not abort_event.is_set():
+                    chunk_queue.put(None)
+            except Exception as exc:
+                if not abort_event.is_set():
+                    chunk_queue.put(exc)
+            finally:
+                with contextlib.suppress(OSError):
+                    conn.close()
+
+        worker = threading.Thread(target=_fetch_upstream, daemon=True)
+        worker.start()
+        self._write_sse_headers()
+
+        client_disconnected = False
+        upstream_failed = False
+        next_keepalive = time.monotonic() + proxy._keepalive_interval_s
+        try:
+            while True:
+                remaining = next_keepalive - time.monotonic()
+                wait_s = max(0.01, min(0.25, remaining))
+                try:
+                    item = chunk_queue.get(timeout=wait_s)
+                except queue.Empty:
+                    if _is_client_socket_closed(self.connection):
+                        raise ConnectionResetError("Client closed SSE connection") from None
+                    if time.monotonic() >= next_keepalive:
+                        proxy._emit_event("sse_keepalive", {"path": endpoint})
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                        next_keepalive = time.monotonic() + proxy._keepalive_interval_s
+                    continue
+
+                next_keepalive = time.monotonic() + proxy._keepalive_interval_s
+                if item is None:
+                    if collector is not None:
+                        tail = collector.flush()
+                        if tail:
+                            self.wfile.write(tail)
+                            self.wfile.flush()
+                    break
+                if isinstance(item, Exception):
+                    upstream_failed = True
+                    proxy._emit_event("upstream_error", {"path": endpoint, "error": str(item)})
+                    self.wfile.write(_sse_upstream_error_frame(item))
+                    self.wfile.flush()
+                    break
+                forwarded = collector.feed(item) if collector is not None else item
+                if forwarded:
+                    self.wfile.write(forwarded)
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError) as exc:
+            client_disconnected = True
+            proxy._emit_event("client_disconnect", {"path": endpoint, "error": type(exc).__name__})
+        finally:
+            _abort_upstream()
+            worker.join(timeout=1.0)
+            if proxy._on_request_metrics is not None and collector is not None:
+                finish_reason = collector.finish_reason
+                if client_disconnected:
+                    finish_reason = "client_disconnect"
+                elif upstream_failed:
+                    finish_reason = "upstream_error"
+                total_ms = (time.monotonic() - t_start) * 1_000.0
+                proxy._emit_request_metrics(
+                    _build_request_metric(
+                        endpoint=endpoint,
+                        model=model,
+                        stream=True,
+                        status_code=502 if upstream_failed else 200,
+                        ttft_ms=collector.ttft_ms,
+                        total_duration_ms=total_ms,
+                        timings=collector.timings,
+                        usage=collector.usage,
+                        finish_reason=finish_reason,
+                        client_disconnected=client_disconnected,
+                    )
+                )
+
+    def _handle_transparent(self, body: bytes) -> None:
+        proxy = self._proxy
+        endpoint = urlsplit(self.path).path
+        collect_metrics = (
+            proxy._on_request_metrics is not None
+            and self.command.upper() == "POST"
+            and endpoint in _SSE_STREAM_PATHS
+        )
+        model: str | None = None
+        t_start = 0.0
+        if collect_metrics:
+            req_payload = _parse_json_object(body)
+            model = (
+                req_payload.get("model")
+                if isinstance(req_payload, dict) and isinstance(req_payload.get("model"), str)
+                else None
+            )
+            t_start = time.monotonic()
+
+        upstream_headers = _build_upstream_headers(
+            self.headers,
+            proxy._upstream_host,
+            proxy._upstream_port,
+            len(body) if body else None,
+        )
+        conn = http.client.HTTPConnection(
+            proxy._upstream_host,
+            proxy._upstream_port,
+            timeout=proxy._upstream_timeout_s,
+        )
+        try:
+            conn.request(
+                self.command,
+                self.path,
+                body=body if body else None,
+                headers=upstream_headers,
+            )
+            resp = conn.getresponse()
+            if not collect_metrics:
+                self.send_response(resp.status, resp.reason)
+                for key, value in resp.getheaders():
+                    if key.lower() in _HOP_BY_HOP_HEADERS:
+                        continue
+                    self.send_header(key, value)
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                if self.command != "HEAD":
+                    while chunk := resp.read1(_STREAM_CHUNK_BYTES):
+                        self.wfile.write(chunk)
+                    self.wfile.flush()
+                return
+            resp_body = resp.read()
+            self.send_response(resp.status, resp.reason)
+            for key, value in resp.getheaders():
+                lower = key.lower()
+                if lower in _HOP_BY_HOP_HEADERS or lower == "content-length":
+                    continue
+                self.send_header(key, value)
+            self.send_header("Content-Length", str(len(resp_body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            if self.command != "HEAD" and resp_body:
+                self.wfile.write(resp_body)
+                self.wfile.flush()
+
+            resp_model, timings, usage, finish_reason = _extract_non_stream_metrics(
+                _parse_json_object(resp_body) or {}, model
+            )
+            proxy._emit_request_metrics(
+                _build_request_metric(
+                    endpoint=endpoint,
+                    model=resp_model,
+                    stream=False,
+                    status_code=resp.status,
+                    ttft_ms=None,
+                    total_duration_ms=(time.monotonic() - t_start) * 1_000.0,
+                    timings=timings,
+                    usage=usage,
+                    finish_reason=finish_reason,
+                    client_disconnected=False,
+                )
+            )
+        except (OSError, http.client.HTTPException) as exc:
+            proxy._emit_event(
+                "upstream_error",
+                {"method": self.command, "path": endpoint, "error": str(exc)},
+            )
+            if collect_metrics:
+                proxy._emit_request_metrics(
+                    _build_request_metric(
+                        endpoint=endpoint,
+                        model=model,
+                        stream=False,
+                        status_code=502,
+                        ttft_ms=None,
+                        total_duration_ms=(time.monotonic() - t_start) * 1_000.0,
+                        timings=None,
+                        usage=None,
+                        finish_reason="upstream_error",
+                        client_disconnected=False,
+                    )
+                )
+            self._send_json_error(502, f"Upstream error: {exc}", "upstream_error")
+        finally:
+            conn.close()

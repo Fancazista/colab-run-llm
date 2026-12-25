@@ -15,11 +15,12 @@ Read every TLC result with the pstack `/statechart` skill so invariant violation
 - **Configs:** `SseStreamProxy.cfg` (passing invariants + liveness), `SseStreamProxy_abort_race.cfg` (open finding)
 - **Runner:** `.agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py`
 - **Covered file:** `src/colab_llm/proxy.py`
-  - `_is_valid_bearer` (lines 47-53)
-  - `_AbortableHTTPConnection` (lines 351-370)
-  - `KeepaliveProxyServer._handle_sse_stream` (lines 587-774)
-  - `_abort_upstream` (lines 651-658)
-  - `_fetch_upstream` (lines 660-683)
+  - `_is_valid_bearer` (lines 52-58)
+  - `_AbortableHTTPConnection` (lines 424-443)
+  - `_ProxyHandler._handle_sse_stream` (lines 714-728)
+  - `_ProxyHandler._stream_sse_response` (lines 739-849)
+  - `_abort_upstream` (lines 763-770)
+  - `_fetch_upstream` (lines 772-794)
 - **Tool:** TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25
 - **sync_commit:** `d5a4c378426b4b9dbb78568e4625f9fc70fa5c83`
 
