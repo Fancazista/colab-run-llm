@@ -20,7 +20,7 @@ from colab_llm.secrets_mgr import redact
 RunStatus = Literal["starting", "running", "stopped", "error"]
 
 _AUTH_HEADER_RE = re.compile(r"Authorization:\s*(Bearer|Basic)\s+\S+", re.IGNORECASE)
-_LLAMA_API_KEY_RE = re.compile(r"LLAMA_API_KEY=\S+")
+_ENV_SECRET_RE = re.compile(r"(LLAMA_API_KEY|STRATA_API_KEY|TUNNEL_TOKEN)=\S+")
 _TOKEN_PATTERN_RE = re.compile(r"(?:github_pat_[A-Za-z0-9_]+|ghp_[A-Za-z0-9]+|hf_[A-Za-z0-9]+)")
 _SLUG_SAFE_RE = re.compile(r"[^a-z0-9._-]+")
 
@@ -138,7 +138,7 @@ def redact_text(text: str, secrets_list: Sequence[str | None]) -> str:
     """Redact explicit secrets plus defensive auth header and token patterns."""
     result = redact(text, secrets_list)
     result = _AUTH_HEADER_RE.sub(r"Authorization: \1 ***REDACTED***", result)
-    result = _LLAMA_API_KEY_RE.sub("LLAMA_API_KEY=***REDACTED***", result)
+    result = _ENV_SECRET_RE.sub(r"\1=***REDACTED***", result)
     result = _TOKEN_PATTERN_RE.sub("***REDACTED***", result)
     return result
 
@@ -419,6 +419,7 @@ class SessionLogManager:
         self._hardware_profile: dict[str, Any] | None = None
         self._resource_snapshots: dict[str, dict[str, Any]] = {}
         self._metrics_lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._finalized = False
         self._external_logs: list[tuple[Path, str, str]] = []
         self._engine_metrics_source: Callable[[], Mapping[str, Any] | None] | None = None
@@ -542,7 +543,8 @@ class SessionLogManager:
     ) -> None:
         """Record a phase duration and append a timing event to session_events.jsonl."""
         rounded = round(float(duration_s), 3)
-        self._timings_s[phase] = rounded
+        with self._state_lock:
+            self._timings_s[phase] = rounded
         self._append_event(
             {
                 "ts_utc": _utc_now_iso(),
@@ -571,7 +573,8 @@ class SessionLogManager:
 
     def increment_counter(self, name: str, delta: int = 1) -> None:
         """Increment a named runtime counter."""
-        self._counters[name] = self._counters.get(name, 0) + delta
+        with self._state_lock:
+            self._counters[name] = self._counters.get(name, 0) + delta
 
     def record_request_metrics(self, metric: RequestMetric | Mapping[str, Any]) -> None:
         """Thread-safely append a redacted per-request telemetry record to requests_metrics.jsonl."""
@@ -588,7 +591,8 @@ class SessionLogManager:
 
     def record_resource_snapshot(self, phase: str, snapshot: Mapping[str, Any]) -> None:
         """Record a named resource utilization snapshot for run_summary.json."""
-        self._resource_snapshots[phase] = dict(snapshot)
+        with self._state_lock:
+            self._resource_snapshots[phase] = dict(snapshot)
 
     def build_summary(self, status: RunStatus | None = None) -> dict[str, Any]:
         """Build the structured run_summary.json dictionary."""
@@ -597,6 +601,10 @@ class SessionLogManager:
         metrics = self._collect_llama_metrics()
         with self._metrics_lock:
             req_snapshot = list(self._request_metrics)
+        with self._state_lock:
+            timings_snapshot = dict(self._timings_s)
+            counters_snapshot = dict(self._counters)
+            resource_snapshot = dict(self._resource_snapshots)
         request_summary = aggregate_request_metrics(req_snapshot)
         return {
             "schema_version": 1,
@@ -618,8 +626,8 @@ class SessionLogManager:
             "prefer_local_ssd": self._metadata.prefer_local_ssd,
             "llama_release_tag": self._metadata.llama_release_tag,
             "llama_cmd": list(self._llama_cmd),
-            "timings_s": dict(self._timings_s),
-            "counters": dict(self._counters),
+            "timings_s": timings_snapshot,
+            "counters": counters_snapshot,
             "llama_metrics": {
                 "model_load_time_s": metrics.model_load_time_s,
                 "prompt_eval_tok_s_avg": metrics.prompt_eval_tok_s_avg,
@@ -635,7 +643,7 @@ class SessionLogManager:
                 "mtp_mean_len_avg": metrics.mtp_mean_len_avg,
             },
             "hardware": self._hardware_profile,
-            "resource_snapshots": dict(self._resource_snapshots),
+            "resource_snapshots": resource_snapshot,
             "request_metrics": request_summary,
             "engine_metrics": (
                 {
@@ -672,10 +680,7 @@ class SessionLogManager:
                 raw = src.read_text(encoding="utf-8", errors="replace")
                 redacted = redact_text(raw, self._secrets)
                 dest = self._mirror_dir / src.name
-                if src.name == "run_summary.json":
-                    _atomic_write_text(dest, redacted)
-                else:
-                    dest.write_text(redacted, encoding="utf-8")
+                _atomic_write_text(dest, redacted)
 
             if phase in ("startup", "final") and self.index_path is not None:
                 index_row = self._build_index_row(phase=phase, summary=summary)
@@ -728,7 +733,7 @@ class SessionLogManager:
 
     def _append_event(self, payload: Mapping[str, Any]) -> None:
         line = redact_text(json.dumps(payload, separators=(",", ":")) + "\n", self._secrets)
-        with self.events_log_path.open("a", encoding="utf-8") as fh:
+        with self._state_lock, self.events_log_path.open("a", encoding="utf-8") as fh:
             fh.write(line)
 
     def _collect_llama_metrics(self) -> LlamaLogMetrics:
