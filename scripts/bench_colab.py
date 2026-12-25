@@ -889,15 +889,38 @@ def run_remote_benchmark(config: BenchConfig) -> int:
             return _last_log_line(server_log, lambda s: redact_text(s, secrets_list))
 
         with _Heartbeat("5/6 engine_ready", _ready_status):
-            wait_for_server_ready(
-                base_url=f"http://127.0.0.1:{config.port}",
-                api_key=secrets_obj.api_key,
-                timeout_s=ready_timeout_s,
-                process=server_proc,
-                log_path=server_log,
-                extra_secrets=secrets_list,
-                engine_name=config.engine,
-            )
+            try:
+                wait_for_server_ready(
+                    base_url=f"http://127.0.0.1:{config.port}",
+                    api_key=secrets_obj.api_key,
+                    timeout_s=ready_timeout_s,
+                    process=server_proc,
+                    log_path=server_log,
+                    extra_secrets=secrets_list,
+                    engine_name=config.engine,
+                )
+            except Exception:
+                if config.engine == "strata":
+                    setup_logs = sorted(
+                        (Path.home() / ".local" / "state" / "strata" / "launch").glob(
+                            "*.setup.log"
+                        ),
+                        key=lambda p: p.stat().st_mtime,
+                        reverse=True,
+                    )
+                    if setup_logs:
+                        tail_lines = (
+                            setup_logs[0]
+                            .read_text(encoding="utf-8", errors="replace")
+                            .splitlines()[-60:]
+                        )
+                        redacted = "\n".join(redact_text(line, secrets_list) for line in tail_lines)
+                        print(
+                            f"[bench 5/6 engine_ready] tail of {setup_logs[0].name}:\n{redacted}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                raise
         timings_s["server_ready_s"] = round(time.monotonic() - t0, 2)
         _progress("5/6 engine_ready", f"ready in {timings_s['server_ready_s']}s")
 
