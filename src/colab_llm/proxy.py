@@ -44,9 +44,14 @@ _HOP_BY_HOP_HEADERS = frozenset(
 )
 
 
+_DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024
+_DEFAULT_MAX_CONCURRENT_STREAMS = 32
+_STREAM_CHUNK_BYTES = 16 * 1024
+
+
 def _is_valid_bearer(auth_header: str | None, api_key: str) -> bool:
     if not api_key:
-        return True
+        return False
     if not auth_header or not auth_header.startswith("Bearer "):
         return False
     token = auth_header[7:].strip()
@@ -390,6 +395,8 @@ class KeepaliveProxyServer:
         chat_ui_html: bytes | None = None,
         runtime_config: dict[str, Any] | None = None,
         config_api_key: str | None = None,
+        max_body_bytes: int = _DEFAULT_MAX_BODY_BYTES,
+        max_concurrent_streams: int = _DEFAULT_MAX_CONCURRENT_STREAMS,
     ) -> None:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
@@ -408,6 +415,8 @@ class KeepaliveProxyServer:
             dict(runtime_config) if runtime_config is not None else None
         )
         self._config_api_key = config_api_key
+        self._max_body_bytes = max(1, int(max_body_bytes))
+        self._stream_slots = threading.BoundedSemaphore(max(1, int(max_concurrent_streams)))
         self._log_lock = threading.Lock()
         self._server: _ReusableThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -474,14 +483,35 @@ class KeepaliveProxyServer:
             def do_OPTIONS(self) -> None:
                 self._handle()
 
-            def _read_request_body(self) -> bytes:
+            def _read_request_body(self) -> bytes | None:
+                transfer_encoding = self.headers.get("Transfer-Encoding", "")
+                if "chunked" in transfer_encoding.lower():
+                    self._send_json_error(
+                        501, "Chunked request bodies are not supported", "invalid_request_error"
+                    )
+                    return None
                 raw_len = self.headers.get("Content-Length")
                 if not raw_len:
                     return b""
                 try:
                     length = int(raw_len)
                 except ValueError:
-                    return b""
+                    self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
+                    return None
+                if length < 0:
+                    self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
+                    return None
+                if length > proxy._max_body_bytes:
+                    proxy._emit_event(
+                        "body_size_exceeded",
+                        {"path": urlsplit(self.path).path, "content_length": length},
+                    )
+                    self._send_json_error(
+                        413,
+                        f"Request body exceeds max_body_bytes ({proxy._max_body_bytes})",
+                        "invalid_request_error",
+                    )
+                    return None
                 return self.rfile.read(length) if length > 0 else b""
 
             def _send_json_error(self, status: int, message: str, err_type: str) -> None:
@@ -516,7 +546,7 @@ class KeepaliveProxyServer:
                     self.wfile.write(payload)
                     self.wfile.flush()
 
-            def _send_runtime_config(self) -> None:
+            def _send_runtime_config(self, runtime_config: dict[str, Any]) -> None:
                 expected_key = proxy._config_api_key or proxy._api_key
                 if not expected_key or not _is_valid_bearer(
                     self.headers.get("Authorization"), expected_key
@@ -526,7 +556,7 @@ class KeepaliveProxyServer:
                     )
                     self._send_json_error(401, "Invalid API key", "authentication_error")
                     return
-                payload = json.dumps(proxy._runtime_config, separators=(",", ":")).encode("utf-8")
+                payload = json.dumps(runtime_config, separators=(",", ":")).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Cache-Control", "no-store")
@@ -541,7 +571,6 @@ class KeepaliveProxyServer:
                     self.wfile.flush()
 
             def _handle(self) -> None:
-                body = self._read_request_body()
                 endpoint = urlsplit(self.path).path
                 if (
                     proxy._chat_ui_html is not None
@@ -550,12 +579,16 @@ class KeepaliveProxyServer:
                 ):
                     self._send_chat_ui()
                     return
+                runtime_config = proxy._runtime_config
                 if (
-                    proxy._runtime_config is not None
+                    runtime_config is not None
                     and self.command.upper() in ("GET", "HEAD")
                     and endpoint == "/v1/colab-config"
                 ):
-                    self._send_runtime_config()
+                    self._send_runtime_config(runtime_config)
+                    return
+                body = self._read_request_body()
+                if body is None:
                     return
                 if (
                     proxy._max_input_tokens is not None
@@ -590,6 +623,16 @@ class KeepaliveProxyServer:
                     proxy._emit_event("auth_failed", {"method": self.command, "path": endpoint})
                     self._send_json_error(401, "Invalid API key", "authentication_error")
                     return
+                if not proxy._stream_slots.acquire(blocking=False):
+                    proxy._emit_event("stream_limit_reached", {"path": endpoint})
+                    self._send_json_error(503, "Too many concurrent streams", "server_overloaded")
+                    return
+                try:
+                    self._stream_sse_response(endpoint, body)
+                finally:
+                    proxy._stream_slots.release()
+
+            def _stream_sse_response(self, endpoint: str, body: bytes) -> None:
 
                 telemetry_enabled = (
                     proxy._on_request_metrics is not None or proxy._inject_include_usage
@@ -810,6 +853,21 @@ class KeepaliveProxyServer:
                         headers=upstream_headers,
                     )
                     resp = conn.getresponse()
+                    if not collect_metrics:
+                        self.send_response(resp.status, resp.reason)
+                        for key, value in resp.getheaders():
+                            lower = key.lower()
+                            if lower in _HOP_BY_HOP_HEADERS:
+                                continue
+                            self.send_header(key, value)
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        self.close_connection = True
+                        if self.command != "HEAD":
+                            while chunk := resp.read(_STREAM_CHUNK_BYTES):
+                                self.wfile.write(chunk)
+                            self.wfile.flush()
+                        return
                     resp_body = resp.read()
                     self.send_response(resp.status, resp.reason)
                     for key, value in resp.getheaders():
