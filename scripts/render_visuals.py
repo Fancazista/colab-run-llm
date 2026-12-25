@@ -214,7 +214,7 @@ def render_bench_html(rows: list[BenchRow], title: str) -> str:
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   html, body {{
     width: 960px;
-    height: 620px;
+    height: 648px;
     background: var(--bg);
     color: var(--ink-primary);
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -381,7 +381,7 @@ def render_bench(chrome: str, bench_json: Path) -> None:
     raw_html = render_bench_html(rows, "Measured on a free Colab T4 (12.67 GiB RAM)")
     for theme in ("light", "dark"):
         out = VISUALS_DIR / f"{stem}-{theme}.png"
-        screenshot_html(chrome, apply_theme(raw_html, theme), out, 960, 620)
+        screenshot_html(chrome, apply_theme(raw_html, theme), out, 960, 648)
         print(f"rendered {out.relative_to(REPO_ROOT)}")
 
 
