@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-_SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
+SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 DEFAULT_DOWNLOAD_MAX_WORKERS = 3
 _NV_CACHE_LOCKS_GUARD = threading.Lock()
 _NV_CACHE_LOCKS: dict[Path, threading.Lock] = {}
@@ -108,7 +108,7 @@ def resolve_gguf_files(
         if not matched:
             continue
 
-        sharded = [f for f in matched if _SHARD_RE.search(f)]
+        sharded = [f for f in matched if SHARD_RE.search(f)]
         if sharded:
             return tuple(sorted(sharded))
         return (matched[0],)
@@ -184,7 +184,7 @@ def _find_cached_gguf_files(
         )
     except FileNotFoundError:
         return None
-    shard_match = _SHARD_RE.search(selected[0])
+    shard_match = SHARD_RE.search(selected[0])
     if shard_match is not None:
         expected_total = int(shard_match.group(2))
         if len(selected) != expected_total:
