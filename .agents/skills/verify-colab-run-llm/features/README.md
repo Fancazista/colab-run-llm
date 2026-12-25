@@ -41,3 +41,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Notebook integrity](./notebook-integrity.md) covers `notebooks/colab_serve.ipynb` JSON structure, Python AST validity, empty outputs, and signature alignment.
 - [HF GGUF audit skill CLIs](./skill-audit-clis.md) covers `discover_hf_ecosystem.py` and `inspect_gguf_header.py` smoke checks and unit tests.
 - [Colab benchmark CLI](./bench-colab.md) covers `scripts/bench_colab.py` local pre-flight validation, `--dry-run`, and mocked SSE stats parsing.
+- [Strata tar safety and llama-server flag aliases](./strata-and-server-flags.md) covers adversarial tarball checks on `_safe_extract_tar()` and `llama.cpp` short/negation flag aliases via `scripts/verify_strata_tar_and_flags.py`.
