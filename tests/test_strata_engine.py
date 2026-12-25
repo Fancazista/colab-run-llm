@@ -688,7 +688,7 @@ def test_strata_health_ok_verifies_service_identity():
     payload_box: list[tuple[int, dict]] = [(200, {"service": "strata", "status": "ok"})]
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_GET(self) -> None:
