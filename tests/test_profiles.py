@@ -18,7 +18,7 @@ PROFILES_DIR = Path("profiles")
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
     yaml_files = sorted(PROFILES_DIR.rglob("*.yaml"))
-    assert len(yaml_files) == 21
+    assert len(yaml_files) == 22
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
         rel_slug = profile_path.relative_to(PROFILES_DIR).with_suffix("").as_posix()
@@ -32,6 +32,7 @@ def test_list_available_profiles_returns_sorted_namespaced_slugs():
     assert slugs == [
         "abiray/qwen4-35b-a3b-uncensored-i1",
         "alesha-pro/qwen4-35b-a3b-gsq-rco-uncensored",
+        "atomicchat/glm-5.4-uncensored-gsq-rco",
         "atomicchat/qwen4-35b-a3b-uncensored",
         "bartowski/openuncensored-qwen4-35b-a3b",
         "davidau/glm-4.7-flash-heretic-neo-code",
@@ -431,6 +432,42 @@ def test_80gb_only_hybrid_profiles_fail_fast_on_smaller_tiers_and_parallel(
     assert prof.ctx_size == expected_ctx
     assert prof.mmproj_filename == "mmproj-model-bf16.gguf"
     assert "--n-cpu-moe" in prof.extra_flags
+
+
+def test_glm54_uncensored_gsq_rco_80gb_only_and_no_strata():
+    slug = "atomicchat/glm-5.4-uncensored-gsq-rco"
+    unsupported_gpus = [
+        GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb"),
+        GpuInfo("Tesla V100-SXM2-16GB", 16384, "7.0", "sm_70", "v100_16gb"),
+        GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb"),
+        GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb"),
+    ]
+    for gpu in unsupported_gpus:
+        with pytest.raises(ValueError, match="not supported"):
+            resolve_profile(slug, gpu, "single", PROFILES_DIR)
+
+    for gpu in (
+        GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb"),
+        GpuInfo("NVIDIA H100 80GB HBM3", 81559, "9.0", "sm_90", "h100_80gb"),
+    ):
+        with pytest.raises(ValueError, match="not supported"):
+            resolve_profile(slug, gpu, "parallel", PROFILES_DIR)
+        prof = resolve_profile(slug, gpu, "single", PROFILES_DIR)
+        assert prof.quant == "IQ1_M"
+        assert prof.ctx_size == 65536
+        assert prof.mmproj_filename is None
+        assert prof.extra_flags == (
+            "--n-cpu-moe",
+            "51",
+            "--moe-cache-mib",
+            "2048",
+            "-b",
+            "4096",
+            "-ub",
+            "512",
+        )
+        with pytest.raises(ValueError, match="strata"):
+            resolve_profile(slug, gpu, "single", PROFILES_DIR, engine="strata")
 
 
 def test_openuncensored_qwen4_profile_across_tiers():

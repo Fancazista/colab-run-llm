@@ -1,0 +1,122 @@
+model_id: atomicchat/glm-5.4-uncensored-gsq-rco
+hf_repo: AtomicChat/GLM-5.4-Uncensored-GSQ-RCO-GGUF
+architecture: moe
+variant: abliterated
+filename_contains: null
+mmproj_filename: null
+jinja: true
+notes: >-
+  Experimental text-only 743B MoE (glm-loop: 78 blocks, 28 looped twice = 106
+  virtual layers, 75 MoE layers, 256 experts / 8 active, 1M native ctx).
+  Requires llama.cpp build with PR #35707 (merged 2026-12-24). Strata has no
+  glm-loop support. IQ1_M (185.0 GB / 172.3 GiB, 5 shards) is selected over
+  IQ2_XXS (211.4 GB, 6 shards) because AtomicChat's rank-1 refusal edit left
+  1/32 EN refusals on IQ1_M vs 16/32 on IQ2_XXS and IQ1_M fits A100/H100 80GB
+  VRAM+RAM without SSD paging. Non-expert weights alone are 15.84 GiB, so
+  16GB-40GB Colab tiers are marked unsupported (the tweet's 16GB GPU claim
+  requires ~180GB+ desktop RAM or fast NVMe mmap offload, which exceeds Colab
+  RAM/disk limits). Requires USE_DRIVE=False and >=200 GB free /content SSD.
+sampling:
+  temp: 1.0
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.0
+tiers:
+  t4_16gb:
+    single:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M is 185.0 GB (172.3 GiB; 15.84 GiB non-expert + 156.45 GiB
+        experts across 75 MoE layers). Exceeds T4 usable VRAM (15.0 GiB), Colab
+        RAM (12.7-51 GB), and Free SSD. Requires A100/H100 80GB with USE_DRIVE=False.
+    parallel:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M is 185.0 GB (172.3 GiB). Exceeds T4 VRAM/RAM/SSD limits.
+  v100_16gb:
+    single:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M non-expert weights alone are 15.84 GiB (leaving ~0.16 GiB
+        for KV/compute on 16 GiB V100), and 156.45 GiB of experts exceed 51 GB
+        Colab High-RAM. Requires A100/H100 80GB (or local desktop with >=192 GB RAM).
+    parallel:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M exceeds V100 16GB VRAM and 51 GB Colab High-RAM limits.
+  l4_24gb:
+    single:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M (172.3 GiB) exceeds combined L4 VRAM (22.5 GiB) + Colab
+        RAM (53 GB) by ~97 GiB; requires A100/H100 80GB with USE_DRIVE=False.
+    parallel:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M (172.3 GiB) exceeds combined L4 VRAM + Colab RAM limits.
+  a100_40gb:
+    single:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M (172.3 GiB) exceeds combined A100-40GB VRAM (39.5 GiB) +
+        Colab RAM (83 GB / 77.3 GiB) by ~55 GiB. Requires A100/H100 80GB.
+    parallel:
+      supported: false
+      reason: >-
+        GLM-5.4 IQ1_M (172.3 GiB) exceeds combined A100-40GB VRAM + Colab RAM limits.
+  a100_80gb:
+    single:
+      supported: true
+      quant: IQ1_M
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 65536
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --n-cpu-moe
+      - '51'
+      - --moe-cache-mib
+      - '2048'
+      - -b
+      - '4096'
+      - -ub
+      - '512'
+      estimated_vram_gb: 75.2
+    parallel:
+      supported: false
+      reason: >-
+        Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload (~110 GB
+        experts in host RAM) to prevent OOM and severe decode contention.
+  h100_80gb:
+    single:
+      supported: true
+      quant: IQ1_M
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 65536
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --n-cpu-moe
+      - '51'
+      - --moe-cache-mib
+      - '2048'
+      - -b
+      - '4096'
+      - -ub
+      - '512'
+      estimated_vram_gb: 75.2
+    parallel:
+      supported: false
+      reason: >-
+        Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload (~110 GB
+        experts in host RAM) to prevent OOM and severe decode contention.
