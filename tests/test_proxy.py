@@ -1548,3 +1548,88 @@ def test_runtime_config_endpoint_prefers_config_api_key_and_fails_closed_when_em
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2.0)
+
+
+def test_sse_auth_fails_closed_when_api_key_is_empty() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_port=0,
+        api_key="",
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        body = json.dumps({"model": "demo", "stream": True, "messages": []}).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={"Content-Type": "application/json"},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 401
+        resp.read()
+        conn.close()
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2.0)
+
+
+def test_proxy_rejects_oversized_invalid_and_chunked_request_bodies() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_port=0,
+        api_key="test-key",
+        max_body_bytes=64,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=b"x" * 100,
+            headers={"Content-Type": "application/json", "Authorization": "Bearer test-key"},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 413
+        resp.read()
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=b"5\r\nhello\r\n0\r\n\r\n",
+            headers={
+                "Content-Type": "application/json",
+                "Transfer-Encoding": "chunked",
+                "Authorization": "Bearer test-key",
+            },
+        )
+        resp = conn.getresponse()
+        assert resp.status == 501
+        resp.read()
+        conn.close()
+
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.putrequest("POST", "/v1/chat/completions")
+        conn.putheader("Content-Length", "not-a-number")
+        conn.endheaders()
+        resp = conn.getresponse()
+        assert resp.status == 400
+        resp.read()
+        conn.close()
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2.0)
