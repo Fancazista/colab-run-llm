@@ -1,5 +1,13 @@
 [
   {
+    "label": "qwen4-35b-a3b-abliterated-strata",
+    "sublabel": "strata · Compact · 10-req avg",
+    "eval_tok_s": 42.62,
+    "vram_used_gb": 12.0,
+    "vram_total_gb": 14.9,
+    "cold_run_min": 15.8
+  },
+  {
     "label": "qwen4-35b-a3b-gsq-rco",
     "sublabel": "strata · IQ2_S · MTP 75.8%",
     "eval_tok_s": 40.5,
