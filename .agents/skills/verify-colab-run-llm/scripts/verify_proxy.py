@@ -37,6 +37,14 @@ class _StubUpstreamHandler(BaseHTTPRequestHandler):
         if self.path.startswith("/v1/models"):
             self._send_json(200, {"object": "list", "data": [{"id": "stub-model"}]})
             return
+        if self.path.startswith("/large"):
+            payload = b"A" * (40 * 1024)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         self._send_json(404, {"error": {"message": "not found"}})
 
     def do_POST(self) -> None:
@@ -432,6 +440,110 @@ def main(argv: list[str] | None = None) -> int:
             }
         finally:
             dead_proxy.stop()
+
+        empty_key_proxy = KeepaliveProxyServer(
+            upstream_host="127.0.0.1",
+            upstream_port=upstream_port,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            api_key="",
+        )
+        empty_key_proxy.start()
+        try:
+            ek_status, _, _ = _request(
+                empty_key_proxy.port,
+                "POST",
+                "/v1/chat/completions",
+                headers={"Content-Type": "application/json"},
+                body=sse_body,
+            )
+            report["checks"]["empty_key_sse_401"] = {
+                "status": ek_status,
+                "ok": ek_status == 401,
+            }
+        finally:
+            empty_key_proxy.stop()
+
+        cap_proxy = KeepaliveProxyServer(
+            upstream_host="127.0.0.1",
+            upstream_port=upstream_port,
+            listen_host="127.0.0.1",
+            listen_port=0,
+            api_key=api_key,
+            max_body_bytes=64,
+            max_concurrent_streams=1,
+        )
+        cap_proxy.start()
+        try:
+            big_status, _, _ = _request(
+                cap_proxy.port,
+                "POST",
+                "/v1/chat/completions",
+                headers=sse_headers,
+                body=b"x" * 100,
+            )
+            chk_status, _, _ = _request(
+                cap_proxy.port,
+                "POST",
+                "/v1/chat/completions",
+                headers={**sse_headers, "Transfer-Encoding": "chunked"},
+                body=b"5\r\nhello\r\n0\r\n\r\n",
+            )
+            inv_conn = http.client.HTTPConnection("127.0.0.1", cap_proxy.port, timeout=5.0)
+            inv_conn.putrequest("POST", "/v1/chat/completions")
+            inv_conn.putheader("Content-Length", "invalid")
+            inv_conn.endheaders()
+            inv_resp = inv_conn.getresponse()
+            inv_status = inv_resp.status
+            inv_resp.read()
+            inv_conn.close()
+            report["checks"]["body_limits_413_400_501"] = {
+                "oversized_status": big_status,
+                "invalid_length_status": inv_status,
+                "chunked_status": chk_status,
+                "ok": big_status == 413 and inv_status == 400 and chk_status == 501,
+            }
+
+            first_status: list[int] = []
+
+            conc_headers = {**auth_headers, "Content-Type": "application/json"}
+            conc_body = b'{"model":"stub-model","stream":true}'
+
+            def _hold_stream() -> None:
+                st, _, _ = _request(
+                    cap_proxy.port,
+                    "POST",
+                    "/v1/chat/completions",
+                    headers=conc_headers,
+                    body=conc_body,
+                )
+                first_status.append(st)
+
+            holder = threading.Thread(target=_hold_stream)
+            holder.start()
+            time.sleep(0.1)
+            second_status, _, _ = _request(
+                cap_proxy.port,
+                "POST",
+                "/v1/chat/completions",
+                headers=conc_headers,
+                body=conc_body,
+            )
+            holder.join(timeout=5.0)
+            report["checks"]["sse_concurrency_503"] = {
+                "first_status": first_status[0] if first_status else 0,
+                "second_status": second_status,
+                "ok": first_status == [200] and second_status == 503,
+            }
+        finally:
+            cap_proxy.stop()
+
+        lg_status, _, lg_raw = _request(proxy.port, "GET", "/large")
+        report["checks"]["transparent_large_stream"] = {
+            "status": lg_status,
+            "bytes": len(lg_raw),
+            "ok": lg_status == 200 and lg_raw == b"A" * (40 * 1024),
+        }
 
         report["passed"] = all(c["ok"] for c in report["checks"].values())
     finally:
