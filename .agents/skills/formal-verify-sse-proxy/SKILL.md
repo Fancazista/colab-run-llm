@@ -1,11 +1,11 @@
 ---
 name: formal-verify-sse-proxy
-description: "Formally verify concurrency, auth ordering, cancellation, and error-propagation invariants of KeepaliveProxyServer._handle_sse_stream and _fetch_upstream in src/colab_llm/proxy.py using TLA+ / TLC. Use whenever editing SSE streaming, chunk_queue, abort_event, Bearer auth, or request metrics in src/colab_llm/proxy.py."
+description: "Formally verify concurrency, auth ordering, cancellation, and error-propagation invariants of _ProxyHandler._handle_sse_stream, _stream_sse_response, and _fetch_upstream in src/colab_llm/proxy.py using TLA+ / TLC. Use whenever editing SSE streaming, chunk_queue, abort_event, Bearer auth, or request metrics in src/colab_llm/proxy.py."
 ---
 
 # Formal verification: SSE Keepalive Proxy
 
-Checks every interleaving of the handler thread (`_handle_sse_stream`) and worker thread (`_fetch_upstream`) in `src/colab_llm/proxy.py` using **TLA+ with TLC**.
+Checks every interleaving of the handler thread (`_ProxyHandler._handle_sse_stream` / `_stream_sse_response`) and worker thread (`_fetch_upstream`) in `src/colab_llm/proxy.py` using **TLA+ with TLC**.
 
 Read every TLC result with the pstack `/statechart` skill so invariant violations appear as shortest paths in plain words and passing checks draw the state-transition chart.
 
@@ -15,11 +15,12 @@ Read every TLC result with the pstack `/statechart` skill so invariant violation
 - **Configs:** `SseStreamProxy.cfg` (passing invariants + liveness), `SseStreamProxy_abort_race.cfg` (open finding)
 - **Runner:** `.agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py`
 - **Covered file:** `src/colab_llm/proxy.py`
-  - `_is_valid_bearer` (lines 47-53)
-  - `_AbortableHTTPConnection` (lines 351-370)
-  - `KeepaliveProxyServer._handle_sse_stream` (lines 587-774)
-  - `_abort_upstream` (lines 651-658)
-  - `_fetch_upstream` (lines 660-683)
+  - `_is_valid_bearer` (lines 52-58)
+  - `_AbortableHTTPConnection` (lines 424-443)
+  - `_ProxyHandler._handle_sse_stream` (lines 714-728)
+  - `_ProxyHandler._stream_sse_response` (lines 739-861)
+  - `_abort_upstream` (lines 763-770)
+  - `_fetch_upstream` (lines 772-794)
 - **Tool:** TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25
 - **sync_commit:** `d5a4c378426b4b9dbb78568e4625f9fc70fa5c83`
 
