@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 import tarfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -680,3 +682,80 @@ def test_ensure_strata_tokenizer_keeps_raw_hf_files_under_models_dir(tmp_path: P
         "sc117/qwen4-35b-a3b-abliterated-strata",
     )
     assert len(calls) == 1
+
+
+def test_strata_health_ok_verifies_service_identity():
+    payload_box: list[tuple[int, dict]] = [(200, {"service": "strata", "status": "ok"})]
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def do_GET(self) -> None:
+            status, body = payload_box[0]
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    try:
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is True
+        payload_box[0] = (200, {"status": "ok"})
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is False
+        payload_box[0] = (503, {"service": "strata", "status": "loading"})
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is False
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+def test_find_strata_pid_reads_newest_live_ready_json_only(tmp_path: Path):
+    rt = tmp_path / "strata" / "runtime"
+    rt.mkdir(parents=True)
+    (rt / "launch-old-1.ready.json").write_text(
+        json.dumps({"bound_port": 18080, "created_at": 10.0, "pid": 111}),
+        encoding="utf-8",
+    )
+    (rt / "launch-new-2.ready.json").write_text(
+        json.dumps({"bound_port": 18080, "created_at": 20.0, "pid": 222}),
+        encoding="utf-8",
+    )
+    (rt / "launch-dead-3.ready.json").write_text(
+        json.dumps({"bound_port": 18080, "created_at": 30.0, "pid": 333}),
+        encoding="utf-8",
+    )
+    (rt / "launch-other-4.ready.json").write_text(
+        json.dumps({"bound_port": 19000, "created_at": 40.0, "pid": 444}),
+        encoding="utf-8",
+    )
+    (rt / "launch-secret.json").write_text(
+        json.dumps({"bound_port": 18080, "created_at": 50.0, "pid": 555, "token": "nope"}),
+        encoding="utf-8",
+    )
+    env = {"XDG_STATE_HOME": str(tmp_path)}
+    alive = {111, 222, 444, 555}
+    assert strata_engine._find_strata_pid(18080, env, alive_fn=lambda p: p in alive) == 222
+    assert strata_engine._find_strata_pid(9999, env, alive_fn=lambda p: p in alive) is None
+
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    try:
+        srv = StrataServer(
+            proc,
+            Path("strata"),
+            env,
+            18080,
+            port_probe=lambda h, p: True,
+            pid_probe=lambda p, e: strata_engine._find_strata_pid(
+                p, e, alive_fn=lambda x: x == 222
+            ),
+        )
+        assert srv.pid == 222
+    finally:
+        proc.wait(timeout=5)
