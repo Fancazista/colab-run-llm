@@ -23,6 +23,11 @@ Use a remotely-managed Cloudflare Named Tunnel when you want to stop and restart
 
 Point Cloudflare at `127.0.0.1:18081`, which is `PROXY_PORT` in Cell 1. Pointing directly at `18080` bypasses SSE keepalives, Bearer auth on streaming routes, the Web Chat UI, and `/v1/colab-config`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/visuals/tunnels-dark.png">
+  <img alt="Cloudflare Quick and Named Tunnel routing to KeepaliveProxyServer on port 18081" src="../assets/visuals/tunnels-light.png">
+</picture>
+
 ### Colab secrets
 
 Open the key icon in the Colab left sidebar, add these secrets, and enable Notebook access for each one.

@@ -2,39 +2,10 @@
 
 `colab-run-llm` turns a Google Colab GPU into a private, OpenAI-compatible HTTPS endpoint served by `llama.cpp` (`llama-server`) or headless [Strata](https://github.com/Niko1221/Strata) behind a local HTTP/SSE keepalive proxy and a Cloudflare Quick Tunnel or opt-in Named Tunnel.
 
-```text
-+----------------------------------+
-|  Client (pi / Hermes / OpenAI)   |
-+----------------+-----------------+
-                 | HTTPS + Authorization: Bearer <API_KEY>
-                 v
-+----------------------------------+
-|   Cloudflare Tunnel              |
-|   Quick (.trycloudflare) or Named|
-+----------------+-----------------+
-                 | http://127.0.0.1:18081
-                 v
-+----------------------------------+
-|   KeepaliveProxyServer           |
-|   127.0.0.1:18081 (proxy.py)     |
-|   - Immediate 200 SSE headers    |
-|   - ": keepalive\n\n" every 15s  |
-|   - Immediate upstream abort     |
-|   - Connection: close            |
-|   - Optional metrics & token cap |
-+----------------+-----------------+
-                 | http://127.0.0.1:18080
-                 v
-+----------------------------------+
-|   Inference engine (ENGINE)      |
-|   127.0.0.1:18080                |
-|   - llama-server (server.py)     |
-|     auth via LLAMA_API_KEY env   |
-|   - or Strata (strata_engine.py) |
-|     auth via STRATA_API_KEY env  |
-|   - Auto-tuned YAML profile      |
-+----------------------------------+
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/visuals/architecture-dark.png">
+  <img alt="colab-run-llm request flow and auth boundaries" src="../assets/visuals/architecture-light.png">
+</picture>
 
 ## Keepalive SSE proxy (`src/colab_llm/proxy.py`)
 
