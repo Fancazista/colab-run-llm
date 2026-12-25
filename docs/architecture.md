@@ -67,8 +67,8 @@ Cloudflare tunnels drop idle connections during long prompt prefills (`ECONNRESE
 ## Secrets and redaction (`src/colab_llm/secrets_mgr.py`, `src/colab_llm/logging_mgr.py`)
 
 - `load_session_secrets()` checks Colab Secrets (`LLM_API_KEY`, `HF_TOKEN`), falls back to the `LLM_API_KEY` environment variable, and otherwise generates a 256-bit ephemeral key via `secrets.token_urlsafe(32)`.
-- `LLAMA_API_KEY` and `STRATA_API_KEY` are passed only through the subprocess environment, never on the command line.
-- `redact_text()` replaces explicit session secrets with `***REDACTED***` and strips defensive patterns (`Authorization: Bearer|Basic ...`, `LLAMA_API_KEY=...`, `github_pat_...`, `ghp_...`, `hf_...`) before writing logs, `run_summary.json`, `runs_index.jsonl`, or `.zip` exports.
+- `LLAMA_API_KEY`, `STRATA_API_KEY`, and `TUNNEL_TOKEN` are passed only through the subprocess environment, never on the command line.
+- `redact_text()` replaces explicit session secrets with `***REDACTED***` and strips defensive patterns (`Authorization: Bearer|Basic ...`, `LLAMA_API_KEY=...`, `STRATA_API_KEY=...`, `TUNNEL_TOKEN=...`, `github_pat_...`, `ghp_...`, `hf_...`) before writing logs, `cloudflared` stdout tails, `run_summary.json`, `runs_index.jsonl`, or `.zip` exports.
 
 ## Runtime auto-tuning (`src/colab_llm/autotune.py`, `src/colab_llm/server.py`)
 

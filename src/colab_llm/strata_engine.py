@@ -19,7 +19,7 @@ from pathlib import Path
 
 from colab_llm.hardware import GpuInfo
 from colab_llm.profiles import ResolvedProfile
-from colab_llm.storage import _SHARD_RE, ModelPathResult
+from colab_llm.storage import SHARD_RE, ModelPathResult
 
 STRATA_REPO_URL = "https://github.com/Niko1221/Strata"
 STRATA_API_KEY_ENV = "STRATA_API_KEY"
@@ -169,7 +169,7 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
     sources = [Path(f) for f in files if f is not None]
     links = [(src, src.name) for src in sources]
     # ISTA GSQ-RCO repos publish shard 1 only; the last shard is the shared ngram PLE table.
-    m = _SHARD_RE.search(Path(model_res.shard_paths[-1]).name)
+    m = SHARD_RE.search(Path(model_res.shard_paths[-1]).name)
     if m and model_res.ple_path is not None and int(m.group(1)) == int(m.group(2)) - 1:
         last = f"-{int(m.group(2)):05d}-of-{m.group(2)}.gguf"
         name = Path(model_res.shard_paths[-1]).name[: m.start()] + last
@@ -200,7 +200,7 @@ def _build_of_files(model_dir: Path, build: str, quant: str) -> str:
     prefix = build[: len(build) - len(quant)] if build.endswith(quant) else ""
     if prefix and model_dir.is_dir():
         for path in sorted(model_dir.glob("*-00001-of-*.gguf")):
-            start, m = path.name.find(prefix), _SHARD_RE.search(path.name)
+            start, m = path.name.find(prefix), SHARD_RE.search(path.name)
             if start >= 0 and m:
                 return path.name[start : m.start()]
     return build

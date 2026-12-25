@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -18,8 +19,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from colab_llm.secrets_mgr import TunnelConfig, redact
-from colab_llm.server import HttpGetFn, _default_http_get
+from colab_llm.logging_mgr import redact_text
+from colab_llm.secrets_mgr import TunnelConfig
+from colab_llm.server import HttpGetFn, default_http_get
 
 _TRYCLOUDFLARE_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 _TUNNEL_USER_AGENT = "colab-run-llm/1.0"
@@ -91,7 +93,7 @@ def start_named_tunnel(
                 log_fh = log_path.open("a", encoding="utf-8")
             assert p.stdout is not None
             for line in iter(p.stdout.readline, ""):
-                safe_line = redact(line, [tunnel_token])
+                safe_line = redact_text(line, [tunnel_token])
                 if log_fh is not None:
                     log_fh.write(safe_line)
                     log_fh.flush()
@@ -188,14 +190,15 @@ def start_quick_tunnel(
                     log_fh = log_path.open("a", encoding="utf-8")
                 assert p.stdout is not None
                 for line in iter(p.stdout.readline, ""):
+                    safe_line = redact_text(line, ())
                     if log_fh is not None:
-                        log_fh.write(line)
+                        log_fh.write(safe_line)
                         log_fh.flush()
                     if not url_sent:
-                        stripped = line.strip()
+                        stripped = safe_line.strip()
                         if stripped:
                             tail.append(stripped)
-                        found = extract_trycloudflare_url(line)
+                        found = extract_trycloudflare_url(safe_line)
                         if found:
                             url_sent = True
                             q.put(found)
@@ -211,6 +214,8 @@ def start_quick_tunnel(
             url = url_queue.get(timeout=timeout_s)
         except queue.Empty:
             proc.terminate()
+            with contextlib.suppress(OSError):
+                proc.stdout.close()
             raise TimeoutError(
                 f"Timed out waiting for trycloudflare.com URL after {timeout_s}s"
             ) from None
@@ -222,6 +227,8 @@ def start_quick_tunnel(
             proc.wait(timeout=2.0)
         except subprocess.TimeoutExpired:
             proc.terminate()
+            with contextlib.suppress(OSError):
+                proc.stdout.close()
         tail_text = " | ".join(tail_lines)
         last_error = f"cloudflared exited early with code {proc.returncode}"
         if tail_text:
@@ -268,7 +275,7 @@ def _default_tunnel_http_get(
     url: str, headers: dict[str, str], timeout_s: float
 ) -> tuple[int, dict[str, Any]]:
     req_headers = {"User-Agent": _TUNNEL_USER_AGENT, **headers}
-    status, payload = _default_http_get(url, req_headers, timeout_s)
+    status, payload = default_http_get(url, req_headers, timeout_s)
     if status != 0:
         return status, payload
     parsed = urllib.parse.urlsplit(url)

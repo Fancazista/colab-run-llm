@@ -8,6 +8,7 @@
 !.agents/skills/verify-colab-run-llm/
 !.agents/skills/formal-verify-sse-proxy/
 !.agents/skills/formal-verify-tunnel-lifecycle/
+!.agents/skills/formal-verify-log-sync/
 # Local notes & planning workspace
 /notes/
 /notes/plans/
