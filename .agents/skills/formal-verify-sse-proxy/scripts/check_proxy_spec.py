@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run TLC model checks for KeepaliveProxyServer._handle_sse_stream.
+"""Run TLC model checks for _ProxyHandler._handle_sse_stream / _stream_sse_response.
 
 Usage:
     uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py

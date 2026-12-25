@@ -1,11 +1,11 @@
 ---
 name: formal-verify-sse-proxy
-description: "Formally verify concurrency, auth ordering, cancellation, and error-propagation invariants of KeepaliveProxyServer._handle_sse_stream and _fetch_upstream in src/colab_llm/proxy.py using TLA+ / TLC. Use whenever editing SSE streaming, chunk_queue, abort_event, Bearer auth, or request metrics in src/colab_llm/proxy.py."
+description: "Formally verify concurrency, auth ordering, cancellation, and error-propagation invariants of _ProxyHandler._handle_sse_stream, _stream_sse_response, and _fetch_upstream in src/colab_llm/proxy.py using TLA+ / TLC. Use whenever editing SSE streaming, chunk_queue, abort_event, Bearer auth, or request metrics in src/colab_llm/proxy.py."
 ---
 
 # Formal verification: SSE Keepalive Proxy
 
-Checks every interleaving of the handler thread (`_handle_sse_stream`) and worker thread (`_fetch_upstream`) in `src/colab_llm/proxy.py` using **TLA+ with TLC**.
+Checks every interleaving of the handler thread (`_ProxyHandler._handle_sse_stream` / `_stream_sse_response`) and worker thread (`_fetch_upstream`) in `src/colab_llm/proxy.py` using **TLA+ with TLC**.
 
 Read every TLC result with the pstack `/statechart` skill so invariant violations appear as shortest paths in plain words and passing checks draw the state-transition chart.
 
