@@ -95,8 +95,8 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 - Mask secrets visually in the Colab Ready Card behind a Reveal toggle while letting Copy copy the real value directly.
 - Keep end-user setup flows zero-clone and free of pre-installed `python`/`git`/`uv` prerequisites by bootstrapping `uv` and delegating to `colab-llm-connect` rather than duplicating logic in standalone native scripts.
 - Default connect commands and docs to `--client all` instead of a single client like `claude`.
-- Commit changes only when explicitly requested, after verification passes.
-- Never commit directly to `main`; route changes through feature branches and pull requests (repo owner/admin included).
+- Commit only when explicitly requested after verification passes. Never commit directly to `main`; always use feature branches and PRs (repo owner/admin included).
+- Keep PRs and issues clean and scoped: file one issue per finding with real engineering titles (no audit labels/UUIDs), keep docs/verification skills updated per PR, and omit unrelated local hook notes (like `AGENTS.md` edits) from PR descriptions.
 
 ## Learned Workspace Facts
 
@@ -108,3 +108,7 @@ Update `AGENTS.md` and `.agents/skills/verify-colab-run-llm/features/` in the sa
 - Project write-up URL: `https://samuele.lol/writing/colab-run-llm/`.
 - `ensure_strata_tokenizer()` keeps untouched raw HF tokenizer files under `data_dir / "models" / family_slug / "tokenizer"` because Strata 0.2.35 `qwen4_tokenizer_raw()` checks pinned file size and SHA-256.
 - `src/colab_llm/client_config_cli.py` auto-fetches `model`, `context_window`, `max_tokens`, `vision`, and `reasoning` from `GET <url>/v1/colab-config` (Bearer `<config_key or api_key>`) when `--model` or `--ctx` is omitted; `/v1/colab-config` never returns `LLM_API_KEY`, so `--api-key` stays required.
+- On live Colab, `strata launch --status --output json` omits `pid` (`name`, `profile`, `state`, `port`, `url`, `host`, `config`); `GET /health` returns HTTP `200` JSON with `"service": "strata"`, `"status": "ok"`, and `"loaded": true`.
+- Strata runtime state under `${XDG_STATE_HOME:-~/.local/state}/strata/runtime/` stores the detached `serve.server` PID in `launch-*.ready.json` (`pid`, `bound_port`, `created_at`, no secrets), whereas `launch-*.child.json` (`host_token`) and `launch-*.json` (`token`, `host_pid`) contain secrets and must not be read for PID tracking.
+- The GitHub repo disallows merge commits and requires up-to-date `test` CI checks before squash-merging PRs.
+- `.gitignore` ignores `.agents/*` except allowlisted skills under `.agents/skills/` (`hf-gguf-colab-audit`, `llama-cpp`, `strata`, `verify-colab-run-llm`, `formal-verify-sse-proxy`, `formal-verify-tunnel-lifecycle`, `formal-verify-log-sync`); local verification scripts include `verify_strata_tar_and_flags.py` and the three TLA+ `check_*_spec.py --mutate` scripts.
