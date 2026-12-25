@@ -27,7 +27,7 @@ HttpGetFn = Callable[[str, dict[str, str], float], tuple[int, dict[str, Any]]]
 ProgressFn = Callable[[float, str], None]
 
 
-def _default_http_get(
+def default_http_get(
     url: str, headers: dict[str, str], timeout_s: float
 ) -> tuple[int, dict[str, Any]]:
     req = urllib.request.Request(url, headers=headers, method="GET")
@@ -378,7 +378,7 @@ def wait_for_server_ready(
     api_key: str,
     timeout_s: float = 300.0,
     poll_interval_s: float = 0.5,
-    http_get: HttpGetFn = _default_http_get,
+    http_get: HttpGetFn = default_http_get,
     process: PollableProcess | None = None,
     log_path: Path | None = None,
     extra_secrets: Sequence[str | None] = (),
