@@ -864,7 +864,7 @@ class KeepaliveProxyServer:
                         self.end_headers()
                         self.close_connection = True
                         if self.command != "HEAD":
-                            while chunk := resp.read(_STREAM_CHUNK_BYTES):
+                            while chunk := resp.read1(_STREAM_CHUNK_BYTES):
                                 self.wfile.write(chunk)
                             self.wfile.flush()
                         return

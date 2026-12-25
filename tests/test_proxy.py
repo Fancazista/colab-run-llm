@@ -1679,3 +1679,41 @@ def test_proxy_sse_concurrency_limit_returns_503() -> None:
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2.0)
+
+
+def test_transparent_streams_large_response_intact() -> None:
+    payload = b"A" * (40 * 1024)
+
+    class LargeHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), LargeHandler)
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_port=0,
+        api_key="test-key",
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request("GET", "/large")
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert resp.read() == payload
+        conn.close()
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2.0)
