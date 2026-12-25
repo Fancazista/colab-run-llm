@@ -4,7 +4,8 @@ Keepalive SSE proxy sits between `cloudflared` and the inference engine on `127.
 
 ## Sub-features
 
-- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions`, `POST /v1/completions`, and `POST /v1/messages` with HTTP `401` and emits an `auth_failed` event.
+- `proxy-auth-sse` rejects unauthenticated streaming `POST /v1/chat/completions`, `POST /v1/completions`, and `POST /v1/messages` with HTTP `401` (failing closed when `api_key` is empty) and emits an `auth_failed` event.
+- `proxy-body-and-stream-limits` routes `GET`/`HEAD` `/`, `/chat`, and `/v1/colab-config` before reading bodies, enforces `max_body_bytes` (default `32 MiB`, HTTP `413`), rejects invalid/negative `Content-Length` (`400`) and `Transfer-Encoding: chunked` (`501`), caps active SSE streams at `max_concurrent_streams` (default `32`, HTTP `503`), and streams non-metric transparent responses via `resp.read1(16384)`.
 - `proxy-anthropic-messages` streams `/v1/messages` with `: keepalive` comments, parses Anthropic SSE usage/stop_reason, and never injects `stream_options.include_usage`.
 - `proxy-transparent-models` forwards `GET /v1/models` transparently to the upstream engine (which enforces auth for non-streaming requests in production).
 - `proxy-sse-keepalive` returns `200 text/event-stream` immediately and emits `: keepalive` comments while the upstream delays before sending `[DONE]`.
