@@ -1,6 +1,15 @@
+import sys
+import types
+
 import pytest
 
-from colab_llm.secrets_mgr import SessionSecrets, TunnelConfig, load_session_secrets, redact
+from colab_llm.secrets_mgr import (
+    SessionSecrets,
+    TunnelConfig,
+    _default_colab_getter,
+    load_session_secrets,
+    redact,
+)
 
 
 def test_fallback_generates_strong_api_key_when_missing(monkeypatch):
@@ -108,3 +117,18 @@ def test_partial_or_invalid_named_tunnel_secrets_fail_fast(monkeypatch, store, m
     monkeypatch.delenv("CF_TUNNEL_URL", raising=False)
     with pytest.raises(ValueError, match=match):
         load_session_secrets(colab_userdata_getter=store.get)
+
+
+def test_default_colab_getter_logs_unexpected_error_type(monkeypatch, caplog):
+    fake_userdata = types.SimpleNamespace()
+
+    def boom(name: str) -> str:
+        raise RuntimeError("secret-value-must-not-leak")
+
+    fake_userdata.get = boom
+    fake_colab = types.SimpleNamespace(userdata=fake_userdata)
+    monkeypatch.setitem(sys.modules, "google.colab", fake_colab)
+    with caplog.at_level("WARNING"):
+        assert _default_colab_getter("HF_TOKEN") is None
+    assert "RuntimeError" in caplog.text
+    assert "secret-value-must-not-leak" not in caplog.text

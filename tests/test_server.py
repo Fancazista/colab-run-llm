@@ -1139,3 +1139,47 @@ def test_stop_server_skips_a_process_that_already_exited():
             raise AssertionError("must not signal an exited process")
 
     stop_server(_Done())
+
+
+def test_build_llama_server_cmd_respects_short_and_negation_flag_aliases():
+    prof = _sample_profile(parallel=2, cache_reuse=256)
+    prof = ResolvedProfile(
+        **{
+            **prof.__dict__,
+            "extra_flags": (
+                "-no-kvu",
+                "-cmoe",
+                "-lm",
+                "mmap",
+                "-lzm",
+                "off",
+                "-mm",
+                "/custom/mmproj.gguf",
+                "-cram",
+                "0",
+            ),
+        }
+    )
+    mres = ModelPathResult(
+        model_path=Path("/drive/m.gguf"),
+        shard_paths=(Path("/drive/m.gguf"),),
+        mmproj_path=Path("/drive/default-mmproj.gguf"),
+        use_no_mmap=True,
+        source="drive_direct",
+    )
+    cmd = build_llama_server_cmd(
+        binary=Path("/bin/llama-server"),
+        profile=prof,
+        model_res=mres,
+        system_ram_gb=12.7,
+        available_ram_gb=10.0,
+        vram_mb=15360,
+        physical_cores=2,
+    )
+    assert "--kv-unified" not in cmd
+    assert "--load-mode" not in cmd
+    assert "--lazy-mode" not in cmd
+    assert "--mmproj" not in cmd
+    assert "--cache-ram" not in cmd
+    assert "-no-kvu" in cmd
+    assert "-cram" in cmd
