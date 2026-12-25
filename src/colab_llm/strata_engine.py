@@ -19,7 +19,7 @@ from pathlib import Path
 
 from colab_llm.hardware import GpuInfo
 from colab_llm.profiles import ResolvedProfile
-from colab_llm.storage import _SHARD_RE, ModelPathResult
+from colab_llm.storage import SHARD_RE, ModelPathResult
 
 STRATA_REPO_URL = "https://github.com/Niko1221/Strata"
 STRATA_API_KEY_ENV = "STRATA_API_KEY"
@@ -27,6 +27,37 @@ DEFAULT_STRATA_BIN = Path.home() / ".local/bin/strata"
 STRATA_DATA_HOME = Path.home() / ".local/share/strata"
 STRATA_CONFIG_DIR = Path.home() / ".config/strata"
 _STRATA_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(\.\d+)?$")
+
+
+def _safe_extract_tar(tf: tarfile.TarFile, target_dir: Path) -> None:
+    """Extract tar members while blocking traversal, devices, and escaping links."""
+    root = target_dir.resolve()
+    validated: list[tarfile.TarInfo] = []
+    for member in tf.getmembers():
+        if member.isdev():
+            raise tarfile.TarError(f"Refusing device/FIFO entry in archive: {member.name!r}")
+        member_path = Path(member.name)
+        if member.name.startswith("/") or member_path.is_absolute():
+            raise tarfile.TarError(f"Refusing absolute archive entry: {member.name!r}")
+        dest = (root / member_path).resolve()
+        if not dest.is_relative_to(root):
+            raise tarfile.TarError(f"Refusing archive path escape: {member.name!r}")
+        if member.islnk():
+            link_target = (root / member.linkname).resolve()
+            if not link_target.is_relative_to(root):
+                raise tarfile.TarError(f"Refusing archive hardlink escape: {member.name!r}")
+        elif (
+            member.issym()
+            # Allow POSIX absolute symlinks created by install.sh; on Windows Path("/...").is_absolute() is False.
+            and not member.linkname.startswith("/")
+            and not (dest.parent / member.linkname).resolve().is_relative_to(root)
+        ):
+            raise tarfile.TarError(f"Refusing archive symlink escape: {member.name!r}")
+        validated.append(member)
+    if hasattr(tarfile, "tar_filter"):
+        tf.extractall(root, members=validated, filter="tar")
+    else:
+        tf.extractall(root, members=validated)
 
 
 def strata_install_url(version: str) -> str:
@@ -96,11 +127,7 @@ def resolve_strata_binary(
     if version != "latest" and cache.is_file():
         try:
             with tarfile.open(cache, "r:gz") as tf:
-                if hasattr(tarfile, "tar_filter"):
-                    # "tar", not "data": install.sh makes absolute symlinks, which "data" refuses
-                    tf.extractall(home, filter="tar")
-                else:
-                    tf.extractall(home)
+                _safe_extract_tar(tf, home)
         except (OSError, tarfile.TarError):
             pass
         reported = version_fn(bin_path)
@@ -169,7 +196,7 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
     sources = [Path(f) for f in files if f is not None]
     links = [(src, src.name) for src in sources]
     # ISTA GSQ-RCO repos publish shard 1 only; the last shard is the shared ngram PLE table.
-    m = _SHARD_RE.search(Path(model_res.shard_paths[-1]).name)
+    m = SHARD_RE.search(Path(model_res.shard_paths[-1]).name)
     if m and model_res.ple_path is not None and int(m.group(1)) == int(m.group(2)) - 1:
         last = f"-{int(m.group(2)):05d}-of-{m.group(2)}.gguf"
         name = Path(model_res.shard_paths[-1]).name[: m.start()] + last
@@ -200,7 +227,7 @@ def _build_of_files(model_dir: Path, build: str, quant: str) -> str:
     prefix = build[: len(build) - len(quant)] if build.endswith(quant) else ""
     if prefix and model_dir.is_dir():
         for path in sorted(model_dir.glob("*-00001-of-*.gguf")):
-            start, m = path.name.find(prefix), _SHARD_RE.search(path.name)
+            start, m = path.name.find(prefix), SHARD_RE.search(path.name)
             if start >= 0 and m:
                 return path.name[start : m.start()]
     return build

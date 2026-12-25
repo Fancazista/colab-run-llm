@@ -44,6 +44,10 @@ _HOP_BY_HOP_HEADERS = frozenset(
 )
 
 
+_DEFAULT_MAX_BODY_BYTES = 32 * 1024 * 1024
+_STREAM_CHUNK_BYTES = 16 * 1024
+
+
 def _is_valid_bearer(auth_header: str | None, api_key: str) -> bool:
     if not api_key:
         return True
@@ -390,6 +394,7 @@ class KeepaliveProxyServer:
         chat_ui_html: bytes | None = None,
         runtime_config: dict[str, Any] | None = None,
         config_api_key: str | None = None,
+        max_body_bytes: int = _DEFAULT_MAX_BODY_BYTES,
     ) -> None:
         self._upstream_host = upstream_host
         self._upstream_port = upstream_port
@@ -408,6 +413,7 @@ class KeepaliveProxyServer:
             dict(runtime_config) if runtime_config is not None else None
         )
         self._config_api_key = config_api_key
+        self._max_body_bytes = max(1, int(max_body_bytes))
         self._log_lock = threading.Lock()
         self._server: _ReusableThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -474,14 +480,35 @@ class KeepaliveProxyServer:
             def do_OPTIONS(self) -> None:
                 self._handle()
 
-            def _read_request_body(self) -> bytes:
+            def _read_request_body(self) -> bytes | None:
+                transfer_encoding = self.headers.get("Transfer-Encoding", "")
+                if "chunked" in transfer_encoding.lower():
+                    self._send_json_error(
+                        501, "Chunked request bodies are not supported", "invalid_request_error"
+                    )
+                    return None
                 raw_len = self.headers.get("Content-Length")
                 if not raw_len:
                     return b""
                 try:
                     length = int(raw_len)
                 except ValueError:
-                    return b""
+                    self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
+                    return None
+                if length < 0:
+                    self._send_json_error(400, "Invalid Content-Length", "invalid_request_error")
+                    return None
+                if length > proxy._max_body_bytes:
+                    proxy._emit_event(
+                        "body_size_exceeded",
+                        {"path": urlsplit(self.path).path, "content_length": length},
+                    )
+                    self._send_json_error(
+                        413,
+                        f"Request body exceeds max_body_bytes ({proxy._max_body_bytes})",
+                        "invalid_request_error",
+                    )
+                    return None
                 return self.rfile.read(length) if length > 0 else b""
 
             def _send_json_error(self, status: int, message: str, err_type: str) -> None:
@@ -541,7 +568,6 @@ class KeepaliveProxyServer:
                     self.wfile.flush()
 
             def _handle(self) -> None:
-                body = self._read_request_body()
                 endpoint = urlsplit(self.path).path
                 if (
                     proxy._chat_ui_html is not None
@@ -556,6 +582,9 @@ class KeepaliveProxyServer:
                     and endpoint == "/v1/colab-config"
                 ):
                     self._send_runtime_config()
+                    return
+                body = self._read_request_body()
+                if body is None:
                     return
                 if (
                     proxy._max_input_tokens is not None
@@ -810,6 +839,21 @@ class KeepaliveProxyServer:
                         headers=upstream_headers,
                     )
                     resp = conn.getresponse()
+                    if not collect_metrics:
+                        self.send_response(resp.status, resp.reason)
+                        for key, value in resp.getheaders():
+                            lower = key.lower()
+                            if lower in _HOP_BY_HOP_HEADERS:
+                                continue
+                            self.send_header(key, value)
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        self.close_connection = True
+                        if self.command != "HEAD":
+                            while chunk := resp.read(_STREAM_CHUNK_BYTES):
+                                self.wfile.write(chunk)
+                            self.wfile.flush()
+                        return
                     resp_body = resp.read()
                     self.send_response(resp.status, resp.reason)
                     for key, value in resp.getheaders():
