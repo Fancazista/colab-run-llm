@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import urllib.parse
@@ -10,6 +11,10 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 TunnelMode = Literal["quick", "named"]
+_EXPECTED_COLAB_SECRET_ERRORS = frozenset(
+    {"SecretNotFoundError", "NotebookAccessError", "TimeoutException"}
+)
+_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -61,7 +66,9 @@ def _default_colab_getter(name: str) -> str | None:
         return None
     try:
         value = userdata.get(name)
-    except Exception:
+    except Exception as exc:
+        if type(exc).__name__ not in _EXPECTED_COLAB_SECRET_ERRORS:
+            _logger.warning("Colab userdata.get(%s) failed: %s", name, type(exc).__name__)
         return None
     return value.strip() if isinstance(value, str) and value.strip() else None
 

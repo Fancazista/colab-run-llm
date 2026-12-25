@@ -55,6 +55,14 @@ def ensure_port_available(host: str, port: int) -> None:
             raise RuntimeError(f"Port {port} on {host} is already in use: {exc}") from exc
 
 
+def _has_flag(extra_flags: Sequence[str], *names: str) -> bool:
+    """Return True if any CLI flag name (or --name=value form) appears in extra_flags."""
+    return any(
+        flag in names or any(flag.startswith(f"{name}=") for name in names if name.startswith("--"))
+        for flag in extra_flags
+    )
+
+
 def build_llama_server_cmd(
     binary: Path,
     profile: ResolvedProfile,
@@ -102,11 +110,7 @@ def build_llama_server_cmd(
         cmd.append("--jinja")
     if profile.continuous_batching:
         cmd.append("-cb")
-    if (
-        profile.parallel > 1
-        and "--kv-unified" not in profile.extra_flags
-        and "-kvu" not in profile.extra_flags
-    ):
+    if profile.parallel > 1 and not _has_flag(profile.extra_flags, "--kv-unified", "-kvu"):
         cmd.append("--kv-unified")
     if profile.cache_reuse is not None:
         cmd.extend(["--cache-reuse", str(profile.cache_reuse)])
@@ -117,19 +121,11 @@ def build_llama_server_cmd(
             ple_size_gb = effective_ple.stat().st_size / (1024.0**3)
         except OSError:
             ple_size_gb = 0.0
-    has_cpu_offload = any(
-        flag in ("-ot", "--override-tensor", "--n-cpu-moe", "-ncmoe")
-        or flag.startswith("--override-tensor=")
-        or flag.startswith("--n-cpu-moe=")
-        for flag in profile.extra_flags
+    has_cpu_offload = _has_flag(
+        profile.extra_flags, "-ot", "--override-tensor", "--n-cpu-moe", "-ncmoe"
     )
     effective_mtp = mtp_path if mtp_path is not None else model_res.mtp_path
-    has_mtp = any(
-        flag in ("--spec-draft-model", "-md", "--model-draft")
-        or flag.startswith("--spec-draft-model=")
-        or flag.startswith("--model-draft=")
-        for flag in profile.extra_flags
-    )
+    has_mtp = _has_flag(profile.extra_flags, "--spec-draft-model", "-md", "--model-draft")
     decision = compute_autotune_decision(
         system_ram_gb=system_ram_gb,
         available_ram_gb=available_ram_gb,
@@ -142,37 +138,20 @@ def build_llama_server_cmd(
         has_mtp_draft=bool(effective_mtp is not None or has_mtp),
         architecture=profile.architecture,
     )
-    if (
-        not decision.use_warmup
-        and "--no-warmup" not in profile.extra_flags
-        and "--warmup" not in profile.extra_flags
-    ):
+    if not decision.use_warmup and not _has_flag(profile.extra_flags, "--no-warmup", "--warmup"):
         cmd.append("--no-warmup")
-    has_load_mode = any(
-        flag == "--load-mode" or flag.startswith("--load-mode=") for flag in profile.extra_flags
-    )
-    if not has_load_mode and decision.load_mode is not None:
+    if not _has_flag(profile.extra_flags, "--load-mode") and decision.load_mode is not None:
         cmd.extend(["--load-mode", decision.load_mode])
-    has_lazy_mode = any(
-        flag == "--lazy-mode" or flag.startswith("--lazy-mode=") for flag in profile.extra_flags
-    )
-    if not has_lazy_mode and decision.lazy_mode is not None:
+    if not _has_flag(profile.extra_flags, "--lazy-mode") and decision.lazy_mode is not None:
         cmd.extend(["--lazy-mode", decision.lazy_mode])
-    has_ple = any(
-        flag in ("--ple", "--shard") or flag.startswith("--ple=") or flag.startswith("--shard=")
-        for flag in profile.extra_flags
-    )
-    if effective_ple is not None and not has_ple:
+    if effective_ple is not None and not _has_flag(profile.extra_flags, "--ple", "--shard"):
         cmd.extend(["--ple", str(effective_ple)])
     effective_mmproj = (
         (mmproj_path if mmproj_path is not None else model_res.mmproj_path)
         if enable_vision
         else None
     )
-    has_mmproj = any(
-        flag == "--mmproj" or flag.startswith("--mmproj=") for flag in profile.extra_flags
-    )
-    if effective_mmproj is not None and not has_mmproj:
+    if effective_mmproj is not None and not _has_flag(profile.extra_flags, "--mmproj"):
         cmd.extend(["--mmproj", str(effective_mmproj)])
     if effective_mtp is not None and not has_mtp:
         cmd.extend(["--spec-draft-model", str(effective_mtp)])
@@ -181,31 +160,20 @@ def build_llama_server_cmd(
         if enable_control_vector
         else None
     )
-    has_cvec = any(
-        flag in ("--control-vector", "--control-vector-scaled")
-        or flag.startswith("--control-vector=")
-        or flag.startswith("--control-vector-scaled=")
-        for flag in profile.extra_flags
-    )
-    has_cvec_range = any(
-        flag == "--control-vector-layer-range" or flag.startswith("--control-vector-layer-range=")
-        for flag in profile.extra_flags
-    )
     if effective_cvec is not None:
-        if not has_cvec:
+        if not _has_flag(profile.extra_flags, "--control-vector", "--control-vector-scaled"):
             if profile.control_vector_scale is not None:
                 cmd.extend(
                     ["--control-vector-scaled", f"{effective_cvec}:{profile.control_vector_scale}"]
                 )
             else:
                 cmd.extend(["--control-vector", str(effective_cvec)])
-        if profile.control_vector_layer_range is not None and not has_cvec_range:
+        if profile.control_vector_layer_range is not None and not _has_flag(
+            profile.extra_flags, "--control-vector-layer-range"
+        ):
             start_layer, end_layer = profile.control_vector_layer_range
             cmd.extend(["--control-vector-layer-range", str(start_layer), str(end_layer)])
-    has_spec_flag = any(
-        flag in ("--spec-type", "--spec-default") or flag.startswith("--spec-type=")
-        for flag in profile.extra_flags
-    )
+    has_spec_flag = _has_flag(profile.extra_flags, "--spec-type", "--spec-default")
     has_ngram_mod_flag = any(flag.startswith("--spec-ngram-mod-") for flag in profile.extra_flags)
     if decision.spec_type is not None and not has_spec_flag:
         cmd.extend(["--spec-type", decision.spec_type])
@@ -220,63 +188,41 @@ def build_llama_server_cmd(
     for key, cli_flag in sampling_flag_map:
         if key not in profile.sampling:
             continue
-        has_flag = any(
-            flag == cli_flag or flag.startswith(f"{cli_flag}=") for flag in profile.extra_flags
-        )
-        if not has_flag:
+        if not _has_flag(profile.extra_flags, cli_flag):
             val = profile.sampling[key]
             formatted = str(int(val)) if key == "top_k" else str(val)
             cmd.extend([cli_flag, formatted])
-    if (
-        backend_sampling
-        and "--backend-sampling" not in profile.extra_flags
-        and "-bs" not in profile.extra_flags
-    ):
+    if backend_sampling and not _has_flag(profile.extra_flags, "--backend-sampling", "-bs"):
         cmd.append("--backend-sampling")
     if profile.extra_flags:
         cmd.extend(profile.extra_flags)
-    has_cache_ram = any(
-        flag == "--cache-ram" or flag.startswith("--cache-ram=") for flag in profile.extra_flags
-    )
     if (
-        not has_cache_ram
+        not _has_flag(profile.extra_flags, "--cache-ram")
         and (system_ram_gb is not None or available_ram_gb is not None)
         and decision.cache_ram_mb is not None
     ):
         cmd.extend(["--cache-ram", str(decision.cache_ram_mb)])
-    has_cache_reuse = any(
-        flag == "--cache-reuse" or flag.startswith("--cache-reuse=") for flag in profile.extra_flags
-    )
-    if profile.cache_reuse is None and not has_cache_reuse and decision.cache_reuse is not None:
+    if (
+        profile.cache_reuse is None
+        and not _has_flag(profile.extra_flags, "--cache-reuse")
+        and decision.cache_reuse is not None
+    ):
         cmd.extend(["--cache-reuse", str(decision.cache_reuse)])
-    has_threads = any(
-        flag in ("-t", "--threads") or flag.startswith("--threads=") for flag in profile.extra_flags
-    )
-    if not has_threads and decision.threads is not None:
+    if not _has_flag(profile.extra_flags, "-t", "--threads") and decision.threads is not None:
         cmd.extend(["-t", str(decision.threads)])
-    has_threads_batch = any(
-        flag in ("-tb", "--threads-batch") or flag.startswith("--threads-batch=")
-        for flag in profile.extra_flags
-    )
-    if not has_threads_batch and decision.threads_batch is not None:
+    if (
+        not _has_flag(profile.extra_flags, "-tb", "--threads-batch")
+        and decision.threads_batch is not None
+    ):
         cmd.extend(["-tb", str(decision.threads_batch)])
-    has_batch = any(
-        flag in ("-b", "--batch-size") or flag.startswith("--batch-size=")
-        for flag in profile.extra_flags
-    )
-    if not has_batch and decision.batch_size is not None:
+    if not _has_flag(profile.extra_flags, "-b", "--batch-size") and decision.batch_size is not None:
         cmd.extend(["-b", str(decision.batch_size)])
-    has_ubatch = any(
-        flag in ("-ub", "--ubatch-size") or flag.startswith("--ubatch-size=")
-        for flag in profile.extra_flags
-    )
-    if not has_ubatch and decision.ubatch_size is not None:
+    if (
+        not _has_flag(profile.extra_flags, "-ub", "--ubatch-size")
+        and decision.ubatch_size is not None
+    ):
         cmd.extend(["-ub", str(decision.ubatch_size)])
-    has_moe_cache = any(
-        flag == "--moe-cache-mib" or flag.startswith("--moe-cache-mib=")
-        for flag in profile.extra_flags
-    )
-    if not has_moe_cache and decision.moe_cache_mib is not None:
+    if not _has_flag(profile.extra_flags, "--moe-cache-mib") and decision.moe_cache_mib is not None:
         cmd.extend(["--moe-cache-mib", str(decision.moe_cache_mib)])
     return cmd
 

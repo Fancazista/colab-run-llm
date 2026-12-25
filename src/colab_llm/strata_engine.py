@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import math
 import os
 import re
@@ -27,6 +28,38 @@ DEFAULT_STRATA_BIN = Path.home() / ".local/bin/strata"
 STRATA_DATA_HOME = Path.home() / ".local/share/strata"
 STRATA_CONFIG_DIR = Path.home() / ".config/strata"
 _STRATA_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(\.\d+)?$")
+_logger = logging.getLogger(__name__)
+
+
+def _safe_extract_tar(tf: tarfile.TarFile, target_dir: Path) -> None:
+    """Extract tar members while blocking traversal, devices, and escaping links."""
+    root = target_dir.resolve()
+    validated: list[tarfile.TarInfo] = []
+    for member in tf.getmembers():
+        if member.isdev():
+            raise tarfile.TarError(f"Refusing device/FIFO entry in archive: {member.name!r}")
+        member_path = Path(member.name)
+        if member.name.startswith("/") or member_path.is_absolute():
+            raise tarfile.TarError(f"Refusing absolute archive entry: {member.name!r}")
+        dest = (root / member_path).resolve()
+        if not dest.is_relative_to(root):
+            raise tarfile.TarError(f"Refusing archive path escape: {member.name!r}")
+        if member.islnk():
+            link_target = (root / member.linkname).resolve()
+            if not link_target.is_relative_to(root):
+                raise tarfile.TarError(f"Refusing archive hardlink escape: {member.name!r}")
+        elif (
+            member.issym()
+            # Allow POSIX absolute symlinks created by install.sh; on Windows Path("/...").is_absolute() is False.
+            and not member.linkname.startswith("/")
+            and not (dest.parent / member.linkname).resolve().is_relative_to(root)
+        ):
+            raise tarfile.TarError(f"Refusing archive symlink escape: {member.name!r}")
+        validated.append(member)
+    if hasattr(tarfile, "tar_filter"):
+        tf.extractall(root, members=validated, filter="tar")
+    else:
+        tf.extractall(root, members=validated)
 
 
 def strata_install_url(version: str) -> str:
@@ -96,13 +129,13 @@ def resolve_strata_binary(
     if version != "latest" and cache.is_file():
         try:
             with tarfile.open(cache, "r:gz") as tf:
-                if hasattr(tarfile, "tar_filter"):
-                    # "tar", not "data": install.sh makes absolute symlinks, which "data" refuses
-                    tf.extractall(home, filter="tar")
-                else:
-                    tf.extractall(home)
-        except (OSError, tarfile.TarError):
-            pass
+                _safe_extract_tar(tf, home)
+        except (OSError, tarfile.TarError) as exc:
+            _logger.warning(
+                "Strata cache restore failed for %s (%s); reinstalling.",
+                version,
+                type(exc).__name__,
+            )
         reported = version_fn(bin_path)
         if reported is not None and _version_matches(reported, version):
             return bin_path, reported
