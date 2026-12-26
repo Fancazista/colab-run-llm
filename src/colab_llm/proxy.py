@@ -25,9 +25,20 @@ from colab_llm.logging_mgr import (
     redact_text,
 )
 
-_OPENAI_SSE_STREAM_PATHS = frozenset({"/v1/chat/completions", "/v1/completions"})
-_ANTHROPIC_SSE_STREAM_PATHS = frozenset({"/v1/messages"})
-_SSE_STREAM_PATHS = _OPENAI_SSE_STREAM_PATHS | _ANTHROPIC_SSE_STREAM_PATHS
+_INCLUDE_USAGE_PATHS = frozenset({"/v1/chat/completions", "/v1/completions"})
+_SSE_STREAM_PATHS = _INCLUDE_USAGE_PATHS | frozenset({"/v1/responses", "/v1/messages"})
+_RESPONSES_TTFT_EVENTS = frozenset(
+    {
+        "response.output_text.delta",
+        "response.reasoning_text.delta",
+        "response.reasoning_summary_text.delta",
+        "response.function_call_arguments.delta",
+        "response.custom_tool_call_input.delta",
+    }
+)
+_RESPONSES_TERMINAL_EVENTS = frozenset(
+    {"response.completed", "response.incomplete", "response.failed"}
+)
 _HOP_BY_HOP_HEADERS = frozenset(
     {
         "connection",
@@ -66,6 +77,24 @@ def _parse_json_object(raw: bytes) -> dict[str, Any] | None:
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _normalize_responses_usage(raw_usage: dict[str, Any]) -> dict[str, Any]:
+    normalized: dict[str, Any] = {}
+    in_tok = raw_usage.get("input_tokens")
+    out_tok = raw_usage.get("output_tokens")
+    in_details = raw_usage.get("input_tokens_details")
+    if _is_int(in_tok):
+        normalized["prompt_tokens"] = in_tok
+    if _is_int(out_tok):
+        normalized["completion_tokens"] = out_tok
+    if isinstance(in_details, dict) and _is_int(in_details.get("cached_tokens")):
+        normalized["prompt_tokens_details"] = {"cached_tokens": in_details["cached_tokens"]}
+    return normalized
 
 
 def _is_sse_stream_request(method: str, path: str, body: bytes) -> bool:
@@ -255,6 +284,26 @@ class _SseMetricsCollector:
                 merged["completion_tokens"] = d_usage["output_tokens"]
                 self.usage = merged
             return False
+        if event_type in _RESPONSES_TTFT_EVENTS:
+            if self.ttft_ms is None and obj.get("delta"):
+                self.ttft_ms = (time.monotonic() - self._start_monotonic) * 1_000.0
+            return False
+        if event_type in _RESPONSES_TERMINAL_EVENTS:
+            resp_obj = obj.get("response")
+            if isinstance(resp_obj, dict):
+                status = resp_obj.get("status")
+                if isinstance(status, str) and status:
+                    self.finish_reason = status
+                else:
+                    self.finish_reason = event_type.removeprefix("response.")
+                resp_usage = resp_obj.get("usage")
+                if isinstance(resp_usage, dict):
+                    self.usage = _normalize_responses_usage(resp_usage)
+                if self.timings is None and isinstance(resp_obj.get("timings"), dict):
+                    self.timings = resp_obj["timings"]
+            else:
+                self.finish_reason = event_type.removeprefix("response.")
+            return False
 
         choices = obj.get("choices")
         if isinstance(choices, list):
@@ -365,11 +414,7 @@ def _prepare_sse_upstream_request(
     )
     upstream_body = body
     strip_synthetic_usage = False
-    if (
-        inject_include_usage
-        and endpoint in _OPENAI_SSE_STREAM_PATHS
-        and isinstance(req_payload, dict)
-    ):
+    if inject_include_usage and endpoint in _INCLUDE_USAGE_PATHS and isinstance(req_payload, dict):
         stream_opts = req_payload.get("stream_options")
         client_requested_usage = (
             isinstance(stream_opts, dict) and stream_opts.get("include_usage") is True
@@ -402,13 +447,22 @@ def _extract_non_stream_metrics(
     resp_json: dict[str, Any], fallback_model: str | None
 ) -> tuple[str | None, dict[str, Any] | None, dict[str, Any] | None, str | None]:
     timings = resp_json.get("timings") if isinstance(resp_json.get("timings"), dict) else None
-    usage = resp_json.get("usage") if isinstance(resp_json.get("usage"), dict) else None
+    raw_usage = resp_json.get("usage") if isinstance(resp_json.get("usage"), dict) else None
+    usage = (
+        _normalize_responses_usage(raw_usage)
+        if raw_usage is not None
+        and ("input_tokens" in raw_usage or "output_tokens" in raw_usage)
+        and "prompt_tokens" not in raw_usage
+        else raw_usage
+    )
     finish_reason: str | None = None
     choices = resp_json.get("choices")
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         fr = choices[0].get("finish_reason")
         if isinstance(fr, str) and fr:
             finish_reason = fr
+    elif resp_json.get("object") == "response" and isinstance(resp_json.get("status"), str):
+        finish_reason = resp_json["status"] or None
     resp_model = (
         resp_json.get("model") if isinstance(resp_json.get("model"), str) else fallback_model
     )
