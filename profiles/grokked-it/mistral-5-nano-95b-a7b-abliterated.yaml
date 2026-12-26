@@ -1,0 +1,157 @@
+model_id: grokked-it/mistral-5-nano-95b-a7b-abliterated
+hf_repo: grokked-it/Mistral-5-Nano-95B-A7B-Preview-abliterated-GGUF
+architecture: moe
+variant: abliterated
+filename_contains: null
+mmproj_filename: mmproj-Mistral-5-Nano-95B-A7B-F16.gguf
+jinja: true
+notes: >-
+  Abliterated Mistral 5 Nano 95B-A7B MoE (nemochonk: 41 blocks incl. MTP,
+  29 MoE layers, 512 experts / 10 active + 1 shared, 4.24 GiB non-expert)
+  with F16 mmproj (3.11 GiB). Min quant IQ3_M (42.04 GiB) requires L4+ High-RAM
+  with CPU MoE offload or A100/H100 80GB full GPU. Upstream Strata does not
+  support nemochonk.
+sampling:
+  temp: 0.7
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.0
+tiers:
+  t4_16gb:
+    single:
+      supported: false
+      reason: Minimum quant IQ3_M (42.04 GiB) exceeds T4 VRAM and Free RAM limits.
+    parallel:
+      supported: false
+      reason: Minimum quant IQ3_M (42.04 GiB) exceeds T4 VRAM and RAM limits.
+  v100_16gb:
+    single:
+      supported: false
+      reason: Minimum quant IQ3_M (42.04 GiB) leaves insufficient headroom on 16GB V100 with 51GB RAM. Use nokeepai/mistral-5-nano-95b-a7b-unbound instead.
+    parallel:
+      supported: false
+      reason: Minimum quant IQ3_M (42.04 GiB) exceeds V100 16GB budget.
+  l4_24gb:
+    single:
+      supported: true
+      quant: IQ3_M
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --n-cpu-moe
+      - '20'
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 19.0
+    parallel:
+      supported: false
+      reason: Parallel mode disabled under heavy CPU MoE offload (20/29 layers on host RAM).
+  a100_40gb:
+    single:
+      supported: true
+      quant: IQ3_M
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - --n-cpu-moe
+      - '9'
+      - --no-mmproj-offload
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 34.0
+    parallel:
+      supported: false
+      reason: Parallel mode disabled under hybrid CPU MoE offload on A100 40GB.
+  a100_80gb:
+    single:
+      supported: true
+      quant: MXFP4-Q8_0
+      fallback_quant: IQ3_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 62.0
+    parallel:
+      supported: true
+      quant: MXFP4-Q8_0
+      fallback_quant: IQ3_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 63.5
+  h100_80gb:
+    single:
+      supported: true
+      quant: MXFP4-Q8_0
+      fallback_quant: IQ3_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 62.0
+    parallel:
+      supported: true
+      quant: MXFP4-Q8_0
+      fallback_quant: IQ3_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 63.5

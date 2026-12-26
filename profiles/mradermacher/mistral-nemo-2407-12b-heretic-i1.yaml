@@ -1,0 +1,240 @@
+model_id: mradermacher/mistral-nemo-2407-12b-heretic-i1
+hf_repo: mradermacher/Mistral-Nemo-2407-12B-Thinking-Claude-Gemini-GPT5.2-Uncensored-HERETIC-i1-GGUF
+architecture: dense
+variant: heretic
+filename_contains: null
+mmproj_filename: null
+jinja: true
+notes: >-
+  Importance-matrix (i1) GGUFs of dense 12B Mistral-Nemo-2407-Thinking HERETIC
+  (llama arch: 40 blocks, 32 heads / 8 KV heads, embedding_length 5120, 1M
+  native ctx). Fits full GPU on all 6 Colab tiers. Upstream Strata does not
+  support llama dense models.
+sampling:
+  temp: 0.7
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.05
+tiers:
+  t4_16gb:
+    single:
+      supported: true
+      quant: i1-Q4_K_M
+      fallback_quant: i1-IQ4_XS
+      ngl: 99
+      ctx_size: 65536
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 12.2
+    parallel:
+      supported: true
+      quant: i1-IQ4_XS
+      fallback_quant: i1-Q3_K_M
+      ngl: 99
+      ctx_size: 65536
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 11.8
+  v100_16gb:
+    single:
+      supported: true
+      quant: i1-Q4_K_M
+      fallback_quant: i1-IQ4_XS
+      ngl: 99
+      ctx_size: 65536
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: auto
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 12.2
+    parallel:
+      supported: true
+      quant: i1-Q4_K_M
+      fallback_quant: i1-IQ4_XS
+      ngl: 99
+      ctx_size: 65536
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: auto
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 12.5
+  l4_24gb:
+    single:
+      supported: true
+      quant: i1-Q6_K
+      fallback_quant: i1-Q5_K_M
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 18.5
+    parallel:
+      supported: true
+      quant: i1-Q5_K_M
+      fallback_quant: i1-Q4_K_M
+      ngl: 99
+      ctx_size: 131072
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 17.5
+  a100_40gb:
+    single:
+      supported: true
+      quant: i1-Q6_K
+      fallback_quant: i1-Q5_K_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 28.0
+    parallel:
+      supported: true
+      quant: i1-Q6_K
+      fallback_quant: i1-Q5_K_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 29.0
+  a100_80gb:
+    single:
+      supported: true
+      quant: i1-Q6_K
+      fallback_quant: i1-Q5_K_M
+      ngl: 99
+      ctx_size: 524288
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 58.0
+    parallel:
+      supported: true
+      quant: i1-Q6_K
+      fallback_quant: i1-Q5_K_M
+      ngl: 99
+      ctx_size: 524288
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 45.0
+  h100_80gb:
+    single:
+      supported: true
+      quant: i1-Q6_K
+      fallback_quant: i1-Q5_K_M
+      ngl: 99
+      ctx_size: 524288
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: f16
+      cache_type_v: f16
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 58.0
+    parallel:
+      supported: true
+      quant: i1-Q6_K
+      fallback_quant: i1-Q5_K_M
+      ngl: 99
+      ctx_size: 524288
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 45.0
