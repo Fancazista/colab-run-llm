@@ -1162,6 +1162,13 @@ def test_safe_extract_tar_rejects_symlink_traversal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, simulate_pre_312: bool, case: str
 ):
     if simulate_pre_312:
+        if hasattr(tarfile, "fully_trusted_filter"):
+            monkeypatch.setattr(
+                tarfile.TarFile,
+                "extraction_filter",
+                staticmethod(tarfile.fully_trusted_filter),
+                raising=False,
+            )
         monkeypatch.delattr(tarfile, "tar_filter", raising=False)
 
     outside = tmp_path / "outside"
@@ -1226,6 +1233,13 @@ def test_safe_extract_tar_allows_strata_abs_symlink_and_sibling_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, simulate_pre_312: bool
 ):
     if simulate_pre_312:
+        if hasattr(tarfile, "fully_trusted_filter"):
+            monkeypatch.setattr(
+                tarfile.TarFile,
+                "extraction_filter",
+                staticmethod(tarfile.fully_trusted_filter),
+                raising=False,
+            )
         monkeypatch.delattr(tarfile, "tar_filter", raising=False)
 
     target = tmp_path / "home"
