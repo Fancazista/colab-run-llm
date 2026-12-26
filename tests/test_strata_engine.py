@@ -315,17 +315,36 @@ def test_model_dir_duplicate_basename_raises(tmp_path: Path):
         build_strata_model_dir(res, tmp_path / "view")
 
 
-def test_run_defaults_merges_existing_keys(tmp_path: Path):
-    (tmp_path / "run-defaults.json").write_text('{"aliases": ["a"]}', encoding="utf-8")
+def test_run_defaults_preserves_other_keys_and_clears_stale_aliases(tmp_path: Path):
+    (tmp_path / "run-defaults.json").write_text(
+        '{"undeclared_tool_calls": "call", "aliases": ["old-model"]}',
+        encoding="utf-8",
+    )
     path = write_strata_run_defaults(
         {"temp": 0.7, "top_p": 0.95, "top_k": 20.0, "min_p": 0.0}, tmp_path
     )
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data == {
-        "aliases": ["a"],
+        "undeclared_tool_calls": "call",
         "sampling": {"temperature": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.0},
     }
     assert isinstance(data["sampling"]["top_k"], int)
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_run_defaults_handles_corrupt_json_and_replaces_aliases(tmp_path: Path):
+    (tmp_path / "run-defaults.json").write_text("{corrupt", encoding="utf-8")
+    path = write_strata_run_defaults(
+        {"temp": 0.6, "top_p": 0.9, "top_k": 40, "min_p": 0.05},
+        tmp_path,
+        aliases=["new-model"],
+    )
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data == {
+        "aliases": ["new-model"],
+        "sampling": {"temperature": 0.6, "top_p": 0.9, "top_k": 40, "min_p": 0.05},
+    }
+    assert list(tmp_path.glob("*.tmp")) == []
 
 
 class _Launcher:
@@ -505,14 +524,34 @@ def test_launch_cmd_names_the_build_of_the_files_present(tmp_path: Path):
     assert cmd[cmd.index("--model") + 1] == "GSQ-RCO-IQ3_XXS"
 
 
-@pytest.mark.parametrize(("ram_gb", "keep"), [(12.7, 5), (51.0, 8), (25.0, 5), (35.0, 7)])
-def test_launch_cmd_keeps_ram_free_like_the_strata_app(ram_gb, keep):
-    # T4 Free: the 9 GiB expert arena plus the rest hit the 12.7 GB cgroup and the kernel killed strata
+@pytest.mark.parametrize(
+    ("ram_gb", "keep"),
+    [(12.7, 5), (24.0, 5), (31.9, 7), (32.0, None), (51.0, None), (167.0, None)],
+)
+def test_launch_cmd_keeps_ram_free_only_on_low_ram_runtimes(ram_gb, keep):
+    # T4 Free: the 9 GiB expert arena plus the rest hit the 12.7 GB cgroup and the kernel killed strata.
+    # High-RAM headless runtimes omit STRATA_RAM_KEEP_GIB unless explicitly requested (DETAILS.md:957).
     cmd = build_strata_launch_cmd(
         BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
     )
-    assert f"STRATA_RAM_KEEP_GIB={keep}" in cmd
-    assert cmd[cmd.index(f"STRATA_RAM_KEEP_GIB={keep}") - 1] == "--set"
+    keep_args = [a for a in cmd if a.startswith("STRATA_RAM_KEEP_GIB=")]
+    if keep is None:
+        assert keep_args == []
+    else:
+        assert keep_args == [f"STRATA_RAM_KEEP_GIB={keep}"]
+        assert cmd[cmd.index(f"STRATA_RAM_KEEP_GIB={keep}") - 1] == "--set"
+
+
+@pytest.mark.parametrize("ram_gb", [12.7, 167.0])
+def test_launch_cmd_explicit_ram_keep_override_wins(ram_gb):
+    from dataclasses import replace
+
+    profile = _strata_profile("single")
+    profile = replace(profile, strata=replace(profile.strata, set_args=("STRATA_RAM_KEEP_GIB=4",)))
+    cmd = build_strata_launch_cmd(
+        BIN, profile, Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
+    )
+    assert [a for a in cmd if a.startswith("STRATA_RAM_KEEP_GIB=")] == ["STRATA_RAM_KEEP_GIB=4"]
 
 
 @pytest.mark.parametrize(("ram_gb", "mmap"), [(12.7, True), (51.0, False)])
@@ -537,32 +576,188 @@ def test_launch_cmd_maps_experts_when_ram_cannot_hold_the_arena(ram_gb, refuse):
 
 
 @pytest.mark.parametrize(
-    ("model_id", "suffix", "want_ple_io", "want_mmap_experts"),
+    ("model_id", "files", "gpu", "ram_gb", "want_ple_io", "want_mmap_experts"),
     [
-        ("alesha-pro/inkling-2-mini-gsq-rco-uncensored", "", False, False),
-        ("davidau/inkling-2-mini-26b", "", False, False),
-        ("ista-daslab/qwen4-35b-a3b-gsq-rco", "", True, True),
-        ("sc117/qwen4-35b-a3b-abliterated-strata", ".strata", True, False),
-        ("sc117/qwen4-35b-a3b-abliterated-ud", "", False, True),
+        (
+            "alesha-pro/inkling-2-mini-gsq-rco-uncensored",
+            ("m-00001-of-00002.gguf", "m-00002-of-00002.gguf"),
+            T4,
+            12.7,
+            False,
+            False,
+        ),
+        (
+            "davidau/inkling-2-mini-26b",
+            ("m-00001-of-00002.gguf", "m-00002-of-00002.gguf"),
+            T4,
+            12.7,
+            False,
+            False,
+        ),
+        ("ista-daslab/qwen4-35b-a3b-gsq-rco", (), T4, 12.7, True, True),
+        ("sc117/qwen4-35b-a3b-abliterated-strata", ("model.strata",), T4, 12.7, True, False),
+        ("sc117/qwen4-35b-a3b-abliterated-ud", (), T4, 12.7, False, True),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            ("Q-UD-IQ2_XS-00001-of-00002.gguf", "Q-UD-IQ2_XS-00002-of-00002.gguf"),
+            T4,
+            12.7,
+            True,
+            True,
+        ),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            ("Q-UD-Q2_K_XL-00001-of-00002.gguf",),
+            T4,
+            12.7,
+            True,
+            True,
+        ),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            ("Q-UD-IQ2_XS-00001-of-00001.gguf",),
+            T4,
+            12.7,
+            False,
+            True,
+        ),
+        ("sc117/qwen4-35b-a3b-abliterated-ud", ("Q-UD-IQ2_XS.gguf",), T4, 12.7, False, True),
+        (
+            "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco",
+            ("FN-Q2_0-00001-of-00002.gguf", "FN-Q2_0-00002-of-00002.gguf"),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            12.7,
+            True,
+            True,
+        ),
+        (
+            "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco-coder",
+            ("FNC-IQ1_M-00001-of-00002.gguf", "FNC-IQ1_M-00002-of-00002.gguf"),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            12.7,
+            True,
+            True,
+        ),
+        (
+            "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco",
+            ("FN-Q2_0-00001-of-00002.gguf", "FN-Q2_0-00002-of-00002.gguf"),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            32.0,
+            False,
+            False,
+        ),
+        (
+            "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco-coder",
+            ("FNC-IQ1_M-00001-of-00002.gguf", "FNC-IQ1_M-00002-of-00002.gguf"),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            32.0,
+            False,
+            False,
+        ),
     ],
 )
 def test_launch_cmd_gates_low_ram_flags_by_engine_capability(
     tmp_path: Path,
     model_id: str,
-    suffix: str,
+    files: tuple[str, ...],
+    gpu: GpuInfo,
+    ram_gb: float,
     want_ple_io: bool,
     want_mmap_experts: bool,
 ) -> None:
-    profile = resolve_profile(model_id, T4, "single", Path("profiles"), engine="strata")
+    profile = resolve_profile(model_id, gpu, "single", Path("profiles"), engine="strata")
     model_dir = tmp_path / "model"
     model_dir.mkdir()
-    if suffix == ".strata":
-        (model_dir / "model.strata").touch()
+    for name in files:
+        (model_dir / name).touch()
     cmd = build_strata_launch_cmd(
-        BIN, profile, model_dir, tmp_path / "data", 18080, False, system_ram_gb=12.7
+        BIN, profile, model_dir, tmp_path / "data", 18080, False, system_ram_gb=ram_gb
     )
     assert ("ple-io=mmap" in cmd) is want_ple_io
     assert ("mmap-experts=on" in cmd) is want_mmap_experts
+
+
+def test_launch_cmd_explicit_ple_io_and_mmap_experts_overrides_win(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    profile = resolve_profile(
+        "sc117/qwen4-35b-a3b-abliterated-ud", T4, "single", Path("profiles"), engine="strata"
+    )
+    profile = replace(
+        profile,
+        strata=replace(profile.strata, set_args=("ple-io=direct", "mmap-experts=off")),
+    )
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    (model_dir / "Q-UD-IQ2_XS-00001-of-00002.gguf").touch()
+    (model_dir / "Q-UD-IQ2_XS-00002-of-00002.gguf").touch()
+    cmd = build_strata_launch_cmd(
+        BIN, profile, model_dir, tmp_path / "data", 18080, False, system_ram_gb=12.7
+    )
+    assert [a for a in cmd if a.startswith("ple-io=")] == ["ple-io=direct"]
+    assert [a for a in cmd if a.startswith("mmap-experts=")] == ["mmap-experts=off"]
+
+
+@pytest.mark.parametrize(
+    ("model_id", "enable_vision", "want_vision"),
+    [
+        ("ista-daslab/qwen4-35b-a3b-gsq-rco", True, "on"),
+        ("ista-daslab/qwen4-35b-a3b-gsq-rco", False, "off"),
+        ("sc117/qwen4-35b-a3b-abliterated-ud", True, "on"),
+        ("sc117/qwen4-35b-a3b-abliterated-strata", True, "off"),
+        ("davidau/inkling-2-mini-26b", True, "off"),
+    ],
+)
+def test_launch_cmd_aligns_vision_flag_with_profile_has_vision(
+    model_id: str, enable_vision: bool, want_vision: str
+) -> None:
+    profile = resolve_profile(model_id, T4, "single", Path("profiles"), engine="strata")
+    cmd = build_strata_launch_cmd(
+        BIN, profile, Path("/m"), Path("/d"), 18080, enable_vision=enable_vision
+    )
+    assert cmd[cmd.index("--vision") + 1] == want_vision
+
+
+def test_strata_data_home_follows_xdg_data_home(tmp_path: Path, monkeypatch) -> None:
+    from colab_llm.strata_engine import strata_data_home
+
+    assert strata_data_home({"XDG_DATA_HOME": str(tmp_path)}) == tmp_path / "strata"
+    assert strata_data_home({"XDG_DATA_HOME": ""}) == Path.home() / ".local" / "share" / "strata"
+    assert strata_data_home({}) == Path.home() / ".local" / "share" / "strata"
+
+    home = tmp_path / "home"
+    bin_path = home / ".local" / "bin" / "strata"
+    # Put xdg under home so tar arcname relative_to(home) succeeds
+    xdg_in_home = home / "custom-data"
+    monkeypatch.setenv("XDG_DATA_HOME", str(xdg_in_home))
+    custom_data = xdg_in_home / "strata"
+    drive = tmp_path / "drive"
+
+    def fake_install(version: str) -> None:
+        bin_path.parent.mkdir(parents=True, exist_ok=True)
+        bin_path.write_text("#!/bin/sh\n", encoding="utf-8")
+        (custom_data / "components").mkdir(parents=True, exist_ok=True)
+        (custom_data / "components" / "engine.bin").write_bytes(b"ok")
+
+    seen_data = None
+    orig_add = tarfile.TarFile.add
+
+    def spy_add(self, name, *args, **kwargs):
+        nonlocal seen_data
+        if Path(name) == custom_data:
+            seen_data = Path(name)
+        return orig_add(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(tarfile.TarFile, "add", spy_add)
+    resolve_strata_binary(
+        "v0.2.44",
+        drive,
+        bin_path=bin_path,
+        home=home,
+        install_fn=fake_install,
+        version_fn=lambda p: "strata 0.2.44" if p.is_file() else None,
+    )
+    assert seen_data == custom_data
 
 
 def test_strata_log_sources_follow_xdg_state_home(tmp_path: Path) -> None:
@@ -713,6 +908,52 @@ def test_ensure_strata_tokenizer_keeps_raw_hf_files_under_models_dir(tmp_path: P
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("raw_merges", [b"a b\n", b"a b\r\n"])
+def test_ensure_strata_tokenizer_strips_trailing_nl_without_redownload_loop(
+    tmp_path: Path, monkeypatch, raw_merges: bytes
+) -> None:
+    import types
+
+    from colab_llm.strata_engine import ensure_strata_tokenizer
+
+    calls: list[str] = []
+
+    def fake_snapshot_download(repo_id, allow_patterns, local_dir, token=None):
+        calls.append(local_dir)
+        tok = Path(local_dir) / "tokenizer"
+        tok.mkdir(parents=True, exist_ok=True)
+        # tokenizer.json intentionally omits "merges"
+        (tok / "tokenizer.json").write_text(
+            json.dumps({"model": {"vocab": {"a": 0, "b": 1}}, "added_tokens": []}),
+            encoding="utf-8",
+        )
+        (tok / "merges.txt").write_bytes(raw_merges)
+
+    fake_hub = types.SimpleNamespace(snapshot_download=fake_snapshot_download)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    data_dir = tmp_path / "strata-data"
+    tok_dir = ensure_strata_tokenizer(
+        "org/repo", data_dir, "org/model", family_slug="custom-family"
+    )
+    raw_merges_path = data_dir / "models" / "custom-family" / "tokenizer" / "merges.txt"
+    assert calls == [str(data_dir / "models" / "custom-family")]
+    assert raw_merges_path.read_bytes() == raw_merges
+    assert (tok_dir / "merges.txt").read_bytes() == b"a b"
+    assert not (data_dir / "models" / "qwen4-35b-a3b").exists()
+
+    # Second run must NOT re-download
+    ensure_strata_tokenizer("org/repo", data_dir, "org/model", family_slug="custom-family")
+    assert len(calls) == 1
+
+    # Re-introducing a trailing newline on the materialized copy strips in place without downloading
+    (tok_dir / "merges.txt").write_bytes(raw_merges)
+    ensure_strata_tokenizer("org/repo", data_dir, "org/model", family_slug="custom-family")
+    assert len(calls) == 1
+    assert (tok_dir / "merges.txt").read_bytes() == b"a b"
+    assert raw_merges_path.read_bytes() == raw_merges
+
+
 def test_strata_health_ok_verifies_service_identity():
     payload_box: list[tuple[int, dict]] = [(200, {"service": "strata", "status": "ok"})]
 
@@ -788,3 +1029,282 @@ def test_find_strata_pid_reads_newest_live_ready_json_only(tmp_path: Path):
         assert srv.pid == 222
     finally:
         proc.wait(timeout=5)
+
+
+def test_strata_health_ok_checks_loaded_flag_backcompat():
+    payload_box: list[tuple[int, dict]] = [
+        (200, {"service": "strata", "status": "ok", "loaded": True})
+    ]
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            status, body = payload_box[0]
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    try:
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is True
+        payload_box[0] = (200, {"service": "strata", "status": "ok", "loaded": False})
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is False
+        payload_box[0] = (200, {"service": "strata", "status": "ok", "loaded": None})
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is False
+        payload_box[0] = (200, {"service": "strata", "status": "ok", "loaded": 1})
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is False
+        # Older Strata versions without "loaded" key remain valid.
+        payload_box[0] = (200, {"service": "strata", "status": "ok"})
+        assert strata_engine._strata_health_ok("127.0.0.1", port) is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+def test_poll_allows_slow_startup_while_pid_alive_then_fails_post_ready_crash():
+    # Before first healthy response, live detached PID grants startup_grace_s.
+    t_slow = [0.0, 30.0, 60.0, 120.0, 599.0, 601.0]
+    slow = StrataServer(
+        _Launcher(rc=0),
+        BIN,
+        {},
+        18080,
+        failure_grace_s=45.0,
+        startup_grace_s=600.0,
+        port_probe=lambda h, p: False,
+        pid_probe=lambda p, e: 4242,
+        clock=lambda: t_slow.pop(0),
+    )
+    assert [slow.poll() for _ in range(6)] == [None, None, None, None, None, 1]
+
+    # Before first healthy response, if no detached PID is alive, fail promptly after failure_grace_s.
+    t_dead = [0.0, 20.0, 44.0, 46.0]
+    dead = StrataServer(
+        _Launcher(rc=0),
+        BIN,
+        {},
+        18080,
+        failure_grace_s=45.0,
+        startup_grace_s=600.0,
+        port_probe=lambda h, p: False,
+        pid_probe=lambda p, e: None,
+        clock=lambda: t_dead.pop(0),
+    )
+    assert [dead.poll() for _ in range(4)] == [None, None, None, 1]
+
+    # After /health returned OK once, a crash/hang fails after failure_grace_s even if PID lingers.
+    probes = [True, False, False, False]
+    t_crash = [0.0, 10.0, 54.0, 56.0]
+    crashed = StrataServer(
+        _Launcher(rc=0),
+        BIN,
+        {},
+        18080,
+        failure_grace_s=45.0,
+        startup_grace_s=600.0,
+        port_probe=lambda h, p: probes.pop(0),
+        pid_probe=lambda p, e: 4242,
+        clock=lambda: t_crash.pop(0),
+    )
+    assert [crashed.poll() for _ in range(4)] == [None, None, None, 1]
+
+
+def test_resolve_logs_warning_when_cache_save_fails_outside_home(tmp_path: Path, caplog):
+    home = tmp_path / "home"
+    outside_bin = tmp_path / "outside" / "strata"
+    drive = tmp_path / "drive"
+
+    def install_outside(version: str) -> None:
+        outside_bin.parent.mkdir(parents=True, exist_ok=True)
+        outside_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    with caplog.at_level("WARNING"):
+        res_bin, res_ver = resolve_strata_binary(
+            "v0.2.44",
+            drive,
+            bin_path=outside_bin,
+            data_home=tmp_path / "outside-data",
+            home=home,
+            install_fn=install_outside,
+            version_fn=lambda p: "strata 0.2.44" if p.is_file() else None,
+        )
+    assert (res_bin, res_ver) == (outside_bin, "strata 0.2.44")
+    assert "Strata cache save failed" in caplog.text
+    assert "ValueError" in caplog.text
+    assert not (drive / "strata" / "v0.2.44.tar.gz.partial").exists()
+    assert not (drive / "strata" / "v0.2.44.tar.gz").exists()
+
+
+@pytest.mark.parametrize("simulate_pre_312", [False, True])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "symlink_then_child",
+        "nested_symlink_then_child",
+        "dot_prefixed_symlink_child",
+        "dotdot_through_symlink",
+        "reverse_order_child_then_symlink",
+        "hardlink_through_symlink",
+        "hardlink_to_symlink",
+        "overwrite_symlink_with_file",
+    ],
+)
+def test_safe_extract_tar_rejects_symlink_traversal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, simulate_pre_312: bool, case: str
+):
+    if simulate_pre_312:
+        monkeypatch.delattr(tarfile, "tar_filter", raising=False)
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target = tmp_path / "home"
+    target.mkdir()
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+
+        def add_sym(name: str, linkname: str) -> None:
+            info = tarfile.TarInfo(name=name)
+            info.type = tarfile.SYMTYPE
+            info.linkname = linkname
+            tf.addfile(info)
+
+        def add_lnk(name: str, linkname: str) -> None:
+            info = tarfile.TarInfo(name=name)
+            info.type = tarfile.LNKTYPE
+            info.linkname = linkname
+            tf.addfile(info)
+
+        def add_file(name: str) -> None:
+            data = b"pwned"
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+
+        if case == "symlink_then_child":
+            add_sym("a", str(outside) if str(outside).startswith("/") else "/outside")
+            add_file("a/pwn.txt")
+        elif case == "nested_symlink_then_child":
+            add_sym("x/y", "/outside")
+            add_file("x/y/file.txt")
+        elif case == "dot_prefixed_symlink_child":
+            add_sym("a", "/outside")
+            add_file("./a/pwn.txt")
+        elif case == "dotdot_through_symlink":
+            add_sym("a", "/outside")
+            add_file("a/sub/../pwn.txt")
+        elif case == "reverse_order_child_then_symlink":
+            add_file("a/pwn.txt")
+            add_sym("a", "/outside")
+        elif case == "hardlink_through_symlink":
+            add_sym("a", "/outside")
+            add_lnk("pwn.txt", "a/secret.txt")
+        elif case == "hardlink_to_symlink":
+            add_sym("a", "/outside")
+            add_lnk("pwn.txt", "a")
+        elif case == "overwrite_symlink_with_file":
+            add_sym("a", "/outside")
+            add_file("a")
+
+    buf.seek(0)
+    with tarfile.open(fileobj=buf, mode="r:gz") as tf, pytest.raises(tarfile.TarError):
+        strata_engine._safe_extract_tar(tf, target)
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("simulate_pre_312", [False, True])
+def test_safe_extract_tar_allows_strata_abs_symlink_and_sibling_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, simulate_pre_312: bool
+):
+    if simulate_pre_312:
+        monkeypatch.delattr(tarfile, "tar_filter", raising=False)
+
+    target = tmp_path / "home"
+    target.mkdir()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        sym = tarfile.TarInfo(".local/share/strata/terminal/current")
+        sym.type = tarfile.SYMTYPE
+        sym.linkname = "/root/.local/share/strata/terminal/0.2.44"
+        tf.addfile(sym)
+
+        data = b"engine"
+        f_sib = tarfile.TarInfo(".local/share/strata/terminal/0.2.44/engine")
+        f_sib.size = len(data)
+        tf.addfile(f_sib, io.BytesIO(data))
+
+        f_pref = tarfile.TarInfo(".local/share/strata/terminal/current-extra/ok")
+        f_pref.size = len(data)
+        tf.addfile(f_pref, io.BytesIO(data))
+
+    buf.seek(0)
+    with tarfile.open(fileobj=buf, mode="r:gz") as tf:
+        strata_engine._safe_extract_tar(tf, target)
+    assert (target / ".local/share/strata/terminal/0.2.44/engine").read_bytes() == b"engine"
+    assert (target / ".local/share/strata/terminal/current-extra/ok").read_bytes() == b"engine"
+
+
+def test_pid_alive_verifies_proc_cmdline_and_rejects_reused_pid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    proc_root = tmp_path / "proc"
+    for pid, cmdline in (
+        (1001, b"/usr/bin/python3\x00-m\x00http.server\x008080\x00"),
+        (1002, b"/usr/bin/python3\x00-m\x00serve.server\x00--port\x0018080\x00"),
+        (1003, b"/root/.local/bin/strata\x00serve\x00"),
+        (1004, b""),
+    ):
+        d = proc_root / str(pid)
+        d.mkdir(parents=True)
+        (d / "cmdline").write_bytes(cmdline)
+
+    monkeypatch.setattr(strata_engine.os, "kill", lambda pid, sig: None)
+    assert strata_engine._pid_alive(1001, proc_root=proc_root) is False
+    assert strata_engine._pid_alive(1002, proc_root=proc_root) is True
+    assert strata_engine._pid_alive(1003, proc_root=proc_root) is True
+    assert strata_engine._pid_alive(1004, proc_root=proc_root) is False
+    # Missing /proc/<pid> while /proc exists means process is dead.
+    assert strata_engine._pid_alive(9999, proc_root=proc_root) is False
+    # Missing /proc (e.g., Windows/macOS) gracefully falls back to os.kill(pid, 0).
+    assert strata_engine._pid_alive(1001, proc_root=tmp_path / "no-proc") is True
+
+
+def test_latest_strata_log_path_picks_newest_non_empty_log(tmp_path: Path):
+    launch_dir = tmp_path / "strata" / "launch"
+    runtime_dir = tmp_path / "strata" / "runtime"
+    launch_dir.mkdir(parents=True)
+    runtime_dir.mkdir(parents=True)
+    env = {"XDG_STATE_HOME": str(tmp_path)}
+    assert strata_engine.latest_strata_log_path(env) is None
+
+    setup_log = launch_dir / "qwen.setup.log"
+    setup_log.write_text("downloading pack\n", encoding="utf-8")
+    os.utime(setup_log, (100.0, 100.0))
+
+    engine_log = launch_dir / "qwen.engine.log"
+    engine_log.write_text("loading weights\n", encoding="utf-8")
+    os.utime(engine_log, (200.0, 200.0))
+
+    # Empty newer log and .json config must be ignored.
+    empty_log = launch_dir / "qwen2.engine.log"
+    empty_log.write_text("", encoding="utf-8")
+    os.utime(empty_log, (300.0, 300.0))
+    cfg_json = launch_dir / "qwen.json"
+    cfg_json.write_text('{"token": "secret"}', encoding="utf-8")
+    os.utime(cfg_json, (400.0, 400.0))
+
+    assert strata_engine.latest_strata_log_path(env) == engine_log
+
+    srv_log = runtime_dir / "default.server.log"
+    srv_log.write_text("server listening\n", encoding="utf-8")
+    os.utime(srv_log, (500.0, 500.0))
+    assert strata_engine.latest_strata_log_path(env) == srv_log

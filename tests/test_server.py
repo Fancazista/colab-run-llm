@@ -434,6 +434,81 @@ def test_wait_for_server_ready_emits_redacted_progress(tmp_path: Path):
     assert "***REDACTED***" in line
 
 
+def test_wait_for_server_ready_uses_newer_progress_log_fn_and_redacts(tmp_path: Path):
+    import os
+
+    wrapper_log = tmp_path / "strata-launch.log"
+    wrapper_log.write_text("starting launcher\n", encoding="utf-8")
+    os.utime(wrapper_log, (100.0, 100.0))
+
+    setup_log = tmp_path / "qwen.setup.log"
+    setup_log.write_text("converting shards with secret-key-123\n", encoding="utf-8")
+    os.utime(setup_log, (200.0, 200.0))
+
+    calls = {"n": 0}
+    progress_events: list[tuple[float, str]] = []
+
+    def _http_get(url: str, headers: dict[str, str], timeout_s: float):
+        calls["n"] += 1
+        if url.endswith("/health"):
+            return (200 if calls["n"] >= 3 else 503, {})
+        return (200, {"data": [{"id": "m"}]})
+
+    wait_for_server_ready(
+        "http://127.0.0.1:18080",
+        api_key="secret-key-123",
+        timeout_s=5.0,
+        poll_interval_s=0.01,
+        http_get=_http_get,
+        log_path=wrapper_log,
+        engine_name="strata",
+        on_progress=lambda elapsed_s, line: progress_events.append((elapsed_s, line)),
+        progress_interval_s=0.0,
+        progress_log_fn=lambda: setup_log,
+    )
+    assert progress_events
+    _, line = progress_events[0]
+    assert "converting shards" in line
+    assert "secret-key-123" not in line
+    assert "***REDACTED***" in line
+
+
+def test_wait_for_server_ready_prefers_wrapper_log_over_older_stale_progress_log(tmp_path: Path):
+    import os
+
+    stale_log = tmp_path / "old.setup.log"
+    stale_log.write_text("stale run line\n", encoding="utf-8")
+    os.utime(stale_log, (50.0, 50.0))
+
+    wrapper_log = tmp_path / "strata-launch.log"
+    wrapper_log.write_text("fresh launch line\n", encoding="utf-8")
+    os.utime(wrapper_log, (200.0, 200.0))
+
+    calls = {"n": 0}
+    progress_events: list[tuple[float, str]] = []
+
+    def _http_get(url: str, headers: dict[str, str], timeout_s: float):
+        calls["n"] += 1
+        if url.endswith("/health"):
+            return (200 if calls["n"] >= 3 else 503, {})
+        return (200, {"data": [{"id": "m"}]})
+
+    wait_for_server_ready(
+        "http://127.0.0.1:18080",
+        api_key="secret-key-123",
+        timeout_s=5.0,
+        poll_interval_s=0.01,
+        http_get=_http_get,
+        log_path=wrapper_log,
+        engine_name="strata",
+        on_progress=lambda elapsed_s, line: progress_events.append((elapsed_s, line)),
+        progress_interval_s=0.0,
+        progress_log_fn=lambda: stale_log,
+    )
+    assert progress_events
+    assert "fresh launch line" in progress_events[0][1]
+
+
 def test_build_llama_server_cmd_mmproj_flag_handling():
     prof = _sample_profile(parallel=1, cache_reuse=None)
     mres = ModelPathResult(

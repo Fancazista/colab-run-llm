@@ -12,6 +12,7 @@ from colab_llm.profiles import (
     StrataTierConfig,
     list_strata_profiles,
     load_and_validate_profile,
+    resolve_engine,
     resolve_profile,
 )
 
@@ -129,3 +130,44 @@ def test_strata_can_run_needs_a_build_only_for_qwen4():
     assert strata_can_run({"strata": {"family": "qwen4-35b-a3b", "build_prefix": "GSQ-RCO-"}})
     assert strata_can_run({"strata": {"family": "inkling-2-mini", "tiers": {}}})
     assert not strata_can_run({})
+
+
+@pytest.mark.parametrize(
+    ("slug", "gpu"),
+    [
+        ("alesha-pro/inkling-2-mini-gsq-rco-uncensored", T4),
+        (
+            "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco",
+            GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb"),
+        ),
+        (
+            "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco-coder",
+            GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb"),
+        ),
+    ],
+)
+def test_resolve_engine_auto_respects_control_vector_flag(slug: str, gpu: GpuInfo):
+    assert resolve_engine(slug, gpu, "single", PROFILES_DIR, "auto") == "llama.cpp"
+    assert (
+        resolve_engine(slug, gpu, "single", PROFILES_DIR, "auto", enable_control_vector=True)
+        == "llama.cpp"
+    )
+    assert (
+        resolve_engine(slug, gpu, "single", PROFILES_DIR, "auto", enable_control_vector=False)
+        == "strata"
+    )
+    assert (
+        resolve_engine(slug, gpu, "single", PROFILES_DIR, "strata", enable_control_vector=True)
+        == "strata"
+    )
+
+
+def test_resolve_engine_auto_keeps_strata_for_non_cvec_profile():
+    assert (
+        resolve_engine(ISTA, T4, "single", PROFILES_DIR, "auto", enable_control_vector=True)
+        == "strata"
+    )
+    assert (
+        resolve_engine(ISTA, T4, "single", PROFILES_DIR, "auto", enable_control_vector=False)
+        == "strata"
+    )

@@ -7,8 +7,10 @@ import json
 import logging
 import math
 import os
+import posixpath
 import re
 import shutil
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -27,17 +29,52 @@ DEFAULT_STRATA_BIN = Path.home() / ".local/bin/strata"
 STRATA_DATA_HOME = Path.home() / ".local/share/strata"
 STRATA_CONFIG_DIR = Path.home() / ".config/strata"
 _STRATA_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(\.\d+)?$")
-# Strata v0.2.44 engine parsers: --ple-io exists in main strata (generate.cpp:4537) and q4lite
-# (q4_main.cpp:188); --mmap-experts exists in main strata (generate.cpp:4893) and dsv41
-# (ds4_main.cpp:2712). Neither exists on inkling2 (ink_main.cpp:1270 rejects unknown options).
-_PLE_IO_FAMILIES: frozenset[str | None] = frozenset({"qwen4-35b-a3b", None})
-_MMAP_EXPERTS_FAMILIES: frozenset[str | None] = frozenset({"qwen4-35b-a3b", "deepseek41"})
+# Strata v0.2.44 engine parsers: q4lite was retired in v0.2.34 (QWEN4_35B.md:9, Q4LITE_BACKENDS = ());
+# main strata (engine/src/program/generate.cpp — omitted by cli-flags-engine.md which only extracts
+# *_main*.cpp) supports --ple-io (DETAILS.md:1282,1712; ORCA_Q4_K_S.md:33) and --mmap-experts
+# (DETAILS.md:266; UNSLOTH_Q4.md:128) for Qwen4-35B-A3B and Qwen3.8-Flash-Next (qwen, coder per
+# AI_REFERENCE.md:63-64). dsv41 supports --mmap-experts (cli-flags-engine.md:181). Neither flag
+# exists on inkling2 (cli-flags-engine.md).
+_PLE_IO_FAMILIES: frozenset[str | None] = frozenset({"qwen4-35b-a3b", "qwen", "coder", None})
+_MMAP_EXPERTS_FAMILIES: frozenset[str | None] = frozenset(
+    {"qwen4-35b-a3b", "qwen", "coder", "deepseek41"}
+)
+_LOW_RAM_THRESHOLD_GB = 32.0
+_PROC_ROOT = Path("/proc")
+_STRATA_PROC_MARKERS = ("strata", "serve.server", "serve/server.py")
 _logger = logging.getLogger(__name__)
+
+
+def strata_data_home(environ: Mapping[str, str] | None = None) -> Path:
+    """Return Strata's XDG data directory (respecting XDG_DATA_HOME)."""
+    env = os.environ if environ is None else environ
+    return Path(env.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "strata"
+
+
+def _strict_posix_ancestors(raw_name: str) -> set[str]:
+    """Return every strict POSIX ancestor prefix (raw and normalized) of a tar member path."""
+    ancestors: set[str] = set()
+    parts = [p for p in raw_name.rstrip("/").split("/") if p]
+    raw_stack: list[str] = []
+    norm_stack: list[str] = []
+    for part in parts[:-1]:
+        if part == ".":
+            continue
+        raw_stack.append(part)
+        ancestors.add("/".join(raw_stack))
+        if part == "..":
+            if norm_stack:
+                norm_stack.pop()
+        else:
+            norm_stack.append(part)
+            ancestors.add("/".join(norm_stack))
+    return ancestors
 
 
 def _safe_extract_tar(tf: tarfile.TarFile, target_dir: Path) -> None:
     root = target_dir.resolve()
     validated: list[tarfile.TarInfo] = []
+    symlink_paths: set[str] = set()
     for member in tf.getmembers():
         if member.isdev():
             raise tarfile.TarError(f"Refusing device/FIFO entry in archive: {member.name!r}")
@@ -51,14 +88,34 @@ def _safe_extract_tar(tf: tarfile.TarFile, target_dir: Path) -> None:
             link_target = (root / member.linkname).resolve()
             if not link_target.is_relative_to(root):
                 raise tarfile.TarError(f"Refusing archive hardlink escape: {member.name!r}")
-        elif (
-            member.issym()
+        elif member.issym():
             # Allow POSIX absolute symlinks created by install.sh; on Windows Path("/...").is_absolute() is False.
-            and not member.linkname.startswith("/")
-            and not (dest.parent / member.linkname).resolve().is_relative_to(root)
-        ):
-            raise tarfile.TarError(f"Refusing archive symlink escape: {member.name!r}")
+            if not member.linkname.startswith("/") and not (
+                (dest.parent / member.linkname).resolve().is_relative_to(root)
+            ):
+                raise tarfile.TarError(f"Refusing archive symlink escape: {member.name!r}")
+            symlink_paths.add(posixpath.normpath(member.name))
         validated.append(member)
+    if symlink_paths:
+        for member in validated:
+            norm_name = posixpath.normpath(member.name)
+            if not member.issym() and norm_name in symlink_paths:
+                raise tarfile.TarError(
+                    f"Refusing archive entry overwriting symlink: {member.name!r}"
+                )
+            for ancestor in _strict_posix_ancestors(member.name):
+                if ancestor in symlink_paths:
+                    raise tarfile.TarError(
+                        f"Refusing archive entry through symlink {ancestor!r}: {member.name!r}"
+                    )
+            if member.islnk():
+                norm_link = posixpath.normpath(member.linkname)
+                if norm_link in symlink_paths or any(
+                    anc in symlink_paths for anc in _strict_posix_ancestors(member.linkname)
+                ):
+                    raise tarfile.TarError(
+                        f"Refusing archive hardlink through symlink: {member.name!r} -> {member.linkname!r}"
+                    )
     if hasattr(tarfile, "tar_filter"):
         tf.extractall(root, members=validated, filter="tar")
     else:
@@ -113,7 +170,7 @@ def resolve_strata_binary(
     version: str,
     drive_bin_dir: Path,
     bin_path: Path = DEFAULT_STRATA_BIN,
-    data_home: Path = STRATA_DATA_HOME,
+    data_home: Path | None = None,
     home: Path | None = None,
     install_fn: Callable[[str], None] | None = None,
     version_fn: Callable[[Path], str | None] = strata_version,
@@ -121,6 +178,7 @@ def resolve_strata_binary(
     """Return (strata binary, reported version), reusing it, restoring from Drive, or installing."""
     strata_install_url(version)
     home = home or Path.home()
+    resolved_data_home = strata_data_home() if data_home is None else data_home
     cache = drive_bin_dir / "strata" / f"{version}.tar.gz"
 
     reported = version_fn(bin_path)
@@ -158,11 +216,17 @@ def resolve_strata_binary(
         try:
             cache.parent.mkdir(parents=True, exist_ok=True)
             with tarfile.open(partial, "w:gz") as tf:
-                for path in (bin_path, data_home):
+                for path in (bin_path, resolved_data_home):
                     if path.exists():
                         tf.add(path, arcname=path.relative_to(home).as_posix())
             os.replace(partial, cache)
-        except (OSError, ValueError, tarfile.TarError):
+        except (OSError, ValueError, tarfile.TarError) as exc:
+            _logger.warning(
+                "Strata cache save failed for %s (%s: %s); continuing without Drive cache.",
+                version,
+                type(exc).__name__,
+                exc,
+            )
             with contextlib.suppress(OSError):
                 partial.unlink()
     return bin_path, reported
@@ -242,6 +306,19 @@ def _build_of_files(model_dir: Path, build: str, quant: str) -> str:
     return build
 
 
+def _has_ple_table(profile: ResolvedProfile, model_dir: Path) -> bool:
+    """True when the model uses a PLE sidecar or a multi-shard GGUF (shard 2 holds the PLE table)."""
+    if profile.ple_filename is not None:
+        return True
+    if not model_dir.is_dir():
+        return False
+    for path in model_dir.glob("*.gguf"):
+        m = SHARD_RE.search(path.name)
+        if m and int(m.group(2)) >= 2:
+            return True
+    return False
+
+
 def build_strata_launch_cmd(
     binary: Path,
     profile: ResolvedProfile,
@@ -271,7 +348,7 @@ def build_strata_launch_cmd(
         "--kv", cfg.kv,
         "--parallel", str(profile.parallel),
         "--mtp", cfg.mtp,
-        "--vision", "on" if enable_vision else "off",
+        "--vision", "on" if (enable_vision and profile.has_vision) else "off",
         "--tune", cfg.tune,
         "--access", "local",
         "--port", str(port),
@@ -285,19 +362,18 @@ def build_strata_launch_cmd(
         cmd.extend(["--model", _build_of_files(model_dir, cfg.build, profile.quant)])
     if cfg.effort is not None:
         cmd.extend(["--effort", cfg.effort])
-    if system_ram_gb is not None and not any(
-        a.startswith("STRATA_RAM_KEEP_GIB=") for a in cfg.set_args
-    ):
-        # the Strata app's "Leave 20% for my work" rule (DETAILS.md): without it the 9 GiB expert
-        # arena filled the 12.7 GB T4 Free runtime and the kernel killed the engine
-        keep = min(8, max(5, math.ceil(0.2 * system_ram_gb)))
-        cmd.extend(["--set", f"STRATA_RAM_KEEP_GIB={keep}"])
-    if system_ram_gb is not None and system_ram_gb < 32:
+    if system_ram_gb is not None and system_ram_gb < _LOW_RAM_THRESHOLD_GB:
+        # Upstream passes STRATA_RAM_KEEP_GIB only for desktop "Leave 20% for my work", nothing on
+        # headless serve (DETAILS.md:957). Keep it on <32 GB runtimes so T4 Free's 9 GiB expert
+        # arena does not hit the 12.7 GB cgroup limit.
+        if not any(a.startswith("STRATA_RAM_KEEP_GIB=") for a in cfg.set_args):
+            keep = min(8, max(5, math.ceil(0.2 * system_ram_gb)))
+            cmd.extend(["--set", f"STRATA_RAM_KEEP_GIB={keep}"])
         # shortcut: 32 GB stands for "the 20 GiB Q8_0 PLE table + strata's 8 GiB cannot sit in RAM";
         # there strata reads it direct, measured at 10 MB/s on Colab (prompts trip the stall watchdog)
         if (
             cfg.family in _PLE_IO_FAMILIES
-            and profile.ple_filename is not None
+            and _has_ple_table(profile, model_dir)
             and not any(a.startswith("ple-io=") for a in cfg.set_args)
         ):
             cmd.extend(["--set", "ple-io=mmap"])
@@ -354,9 +430,8 @@ def ensure_strata_tokenizer(
                 and len(loaded_v) == len(loaded_t)
                 and len(loaded_v) > 0
             )
-    has_trailing_nl = merges_path.is_file() and merges_path.read_bytes().endswith(b"\n")
     has_raw_tok = (raw_tok_dir / "tokenizer.json").is_file()
-    if not (vocab_ok and merges_path.is_file() and has_raw_tok) or has_trailing_nl:
+    if not (vocab_ok and merges_path.is_file() and has_raw_tok):
         from huggingface_hub import snapshot_download
 
         # Strata >= 0.2.35 looks for untouched HF tokenizer files in <data>/models/<family>/tokenizer
@@ -398,6 +473,13 @@ def ensure_strata_tokenizer(
                     " ".join(m) if isinstance(m, list) else str(m) for m in tok_model["merges"]
                 ]
                 merges_path.write_text("\n".join(lines), encoding="utf-8")
+    # Strip trailing LF/CRLF on the materialized copy only (leaving raw_tok_dir untouched for
+    # SHA-256 checks) so repos whose tokenizer.json omits "merges" never loop re-downloading.
+    if merges_path.is_file():
+        raw_merges = merges_path.read_bytes()
+        stripped_merges = raw_merges.rstrip(b"\r\n")
+        if stripped_merges != raw_merges:
+            merges_path.write_bytes(stripped_merges)
     return tok_dir
 
 
@@ -406,13 +488,13 @@ def write_strata_run_defaults(
     config_dir: Path = STRATA_CONFIG_DIR,
     aliases: Sequence[str] = (),
 ) -> Path:
-    """Merge the profile's sampling defaults (and /v1/models aliases) into run-defaults.json."""
+    """Merge sampling defaults and sync /v1/models aliases atomically in run-defaults.json."""
     path = config_dir / "run-defaults.json"
     data: dict = {}
     if path.is_file():
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except ValueError:
+        except (OSError, ValueError):
             data = {}
         if not isinstance(data, dict):
             data = {}
@@ -424,8 +506,19 @@ def write_strata_run_defaults(
     }
     if aliases:
         data["aliases"] = list(aliases)
+    else:
+        data.pop("aliases", None)
     config_dir.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    fd, tmp_name = tempfile.mkstemp(dir=config_dir, prefix=".run-defaults-", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(data, indent=2) + "\n")
+        os.replace(tmp_path, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink()
+        raise
     return path
 
 
@@ -442,21 +535,48 @@ def _strata_health_ok(host: str, port: int, timeout: float = 2.0) -> bool:
             data = json.loads(resp.read().decode("utf-8", "replace"))
     except (OSError, ValueError):
         return False
-    return isinstance(data, dict) and data.get("service") == "strata" and data.get("status") == "ok"
+    return (
+        isinstance(data, dict)
+        and data.get("service") == "strata"
+        and data.get("status") == "ok"
+        and ("loaded" not in data or data.get("loaded") is True)
+    )
 
 
-def _pid_alive(pid: int) -> bool:
+def _proc_matches_strata(pid: int, proc_root: Path = _PROC_ROOT) -> bool | None:
+    """Return True/False when proc_root exists and can be inspected; None when unavailable."""
+    if not proc_root.is_dir():
+        return None
+    proc_dir = proc_root / str(pid)
+    if not proc_dir.is_dir():
+        return False
+    try:
+        cmdline = (proc_dir / "cmdline").read_bytes().decode("utf-8", "replace").lower()
+    except OSError:
+        return False
+    if any(marker in cmdline for marker in _STRATA_PROC_MARKERS):
+        return True
+    try:
+        exe = os.readlink(proc_dir / "exe").lower()
+    except OSError:
+        exe = ""
+    return any(marker in exe for marker in _STRATA_PROC_MARKERS)
+
+
+def _pid_alive(pid: int, proc_root: Path = _PROC_ROOT) -> bool:
     try:
         os.kill(pid, 0)
     except OSError:
         return False
-    return True
+    matched = _proc_matches_strata(pid, proc_root=proc_root)
+    return True if matched is None else matched
 
 
 def _find_strata_pid(
     port: int,
     environ: Mapping[str, str] | None = None,
-    alive_fn: Callable[[int], bool] = _pid_alive,
+    alive_fn: Callable[[int], bool] | None = None,
+    proc_root: Path = _PROC_ROOT,
 ) -> int | None:
     env = os.environ if environ is None else environ
     runtime_dir = (
@@ -477,7 +597,8 @@ def _find_strata_pid(
             continue
         created_at = data.get("created_at")
         score = float(created_at) if isinstance(created_at, (int, float)) else 0.0
-        if (best is None or score > best[0]) and alive_fn(pid):
+        is_alive = alive_fn(pid) if alive_fn is not None else _pid_alive(pid, proc_root=proc_root)
+        if (best is None or score > best[0]) and is_alive:
             best = (score, pid)
     return best[1] if best is not None else None
 
@@ -493,6 +614,7 @@ class StrataServer:
         port: int,
         host: str = "127.0.0.1",
         failure_grace_s: float = 45.0,
+        startup_grace_s: float = 600.0,
         port_probe: Callable[[str, int], bool] = _strata_health_ok,
         pid_probe: Callable[[int, Mapping[str, str]], int | None] = _find_strata_pid,
         clock: Callable[[], float] = time.monotonic,
@@ -503,10 +625,12 @@ class StrataServer:
         self._port = port
         self._host = host
         self._failure_grace_s = failure_grace_s
+        self._startup_grace_s = startup_grace_s
         self._port_probe = port_probe
         self._pid_probe = pid_probe
         self._clock = clock
         self._closed_since: float | None = None
+        self._ever_healthy: bool = False
 
     @property
     def pid(self) -> int | None:
@@ -522,11 +646,17 @@ class StrataServer:
             return rc
         now = self._clock()
         if self._port_probe(self._host, self._port):
+            self._ever_healthy = True
             self._closed_since = None
             return None
         if self._closed_since is None:
             self._closed_since = now
-        return 1 if now - self._closed_since >= self._failure_grace_s else None
+        grace_s = (
+            self._startup_grace_s
+            if not self._ever_healthy and self._pid_probe(self._port, self._env) is not None
+            else self._failure_grace_s
+        )
+        return 1 if now - self._closed_since >= grace_s else None
 
     def terminate(self) -> None:
         """Stop the Strata server with `strata launch --stop`, then the launcher if still running."""
@@ -595,6 +725,30 @@ def strata_log_sources(environ: Mapping[str, str] | None = None) -> list[tuple[P
         (state / "launch", "*.json"),
         (state / "runtime", "*.server.log"),
     ]
+
+
+def latest_strata_log_path(
+    environ: Mapping[str, str] | None = None,
+    *,
+    since_mtime: float | None = None,
+) -> Path | None:
+    """Return the most recently modified non-empty Strata *.log file, if any."""
+    best: tuple[int, Path] | None = None
+    for folder, pattern in strata_log_sources(environ):
+        if not pattern.endswith(".log") or not folder.is_dir():
+            continue
+        for path in folder.glob(pattern):
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            if not stat.S_ISREG(st.st_mode) or st.st_size == 0:
+                continue
+            if since_mtime is not None and st.st_mtime < since_mtime:
+                continue
+            if best is None or st.st_mtime_ns > best[0]:
+                best = (st.st_mtime_ns, path)
+    return best[1] if best is not None else None
 
 
 def fetch_strata_metrics(
