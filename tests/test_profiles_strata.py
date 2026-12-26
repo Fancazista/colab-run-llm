@@ -93,6 +93,8 @@ def test_schema_rejects_strata_set_without_equals(tmp_path: Path):
 
 def test_list_strata_profiles():
     assert list_strata_profiles(PROFILES_DIR) == [
+        "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco",
+        "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco-coder",
         "davidau/inkling-2-mini-26b",
         "ista-daslab/qwen4-35b-a3b-gsq-rco",
         "sc117/qwen4-35b-a3b-abliterated-strata",

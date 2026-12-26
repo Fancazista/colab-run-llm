@@ -18,7 +18,7 @@ PROFILES_DIR = Path("profiles")
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
     yaml_files = sorted(PROFILES_DIR.rglob("*.yaml"))
-    assert len(yaml_files) == 33
+    assert len(yaml_files) == 35
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
         rel_slug = profile_path.relative_to(PROFILES_DIR).with_suffix("").as_posix()
@@ -32,6 +32,8 @@ def test_list_available_profiles_returns_sorted_namespaced_slugs():
     assert slugs == [
         "abiray/qwen4-35b-a3b-uncensored-i1",
         "alesha-pro/muse-glimmer-1.5-30b-uncensored-cvec",
+        "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco",
+        "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco-coder",
         "alesha-pro/qwen4-35b-a3b-gsq-rco-uncensored",
         "antirez/mistral-5-flash",
         "antirez/mistral-5-nano",
