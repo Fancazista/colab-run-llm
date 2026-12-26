@@ -18,7 +18,7 @@ PROFILES_DIR = Path("profiles")
 def test_all_yaml_profiles_conform_to_schema():
     schema = PROFILES_DIR / "schema.json"
     yaml_files = sorted(PROFILES_DIR.rglob("*.yaml"))
-    assert len(yaml_files) == 22
+    assert len(yaml_files) == 27
     for profile_path in yaml_files:
         data = load_and_validate_profile(profile_path, schema)
         rel_slug = profile_path.relative_to(PROFILES_DIR).with_suffix("").as_posix()
@@ -31,8 +31,10 @@ def test_list_available_profiles_returns_sorted_namespaced_slugs():
     slugs = list_available_profiles(PROFILES_DIR)
     assert slugs == [
         "abiray/qwen4-35b-a3b-uncensored-i1",
+        "alesha-pro/muse-glimmer-1.5-30b-uncensored-cvec",
         "alesha-pro/qwen4-35b-a3b-gsq-rco-uncensored",
         "atomicchat/glm-5.4-uncensored-gsq-rco",
+        "atomicchat/muse-glimmer-1.5-30b-uncensored",
         "atomicchat/qwen4-35b-a3b-uncensored",
         "bartowski/openuncensored-qwen4-35b-a3b",
         "davidau/glm-4.7-flash-heretic-neo-code",
@@ -40,10 +42,13 @@ def test_list_available_profiles_returns_sorted_namespaced_slugs():
         "davidau/qwen3.5-9b-defiant-fable-heretic-mtp",
         "davidau/qwen3.8-27b-coder-mtp",
         "davidau/qwen4-35b-a3b-turbo-brilliance-200x",
+        "dealignai/muse-glimmer-1.5-30b-uncensored",
         "dealignai/qwen4-35b-a3b-uncensored",
         "huihui-ai/deepseek-v4-flash-vision-abliterated",
         "huihui-ai/glm-5.3-flash-abliterated",
+        "ista-daslab/muse-glimmer-1.5-30b-gsq-rco",
         "ista-daslab/qwen4-35b-a3b-gsq-rco",
+        "kujirachan/muse-glimmer-1.5-30b-gsq-rco-chips-abliterated",
         "mradermacher/deepseek-v4-pro-qwen3.5-9b-heretic",
         "openuncensored/qwen4-35b-a3b",
         "oracomputing/qwen4-35b-a3b-ora",
