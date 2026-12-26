@@ -2,7 +2,7 @@
 
 [llama-swap](https://github.com/mostlygeek/llama-swap) puts several model servers behind one address, starts the one a
 request names and stops the others to free the GPU. This page is for people who already run llama-swap and want
-Strata as one of its models. It needs a [source checkout](SOURCE_INSTALL.md), not the desktop installer.
+Strata as one of its models. It needs a [source checkout](../SOURCE_INSTALL.md), not the desktop installer.
 
 ## Quick start
 

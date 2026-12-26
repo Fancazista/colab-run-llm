@@ -159,7 +159,7 @@ skipped; the engine default from 0.1.42 to 0.1.62, off by default in Strata sinc
 cache) and from 0.053 to 0.115 in the RAM budget mode (A4000, 1,500 GPU slots), for +4-10% decode in RAM and +26-67% in the
 budget mode (5 pairs each). On an RTX 5090 (UD-Q4_K_XL, 12,288 forced-token positions, KL against exact routing) it is
 0.01260 with every expert in RAM and 0.01331 with `--resident-budget-gib 40`, for decode x1.29 and x1.24
-([DETAILS.md](DETAILS.md#route-tail-skip-strata_route_tail_skip-off-by-default-since-0217)).
+([DETAILS.md](../DETAILS.md#route-tail-skip-strata_route_tail_skip-off-by-default-since-0217)).
 `STRATA_ROUTE_TAIL_SKIP=7` in a config's `"env"` turns it on; `STRATA_ROUTE_TAIL_SKIP=0` is the default.
 
 **The hyper-connections on NVIDIA:** the pack's `--compat-bf16` copy of the Q8_0 HC projections rounds them to BF16

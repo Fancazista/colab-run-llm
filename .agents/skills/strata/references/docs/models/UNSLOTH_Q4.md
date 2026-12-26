@@ -46,7 +46,7 @@ strata launch --family unsloth --model UD-Q4_K_XL
 - **Defaults it writes** into the run config's `env`: `STRATA_ROUTE_TAIL_SKIP=0` (the tail skip off) in every mode since
   0.2.17. Before that it wrote it only where every expert is in RAM, and not on Linux AMD gfx12 (R9700, RX 9000), where the
   engine's own default (the skip on, rank 7) ran: UD-Q4_K_XL decoded 6-16% faster there at an unchanged 61-task suite.
-  `STRATA_ROUTE_TAIL_SKIP=7` turns it on (KL and speed numbers: [DETAILS.md](DETAILS.md#route-tail-skip-strata_route_tail_skip-off-by-default-since-0217)).
+  `STRATA_ROUTE_TAIL_SKIP=7` turns it on (KL and speed numbers: [DETAILS.md](../DETAILS.md#route-tail-skip-strata_route_tail_skip-off-by-default-since-0217)).
   UD-Q4_K_XL keeps `STRATA_MMQ_KQ`
   opt-in in the config (the Linux gfx12 engine takes it by itself since 0.2.10.1). Setup no longer writes `STRATA_HC_Q8`:
   on NVIDIA the engine itself reads the file's own Q8_0 hyper-connection projections (closer to the file and faster) for
@@ -335,7 +335,7 @@ model is Qwen's ([license](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)).
 - Where the time goes at 40 GiB (`--stats`): about 550 to 750 ms of each verify round (3.5 tokens) reading experts from
   the SSD, about 75 ms the CPU's expert kernels, about 13 ms the GPU.
 - For comparison, IQ3_S (all its experts in RAM) wrote about 53 tok/s on the same PC
-  ([the speed tables](DETAILS.md#speed-measured)).
+  ([the speed tables](../DETAILS.md#speed-measured)).
 
 ### Two GPUs with the RAM budget
 
