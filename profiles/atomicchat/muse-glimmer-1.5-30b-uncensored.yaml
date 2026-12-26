@@ -1,0 +1,247 @@
+model_id: atomicchat/muse-glimmer-1.5-30b-uncensored
+hf_repo: AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF
+architecture: dense
+variant: uncensored
+filename_contains: null
+mmproj_filename: mmproj-Muse-Glimmer-1.5-30B-Uncensored-F16.gguf
+jinja: true
+notes: >-
+  Dense 30B multimodal model (muse-glimmer: 52 blocks, 32 heads / 2 KV heads,
+  embedding_length 6656, 1M native context). AtomicChat provides quants from
+  IQ2_XXS (7.41 GiB) to Q8_0 (27.58 GiB) plus F16 mmproj (3.58 GiB).
+  Uses --no-mmproj-offload on 16GB-24GB tiers to preserve VRAM for weights and KV.
+  Upstream Strata does not support muse-glimmer.
+sampling:
+  temp: 0.7
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.05
+tiers:
+  t4_16gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ2_S
+      ngl: 99
+      ctx_size: 65536
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 12.7
+    parallel:
+      supported: true
+      quant: IQ2_S
+      fallback_quant: IQ2_XS
+      ngl: 99
+      ctx_size: 65536
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 10.9
+  v100_16gb:
+    single:
+      supported: true
+      quant: IQ3_XXS
+      fallback_quant: IQ2_S
+      ngl: 99
+      ctx_size: 65536
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: auto
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 12.6
+    parallel:
+      supported: true
+      quant: IQ2_S
+      fallback_quant: IQ2_XS
+      ngl: 99
+      ctx_size: 131072
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: auto
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '1024'
+      - -ub
+      - '256'
+      estimated_vram_gb: 12.5
+  l4_24gb:
+    single:
+      supported: true
+      quant: IQ4_XS
+      fallback_quant: IQ3_S
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 18.2
+    parallel:
+      supported: true
+      quant: IQ3_S
+      fallback_quant: IQ3_XXS
+      ngl: 99
+      ctx_size: 131072
+      parallel: 2
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - --no-mmproj-offload
+      - -b
+      - '2048'
+      - -ub
+      - '512'
+      estimated_vram_gb: 15.9
+  a100_40gb:
+    single:
+      supported: true
+      quant: Q6_K
+      fallback_quant: Q5_K_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 32.5
+    parallel:
+      supported: true
+      quant: Q5_K_M
+      fallback_quant: Q4_K_M
+      ngl: 99
+      ctx_size: 262144
+      parallel: 3
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 30.0
+  a100_80gb:
+    single:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 57.5
+    parallel:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 524288
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 45.8
+  h100_80gb:
+    single:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 1048576
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 57.5
+    parallel:
+      supported: true
+      quant: Q8_0
+      fallback_quant: Q6_K
+      ngl: 99
+      ctx_size: 524288
+      parallel: 4
+      continuous_batching: true
+      cache_reuse: 256
+      flash_attn: 'on'
+      cache_type_k: q4_0
+      cache_type_v: q4_0
+      extra_flags:
+      - -b
+      - '8192'
+      - -ub
+      - '2048'
+      estimated_vram_gb: 45.8
