@@ -536,19 +536,33 @@ def test_launch_cmd_maps_experts_when_ram_cannot_hold_the_arena(ram_gb, refuse):
     assert "STRATA_ARENA_FILE_CACHE=0" not in cmd
 
 
-def test_launch_cmd_skips_ple_io_and_mmap_experts_without_ple_sidecar():
-    inkling = resolve_profile(
-        "alesha-pro/inkling-2-mini-gsq-rco-uncensored",
-        T4,
-        "single",
-        Path("profiles"),
-        engine="strata",
-    )
+@pytest.mark.parametrize(
+    ("model_id", "suffix", "want_ple_io", "want_mmap_experts"),
+    [
+        ("alesha-pro/inkling-2-mini-gsq-rco-uncensored", "", False, False),
+        ("davidau/inkling-2-mini-26b", "", False, False),
+        ("ista-daslab/qwen4-35b-a3b-gsq-rco", "", True, True),
+        ("sc117/qwen4-35b-a3b-abliterated-strata", ".strata", True, False),
+        ("sc117/qwen4-35b-a3b-abliterated-ud", "", False, True),
+    ],
+)
+def test_launch_cmd_gates_low_ram_flags_by_engine_capability(
+    tmp_path: Path,
+    model_id: str,
+    suffix: str,
+    want_ple_io: bool,
+    want_mmap_experts: bool,
+) -> None:
+    profile = resolve_profile(model_id, T4, "single", Path("profiles"), engine="strata")
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    if suffix == ".strata":
+        (model_dir / "model.strata").touch()
     cmd = build_strata_launch_cmd(
-        BIN, inkling, Path("/m"), Path("/d"), 18080, False, system_ram_gb=12.7
+        BIN, profile, model_dir, tmp_path / "data", 18080, False, system_ram_gb=12.7
     )
-    assert "ple-io=mmap" not in cmd
-    assert "mmap-experts=on" not in cmd
+    assert ("ple-io=mmap" in cmd) is want_ple_io
+    assert ("mmap-experts=on" in cmd) is want_mmap_experts
 
 
 def test_strata_log_sources_follow_xdg_state_home(tmp_path: Path) -> None:
