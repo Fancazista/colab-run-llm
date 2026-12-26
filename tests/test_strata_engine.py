@@ -536,6 +536,21 @@ def test_launch_cmd_maps_experts_when_ram_cannot_hold_the_arena(ram_gb, refuse):
     assert "STRATA_ARENA_FILE_CACHE=0" not in cmd
 
 
+def test_launch_cmd_skips_ple_io_and_mmap_experts_without_ple_sidecar():
+    inkling = resolve_profile(
+        "alesha-pro/inkling-2-mini-gsq-rco-uncensored",
+        T4,
+        "single",
+        Path("profiles"),
+        engine="strata",
+    )
+    cmd = build_strata_launch_cmd(
+        BIN, inkling, Path("/m"), Path("/d"), 18080, False, system_ram_gb=12.7
+    )
+    assert "ple-io=mmap" not in cmd
+    assert "mmap-experts=on" not in cmd
+
+
 def test_strata_log_sources_follow_xdg_state_home(tmp_path: Path) -> None:
     from colab_llm.strata_engine import strata_log_sources
 

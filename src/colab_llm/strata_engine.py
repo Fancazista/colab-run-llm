@@ -290,6 +290,7 @@ def build_strata_launch_cmd(
     if (
         system_ram_gb is not None
         and system_ram_gb < 32
+        and profile.ple_filename is not None
         and not any(a.startswith("ple-io=") for a in cfg.set_args)
     ):
         # shortcut: 32 GB stands for "the 20 GiB Q8_0 PLE table + strata's 8 GiB cannot sit in RAM";
