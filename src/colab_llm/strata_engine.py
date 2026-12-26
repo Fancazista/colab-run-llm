@@ -27,6 +27,11 @@ DEFAULT_STRATA_BIN = Path.home() / ".local/bin/strata"
 STRATA_DATA_HOME = Path.home() / ".local/share/strata"
 STRATA_CONFIG_DIR = Path.home() / ".config/strata"
 _STRATA_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(\.\d+)?$")
+# Strata v0.2.44 engine parsers: --ple-io exists in main strata (generate.cpp:4537) and q4lite
+# (q4_main.cpp:188); --mmap-experts exists in main strata (generate.cpp:4893) and dsv41
+# (ds4_main.cpp:2712). Neither exists on inkling2 (ink_main.cpp:1270 rejects unknown options).
+_PLE_IO_FAMILIES: frozenset[str | None] = frozenset({"qwen4-35b-a3b", None})
+_MMAP_EXPERTS_FAMILIES: frozenset[str | None] = frozenset({"qwen4-35b-a3b", "deepseek41"})
 _logger = logging.getLogger(__name__)
 
 
@@ -287,17 +292,22 @@ def build_strata_launch_cmd(
         # arena filled the 12.7 GB T4 Free runtime and the kernel killed the engine
         keep = min(8, max(5, math.ceil(0.2 * system_ram_gb)))
         cmd.extend(["--set", f"STRATA_RAM_KEEP_GIB={keep}"])
-    if (
-        system_ram_gb is not None
-        and system_ram_gb < 32
-        and not any(a.startswith("ple-io=") for a in cfg.set_args)
-    ):
+    if system_ram_gb is not None and system_ram_gb < 32:
         # shortcut: 32 GB stands for "the 20 GiB Q8_0 PLE table + strata's 8 GiB cannot sit in RAM";
         # there strata reads it direct, measured at 10 MB/s on Colab (prompts trip the stall watchdog)
-        cmd.extend(["--set", "ple-io=mmap"])
-        # strata-q4-lite (.strata native packs) has no --mmap-experts flag and fits Compact in VRAM;
-        # only the GGUF engine uses --mmap-experts to avoid a 9 GiB RAM expert arena on T4 Free.
-        if model_path_arg.suffix.lower() != ".strata":
+        if (
+            cfg.family in _PLE_IO_FAMILIES
+            and profile.ple_filename is not None
+            and not any(a.startswith("ple-io=") for a in cfg.set_args)
+        ):
+            cmd.extend(["--set", "ple-io=mmap"])
+        # Only main strata / dsv41 GGUF runs accept --mmap-experts to avoid a 9 GiB RAM expert arena
+        # on T4 Free; native .strata packs and inkling2 do not.
+        if (
+            cfg.family in _MMAP_EXPERTS_FAMILIES
+            and model_path_arg.suffix.lower() != ".strata"
+            and not any(a.startswith("mmap-experts=") for a in cfg.set_args)
+        ):
             cmd.extend(["--set", "mmap-experts=on"])
     for setting in cfg.set_args:
         cmd.extend(["--set", setting])
