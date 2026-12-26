@@ -53,8 +53,33 @@ def _fetch_remote_runtime_config(
     return data
 
 
+def _strata_block_runnable(data: dict[str, Any]) -> bool:
+    strata_cfg = data.get("strata")
+    if not isinstance(strata_cfg, dict) or not strata_cfg:
+        return False
+    if strata_cfg.get("family") == "qwen4-35b-a3b":
+        return "build_prefix" in strata_cfg
+    return True
+
+
+def _has_supported_tiers(tiers: Any) -> bool:
+    if not isinstance(tiers, dict):
+        return False
+    return any(
+        isinstance(modes, dict)
+        and (
+            (isinstance(modes.get("single"), dict) and modes["single"].get("supported"))
+            or (isinstance(modes.get("parallel"), dict) and modes["parallel"].get("supported"))
+        )
+        for modes in tiers.values()
+    )
+
+
 def _load_profile_capabilities(
-    profile_slug: str | None, profiles_dir: Path | None
+    profile_slug: str | None,
+    profiles_dir: Path | None,
+    *,
+    engine: str | None = None,
 ) -> dict[str, Any]:
     if not profile_slug or profiles_dir is None:
         return {}
@@ -68,6 +93,24 @@ def _load_profile_capabilities(
     data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         return {}
+    if engine == "strata":
+        if not _strata_block_runnable(data):
+            print(
+                f"WARNING: Profile {profile_slug!r} has no runnable 'strata' section; "
+                "check --engine/--ctx.",
+                file=sys.stderr,
+            )
+        if data.get("control_vector_filename"):
+            print(
+                f"WARNING: Profile {profile_slug!r} uses a control vector, which Strata ignores.",
+                file=sys.stderr,
+            )
+    elif engine == "llama.cpp" and not _has_supported_tiers(data.get("tiers")):
+        print(
+            f"WARNING: Profile {profile_slug!r} has no supported 'llama.cpp' tiers; "
+            "use --engine strata.",
+            file=sys.stderr,
+        )
     reasoning_cfg = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
     raw_level_map = reasoning_cfg.get("level_map")
     raw_sbtl = data.get("sampling_by_thinking_level")
@@ -130,6 +173,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional <owner>/<model> profile slug to auto-load vision/reasoning capabilities",
     )
     parser.add_argument(
+        "--engine",
+        choices=("llama.cpp", "strata"),
+        default=None,
+        help=(
+            "Optional backend engine ('llama.cpp' or 'strata') for --profile checks "
+            "when /v1/colab-config is skipped"
+        ),
+    )
+    parser.add_argument(
         "--vision", action="store_true", help="Enable image input in pi models.json"
     )
     parser.add_argument(
@@ -176,7 +228,11 @@ def main(argv: list[str] | None = None) -> int:
     remote_reasoning = (
         remote_cfg.get("reasoning") if isinstance(remote_cfg.get("reasoning"), dict) else {}
     )
-    caps = _load_profile_capabilities(args.profile, _default_profiles_dir())
+    caps = _load_profile_capabilities(
+        args.profile,
+        _default_profiles_dir(),
+        engine=args.engine or remote_cfg.get("engine"),
+    )
     vision = True if args.vision else bool(caps.get("vision", remote_cfg.get("vision", False)))
     reasoning = (
         False

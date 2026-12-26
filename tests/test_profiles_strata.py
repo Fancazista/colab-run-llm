@@ -104,23 +104,78 @@ def test_list_strata_profiles():
     ]
 
 
-@pytest.mark.parametrize(
-    "slug",
-    [
-        "bartowski/openuncensored-qwen4-35b-a3b",
-        "abiray/qwen4-35b-a3b-uncensored-i1",
-        "orcarouter/qwen4-35b-a3b",
-    ],
-)
-def test_resolve_strata_refuses_qwen4_files_strata_cannot_identify(slug: str):
-    # Strata 0.2.29 takes Qwen4 GGUFs only as one of its 10 pinned builds (Unsloth UD-*, ISTA-DASLab
-    # GSQ-RCO-*): any other maker's file ends in exit 5 "not a model size Strata knows" after the download
-    with pytest.raises(
-        ValueError,
-        match=r"cannot identify.*Qwen4.*Strata-compatible profiles:.*ista-daslab/qwen4-35b-a3b-gsq-rco",
-    ):
+DEAD_STRATA_REMOVED = [
+    "abiray/qwen4-35b-a3b-uncensored-i1",
+    "atomicchat/qwen4-35b-a3b-uncensored",
+    "bartowski/openuncensored-qwen4-35b-a3b",
+    "davidau/qwen4-35b-a3b-turbo-brilliance-200x",
+    "dealignai/qwen4-35b-a3b-uncensored",
+    "openuncensored/qwen4-35b-a3b",
+    "oracomputing/qwen4-35b-a3b-ora",
+    "orcarouter/qwen4-35b-a3b",
+]
+
+
+@pytest.mark.parametrize("slug", DEAD_STRATA_REMOVED)
+def test_removed_dead_strata_blocks_have_no_strata_section(slug: str):
+    data = yaml.safe_load((PROFILES_DIR / f"{slug}.yaml").read_text(encoding="utf-8"))
+    assert "strata" not in data
+    with pytest.raises(ValueError, match=r"has no 'strata' section"):
         resolve_profile(slug, T4, "single", PROFILES_DIR, engine="strata")
     assert resolve_profile(slug, T4, "single", PROFILES_DIR).strata is None
+
+
+def test_resolve_strata_refuses_qwen4_files_strata_cannot_identify(tmp_path: Path):
+    # Strata takes Qwen4 GGUFs only as pinned builds (Unsloth UD-*, ISTA-DASLab GSQ-RCO-*):
+    # a Qwen4 profile with family=qwen4-35b-a3b and no build_prefix is rejected before download.
+    _write_ista_copy(tmp_path, lambda d: d["strata"].pop("build_prefix"))
+    with pytest.raises(
+        ValueError,
+        match=r"cannot identify.*Qwen4.*Strata-compatible profiles:",
+    ):
+        resolve_profile(ISTA, T4, "single", tmp_path, engine="strata")
+
+
+def test_schema_and_resolve_strata_per_tier_sidecars(tmp_path: Path):
+    def mutate(d):
+        d["strata"]["tiers"]["t4_16gb"]["single"].update(
+            {
+                "ple_filename": "ngram/override-ple-Q4.gguf",
+                "ple_repo": "other-org/ple-repo",
+                "mtp_filename": "MTP/override-mtp.gguf",
+                "mtp_repo": "other-org/mtp-repo",
+            }
+        )
+        d["strata"]["tiers"]["t4_16gb"]["parallel"].update(
+            {
+                "ple_filename": None,
+                "ple_repo": None,
+                "mtp_filename": None,
+                "mtp_repo": None,
+            }
+        )
+
+    _write_ista_copy(tmp_path, mutate)
+    single = resolve_profile(ISTA, T4, "single", tmp_path, engine="strata")
+    assert single.ple_filename == "ngram/override-ple-Q4.gguf"
+    assert single.effective_ple_repo == "other-org/ple-repo"
+    assert single.mtp_filename == "MTP/override-mtp.gguf"
+    assert single.effective_mtp_repo == "other-org/mtp-repo"
+
+    parallel = resolve_profile(ISTA, T4, "parallel", tmp_path, engine="strata")
+    assert parallel.ple_filename == "ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    assert parallel.effective_ple_repo == parallel.hf_repo
+    assert parallel.mtp_filename is None
+    assert parallel.mtp_repo is None
+
+
+@pytest.mark.parametrize("field", ["ple_repo", "mtp_repo"])
+def test_schema_rejects_invalid_strata_sidecar_repo(tmp_path: Path, field: str):
+    _write_ista_copy(
+        tmp_path, lambda d: d["strata"]["tiers"]["t4_16gb"]["single"].update({field: "not-a-repo"})
+    )
+    with pytest.raises(jsonschema.ValidationError):
+        load_and_validate_profile(tmp_path / f"{ISTA}.yaml", tmp_path / "schema.json")
 
 
 def test_strata_can_run_needs_a_build_only_for_qwen4():

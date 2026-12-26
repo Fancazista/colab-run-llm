@@ -633,3 +633,96 @@ def test_fetch_remote_runtime_config_sends_user_agent_and_bearer(monkeypatch) ->
     assert headers["authorization"] == "Bearer sk-cfg-123"
     assert headers["accept"] == "application/json"
     assert headers["user-agent"] == "colab-run-llm/1.0"
+
+
+def test_client_config_cli_engine_profile_warnings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+
+    rc = cli_main(
+        [
+            "--url",
+            "https://demo.trycloudflare.com",
+            "--api-key",
+            "sk-test",
+            "--model",
+            "openuncensored/qwen4-35b-a3b",
+            "--ctx",
+            "65536",
+            "--profile",
+            "openuncensored/qwen4-35b-a3b",
+            "--engine",
+            "strata",
+            "--client",
+            "pi",
+        ]
+    )
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "no runnable 'strata' section" in err
+
+    rc_cvec = cli_main(
+        [
+            "--url",
+            "https://demo.trycloudflare.com",
+            "--api-key",
+            "sk-test",
+            "--model",
+            "alesha-pro/inkling-2-mini-gsq-rco-uncensored",
+            "--ctx",
+            "65536",
+            "--profile",
+            "alesha-pro/inkling-2-mini-gsq-rco-uncensored",
+            "--engine",
+            "strata",
+            "--client",
+            "pi",
+        ]
+    )
+    assert rc_cvec == 0
+    assert "which Strata ignores" in capsys.readouterr().err
+
+    rc_llama_on_strata_only = cli_main(
+        [
+            "--url",
+            "https://demo.trycloudflare.com",
+            "--api-key",
+            "sk-test",
+            "--model",
+            "sc117/qwen4-35b-a3b-abliterated-strata",
+            "--ctx",
+            "131072",
+            "--profile",
+            "sc117/qwen4-35b-a3b-abliterated-strata",
+            "--engine",
+            "llama.cpp",
+            "--client",
+            "pi",
+        ]
+    )
+    assert rc_llama_on_strata_only == 0
+    assert "no supported 'llama.cpp' tiers" in capsys.readouterr().err
+
+    rc_clean = cli_main(
+        [
+            "--url",
+            "https://demo.trycloudflare.com",
+            "--api-key",
+            "sk-test",
+            "--model",
+            "sc117/qwen4-35b-a3b-abliterated-strata",
+            "--ctx",
+            "131072",
+            "--profile",
+            "sc117/qwen4-35b-a3b-abliterated-strata",
+            "--engine",
+            "strata",
+            "--client",
+            "pi",
+        ]
+    )
+    assert rc_clean == 0
+    assert capsys.readouterr().err == ""
