@@ -14,7 +14,7 @@ engines, an RTX 3070 reading the prompt and two MI50 cards making the answer, wi
 
 ## What it does
 
-A normal two-card setup ([MULTI_GPU.md](MULTI_GPU.md)) cuts the model into layers and every card works on both stages. Split
+A normal two-card setup ([MULTI_GPU.md](../backend/MULTI_GPU.md)) cuts the model into layers and every card works on both stages. Split
 serving does not cut the model. It starts two engines, each on one card, each with the whole model:
 
 - the **prefill engine** reads the prompt and stops just before the first answer token;
@@ -137,7 +137,7 @@ hand-over (0.4 s at 8K and 0.7 s at 32K on this box). We have not measured such 
    the same chunks, with the same checkpoints, up to the place where the first answer window starts, and stops. Its session
    then holds all but the last prompt token. That is exactly the state a following turn resumes from, so the decode engine
    needs no new code path.
-3. `SAVE <file>`: the engine's existing session file (see [DETAILS.md](DETAILS.md#session-files-disk)): the running state, the
+3. `SAVE <file>`: the engine's existing session file (see [DETAILS.md](../DETAILS.md#session-files-disk)): the running state, the
    K/V of every layer and the draft layer's K/V, the deepest checkpoint.
 4. `RESTORE <file>` on the decode engine, which checks the file against its own model files and settings.
 5. The request goes to the decode engine as usual. It finds the restored session as the start of the prompt, reads the last

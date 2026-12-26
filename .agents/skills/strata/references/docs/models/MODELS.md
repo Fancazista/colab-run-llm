@@ -1,7 +1,7 @@
 ﻿# Which model? Sizes, versions and what fits
 
 This page helps you choose a model and check that your computer can run it. It covers
-Qwen3.8-Flash-Next (and its variants), Qwen3.6-35B-A3B, Ornith-1.5-35B-A3B, Tencent Hy4-Flash, and Inkling-2-Mini. For installing, see [INSTALL.md](INSTALL.md).
+Qwen3.8-Flash-Next (and its variants), Qwen3.6-35B-A3B, Ornith-1.5-35B-A3B, Tencent Hy4-Flash, and Inkling-2-Mini. For installing, see [INSTALL.md](../INSTALL.md).
 
 > **On this page:** [Quick start](#quick-start) · [Pick by memory](#pick-by-memory) ·
 > [Qwen3.8-Flash-Next](#qwen38-flash-next) ·
@@ -82,9 +82,9 @@ card makes it faster and does not lower the RAM needed, except in low-RAM mode.
 files and keeps in RAM only what the card does not hold. A 32 GB PC with a 24 GB GPU runs Q2_0, IQ2_XS and the Coder
 this way, and a 32 GB PC with a 12 to 16 GB GPU runs the Coder. With a small card most experts come from the SSD and it
 is much slower; setup says so. A source checkout can force the mode with `--low-ram on|off`
-([SOURCE_INSTALL.md](SOURCE_INSTALL.md)). `strata launch` has no `--low-ram` flag.
+([SOURCE_INSTALL.md](../SOURCE_INSTALL.md)). `strata launch` has no `--low-ram` flag.
 
-The download is 66 to 76 GB for the three smaller sizes ([details](DETAILS.md#which-model)). The first start also
+The download is 66 to 76 GB for the three smaller sizes ([details](../DETAILS.md#which-model)). The first start also
 fetches the MTP draft layer (about 6 GB, 1 GB more with pictures).
 
 ### Pictures
@@ -98,11 +98,11 @@ picture). The rule is the same on NVIDIA and AMD.
 | `--vision off` | no pictures (also "No" in the app and in `strata launch`) |
 | `--vision cpu` / `--vision gpu` | choose the reader |
 
-- **AMD:** `strata-vision-hip` is the card's reader. If it cannot start, Strata uses the CPU reader ([AMD_HIP.md](AMD_HIP.md)).
-- **Mac:** pictures run on the GPU ([MAC.md](MAC.md)).
-- **Intel Arc:** an Arc with 24 GB or more keeps the CPU reader unless you pass `--vision gpu`. A Battlemage card (B580, B70) has pictures off until you pass `--vision on` ([INTEL.md](INTEL.md)).
+- **AMD:** `strata-vision-hip` is the card's reader. If it cannot start, Strata uses the CPU reader ([AMD_HIP.md](../backend/AMD_HIP.md)).
+- **Mac:** pictures run on the GPU ([MAC.md](../backend/MAC.md)).
+- **Intel Arc:** an Arc with 24 GB or more keeps the CPU reader unless you pass `--vision gpu`. A Battlemage card (B580, B70) has pictures off until you pass `--vision on` ([INTEL.md](../backend/INTEL.md)).
 
-More: [Images](DETAILS.md#images-vision).
+More: [Images](../DETAILS.md#images-vision).
 
 ### Coder
 
@@ -113,7 +113,7 @@ stored like IQ3_S); shard 1 is **29.6 GB**. A 32 GB RAM computer also needs enou
 read the launch plan.
 
 It is weaker outside code and in languages other than English, Chinese and other CJK text included. For general use,
-or whenever RAM allows, take a size that keeps every expert. More: [details](DETAILS.md#or-the-coder-half-the-experts-for-code).
+or whenever RAM allows, take a size that keeps every expert. More: [details](../DETAILS.md#or-the-coder-half-the-experts-for-code).
 
 ```sh
 strata launch --family coder --model IQ1_M
@@ -123,7 +123,7 @@ strata launch --family coder --model IQ1_M
 
 **[Swift 1.5](https://huggingface.co/ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF)** is a fine-tune by UkisAI that
 thinks much shorter before answering, with about the same quality. Speed per token and RAM match the same size of the
-original. Its own license applies. More: [details](DETAILS.md#or-swift-15-a-fine-tune-that-thinks-shorter).
+original. Its own license applies. More: [details](../DETAILS.md#or-swift-15-a-fine-tune-that-thinks-shorter).
 
 ```sh
 strata launch --family swift --model IQ2_XS
@@ -176,7 +176,7 @@ experts from disk.
 
 Gyro runs on NVIDIA and AMD (experimental), on Intel Arc under Linux, and on Apple Silicon Macs. It reads pictures.
 On an RTX 3060 12 GB and an R9700, Gyro-M decodes 16 to 21% slower than Q2_0. Details, measurements and credit:
-[GYRO.md](GYRO.md). Intel Arc: [INTEL_ARC.md](INTEL_ARC.md). Mac: [MAC.md](MAC.md#gyro-s-and-gyro-m-agentionais-trellis-experts).
+[GYRO.md](GYRO.md). Intel Arc: [INTEL_ARC.md](../backend/INTEL_ARC.md). Mac: [MAC.md](../backend/MAC.md#gyro-s-and-gyro-m-agentionais-trellis-experts).
 
 ```sh
 strata launch --family gyro --model Gyro-S
@@ -305,7 +305,7 @@ engine (`strata-inkling`). Strata offers five builds, in this order everywhere (
 supported on the same engine. Every build reads pictures with the Vision shard (`Inkling-2-Mini-Vision-v2.strata`, 0.64 GB) and drafts with DFlash 2
 (below) on every device.
 
-Pictures follow the same rule as Qwen3.8-Flash-Next ([Images (vision)](DETAILS.md#images-vision)): on a card under 24 GB the
+Pictures follow the same rule as Qwen3.8-Flash-Next ([Images (vision)](../DETAILS.md#images-vision)): on a card under 24 GB the
 engine reads them on the CPU (a few seconds each) so the experts keep the card; from 24 GB it reads them on the card (about
 0.1-0.5 s each, about 1.1 GB of VRAM that the engine sets aside at start; on NVIDIA with one card the reader is put on the card
 by the first picture and taken off after 120 s without one); a Mac always uses its GPU; an Intel Arc uses the CPU unless you ask.
@@ -403,7 +403,7 @@ does not think for minutes. Every other budget a client sends (any other `budget
 thinking with a short wrap-up and the model answers. Whatever `max_tokens` is, a quarter of it (at least 512 tokens, but never more
 than half of it) stays for the answer. A reply that still ends with no text and no tool call is retried once with the answer
 opened, and if nothing visible can be produced the reply says so (`[No answer: ...]`) with `finish_reason` left as it was: never an
-empty string. See [DETAILS.md](DETAILS.md) for the settings.
+empty string. See [DETAILS.md](../DETAILS.md) for the settings.
 
 ## Adding or switching models
 
@@ -411,7 +411,7 @@ empty string. See [DETAILS.md](DETAILS.md) for the settings.
 - **In the Terminal:** `strata launch` has a Model step with the same list and "Use model files I already have".
   `strata models list` shows what is installed. `strata models import <folder or .gguf> --plan` shows what a set of
   files you already have would become, without changing anything.
-- **From a source checkout only:** `SETUP.bat` or `./setup.sh --setup` adds another model ([SOURCE_INSTALL.md](SOURCE_INSTALL.md)).
+- **From a source checkout only:** `SETUP.bat` or `./setup.sh --setup` adds another model ([SOURCE_INSTALL.md](../SOURCE_INSTALL.md)).
 
 Shared files are reused. In the Terminal, choose a model in `strata launch`, pass an explicit family and model, or use a
 saved `--preset`. Add `--restart` when replacing a running launch. Generated `run-<model>` scripts belong to a source
@@ -421,8 +421,8 @@ checkout, not to the installed app.
 
 `--tune quick` and `--tune thorough` measure settings for the selected model, and the app offers tuning too. Results
 depend on the backend and machine. All speed measurements, long-context numbers and estimates for other cards are in
-[DETAILS.md](DETAILS.md#speed-measured). AMD measurements per card are in [AMD_HIP.md](AMD_HIP.md#rdna4-gfx1201).
-Measured Strata on your own PC? See [Community benchmark results](COMMUNITY_BENCHMARKS.md).
+[DETAILS.md](../DETAILS.md#speed-measured). AMD measurements per card are in [AMD_HIP.md](../backend/AMD_HIP.md#rdna4-gfx1201).
+Measured Strata on your own PC? See [Community benchmark results](../COMMUNITY_BENCHMARKS.md).
 
 <a id="how-fast-is-each-size"></a>
 

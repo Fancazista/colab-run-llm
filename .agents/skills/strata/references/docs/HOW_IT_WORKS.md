@@ -26,7 +26,7 @@ The same in technical terms:
   the CPU does not have to compute.
 - **RAM:** all 24,576 experts, pinned. The CPU computes the experts that are not on the GPU **in place**, at the same
   time as the GPU works on the cached ones (AVX-512 / AVX2 kernels, ggml's for the i-quants). On a PC with little RAM
-  and a big card, the [low-RAM mode](MODELS.md#a-big-graphics-card-and-little-ram) keeps in RAM only what the GPU does
+  and a big card, the [low-RAM mode](models/MODELS.md#a-big-graphics-card-and-little-ram) keeps in RAM only what the GPU does
   not hold.
 - **SSD:** the 28.8 GB n-gram table, read a few rows per token through the OS cache.
 
@@ -67,7 +67,7 @@ The [details](DETAILS.md#how-it-works) explain every part and its numbers, and t
 - Built with parts of [llama.cpp / ggml](https://github.com/ggml-org/llama.cpp) (MIT). Ideas from
   [Splash](https://github.com/incoai/splash), [ninfer](https://github.com/Neroued/ninfer) and
   [HyperQwen](https://github.com/syv-ai/HyperQwen). More in the [details](DETAILS.md#credits-and-licenses).
-- The AMD (HIP) backend: [AMD_HIP.md](AMD_HIP.md) names the contributors and the machines it was validated on.
+- The AMD (HIP) backend: [AMD_HIP.md](backend/AMD_HIP.md) names the contributors and the machines it was validated on.
 
 ## License
 

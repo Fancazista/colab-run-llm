@@ -1,3 +1,5 @@
+> **Note (Strata v0.2.44):** This doc covers legacy `Hy4.0` GGUF packs; upstream `hy4_family.py` now defaults to Tencent `Hy4.1-Flash` AngelSlim GGUFs (`LEGACY_STRATA = True` keeps legacy `.strata` packs read-only).
+
 # Run hy4-flash on a single NVIDIA GPU
 
 [简体中文](README.zh-CN.md) · [Apple Silicon (Metal)](README_MAC-Metal.md)

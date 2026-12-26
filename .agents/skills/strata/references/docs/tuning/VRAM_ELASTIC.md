@@ -3,7 +3,7 @@
 This page is written from `terminal/serve/server.py` and the engine's `VRAM` command (`engine/src/program/generate.cpp`,
 `engine/src/core/expert_cache.cpp`), and the cases the unit tests in `terminal/serve/test_vram.py` pin. A line marked **(code)** is
 read from the code and has no test of its own; treat it as a statement of intent, not a promise from a measurement.
-The measurements are in [DETAILS.md](DETAILS.md) (RTX 5070, Q2_0).
+The measurements are in [DETAILS.md](../DETAILS.md) (RTX 5070, Q2_0).
 
 ## What it is
 

@@ -16,14 +16,14 @@ The assistant calls the server's tools. The tools run Strata's own setup and sta
 scripts do. It is one Python file that uses only the standard library, so it works before setup has created
 `.venv`. It needs Python 3.10 or newer, 64-bit on Windows.
 
-It is not the same thing as [Tools from MCP servers](DETAILS.md#tools-from-mcp-servers). That feature
+It is not the same thing as [Tools from MCP servers](../DETAILS.md#tools-from-mcp-servers). That feature
 (`terminal/serve/mcp.py`) lets the *Strata model* call tools from your MCP servers in its chat page. This page is the other
 direction: *your assistant* manages Strata.
 
 ## Add it
 
 This is an optional **source-checkout tool**. It is not required to install the released app or Terminal.
-For normal agent-assisted installation, use [AI_SETUP.md](AI_SETUP.md).
+For normal agent-assisted installation, use [AI_SETUP.md](../AI_SETUP.md).
 
 You need a copy of Strata: the zip from GitHub, or `git clone https://github.com/Niko1221/Strata`. Below,
 `C:\Users\you\Strata` (Windows) and `/home/you/Strata` (Linux) stand for that folder. Use `python3` on Linux. On
@@ -195,7 +195,7 @@ If a config of the folder sets an `api_key`, the tool sends that key with its ow
   shows the download size and the free space first, and the install is refused if the disk is too small.
 - **Local only.** The server checks `127.0.0.1` and never changes the network settings: it does not install with
   `--host 0.0.0.0` or an API key. To share Strata on your network, run setup yourself (see
-  [Using it](DETAILS.md#using-it)). Experimental options are left off too: the speed projection, rope scaling past
+  [Using it](../DETAILS.md#using-it)). Experimental options are left off too: the speed projection, rope scaling past
   262K and `--build`. Run setup by hand for those.
 
 ## Troubleshooting
@@ -207,6 +207,6 @@ If a config of the folder sets an `api_key`, the tool sends that key with its ow
 - **The install failed.** Ask the assistant for the setup log (`strata_logs` with `source: setup`), or open
   `.strata-mcp/setup.log`. Setup's `[X]` line says what to fix. Then install again: every finished step is skipped.
 - **The model does not start.** Get the server log with `strata_logs`, and the engine log with `source: engine`.
-  [Troubleshooting](DETAILS.md#troubleshooting) has the usual causes.
+  [Troubleshooting](../DETAILS.md#troubleshooting) has the usual causes.
 - **Tests.** `python -m unittest terminal/tools/test_strata_mcp.py` runs the tests with a fake setup and server. They do not
   download anything or use the GPU.

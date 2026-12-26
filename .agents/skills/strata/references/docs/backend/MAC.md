@@ -13,7 +13,7 @@ There are two ways in:
 
 - **The Strata app (`.dmg`) and the Terminal (`strata launch`).** The Metal engine comes ready-made: the `.dmg` has it inside and
   the Terminal fetches it as an engine component. Nothing is built on your Mac and you need no Command Line Tools. If macOS says
-  the app is "damaged", see [Troubleshooting](TROUBLESHOOTING.md#the-desktop-app-and-the-terminal). How the builds are signed:
+  the app is "damaged", see [Troubleshooting](../TROUBLESHOOTING.md#the-desktop-app-and-the-terminal). How the builds are signed:
   [packaging/mac/README.md](../tools/packaging/mac/README.md).
 - **From source: `./setup.sh`.** It sets things up the way `START-HERE.bat` does on Windows and builds the engine on your Mac
   (about 1 to 15 minutes).
@@ -23,7 +23,7 @@ Intel engines are unchanged.
 
 **Status:** new. It was measured on three Macs: an M5 Max with 128 GB, where the model stays in memory, and an M4 Mac mini with
 32 GB and an M1 Max with 34 GB, where the experts stream from the SSD. Other chips are untested, and reports help
-([COMMUNITY_BENCHMARKS.md](COMMUNITY_BENCHMARKS.md)).
+([COMMUNITY_BENCHMARKS.md](../COMMUNITY_BENCHMARKS.md)).
 
 ## What you need
 
@@ -82,7 +82,7 @@ rule.
 
 ## Install
 
-For everyday use follow [the app or Terminal installation](INSTALL.md). The commands below are the source installation, which
+For everyday use follow [the app or Terminal installation](../INSTALL.md). The commands below are the source installation, which
 builds the Metal engine locally.
 
 ```sh
@@ -155,7 +155,7 @@ table: it only proposes tokens, so the scaling changes how many it gets accepted
 
 ### Gyro-S and Gyro-M (agentionai's trellis experts)
 
-The Mac engine runs [Gyro](GYRO.md). The routed experts are trellis-coded blocks (ggml types TQ2_T, TQK6, TQK7) in a
+The Mac engine runs [Gyro](../models/GYRO.md). The routed experts are trellis-coded blocks (ggml types TQ2_T, TQK6, TQK7) in a
 Hadamard-rotated basis, read from the published file unchanged. The kernels are in `engine/metal/kernels/quant.metal`, `moe.metal` and
 `moe_mm.metal`. Setup offers Gyro-S and Gyro-M next to the other sizes (`./setup.sh --family gyro --model Gyro-S`), never as the
 default, and says what the choice risks on your Mac's memory. The 28.8 GB n-gram table is inside the file and is read from the SSD
@@ -180,6 +180,16 @@ the head map against the converter's permutation. Without `--loop-adapter` nothi
 Each token reads 64 layers' experts instead of 48, so decode is slower. Limits: the prompt is read in decode windows (no prompt
 chain or prompt GEMMs, so long prompts are slow), `--batch` is refused, the conversation cache is off. DFlash2 drafting works with it
 (a tapped core layer is tapped on its last pass): greedy output is the same with and without the drafter.
+
+**Looped-Qwen4-35B-A3B** (sliderforthewin, `ckpt_best_alesha_v3.safetensors` + `.json`, format `alesha-v3`, on the `q4_lite` build): the
+nested `loop_config` is read (core 12..28, `delta_rms_match`), the four QSA mixers load and the other core steps pass R through, and the
+per-stream RMS match of the low-rank deltas with tanh gates runs in `loop_rm_comb`.  Both releases load: v2.2 (46 tensors, `lora_rank 0`)
+and the v1.0 step-40 file (its 342 all-zero LoRA pairs are skipped, no work).  `--loop-pullback b2plus` (or `c0,c1,c2,c3`,
+`--loop-passes 2` only) applies HanaLLM's B2+ fit R = h2 + c_s (h2 - h1) per hc stream at the coda's entry, in decode windows
+(`loop_parity` checks it, c = 0 is bit-identical); its constants were fitted on v1.0.  Measured (UD-Q6_K_XL, M4 Max, teacher-forced mean
+NLL over 1022 tokens each of prose / code / math): stock 0.968 / 0.431 / 0.469; v1.0 T=2 0.964 / 0.428 / 0.473, T=3 0.973 / 0.436 / 0.473,
+T=2 + b2plus 0.965 / 0.430 / 0.471; v2.2 T=2 0.951 / 0.431 / 0.466, T=3 0.951 / 0.436 / 0.471 - within the noise of stock on code and
+math, as the adapter's own multi-seed audit says.  Decode reads 56 (T=2) or 72 (T=3) layers a token instead of 40.
 
 ## Measured (M5 Max, 128 GB)
 
@@ -300,7 +310,9 @@ For testing. All are off unless set; the defaults are described above.
 | `STRATA_METAL_PROMPT_CHUNK=N` | Prompt chunk size (default 2048 resident; see streaming above) |
 | `STRATA_METAL_MTP_Q8=0` | The draft layer's matrices in BF16 instead of Q8_0 |
 | `STRATA_METAL_MTP_CHAIN=0` | One GPU submission per draft step instead of one per round |
+| `Q4M_DECODE_PAIR=1` | Experimental Qwen4 `.strata` routed experts: share weight unpacking between two tokens that select the same expert in a multi-token decode window |
 | `STRATA_METAL_FUSE=0`, `STRATA_METAL_LAZY_FOLD=0` | Turn off two decode fusions (same tokens, slower) |
+| `STRATA_METAL_GDN_REUSE=1` | Experimental single-sequence decode: retain the final GDN state from verification so a fully accepted window needs no recurrence replay. Uses one extra GDN state buffer per layer |
 | `STRATA_METAL_PROMPT_EXPERTS=v3` | The M5 layout for the prompt's expert GEMMs. Fails on an M1 Max, so it is off there (default v2) |
 | `STRATA_METAL_STREAM=1` / `=0` | Stream the experts from the SSD even when the pack fits / never (the default decides by size) |
 | `STRATA_METAL_CONTIG=0` | Streaming: read the model file even when the experts' copy is there |

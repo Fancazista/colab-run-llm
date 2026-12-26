@@ -38,7 +38,7 @@ Or edit an existing run config (`strata-*.json`) and restart. Merge these fields
 }
 ```
 
-Docker: `GPU_ROLES=1=main,0=helper` is passed as `--gpu-roles` ([DOCKER.md](DOCKER.md)).
+Docker: `GPU_ROLES=1=main,0=helper` is passed as `--gpu-roles` ([DOCKER.md](../DOCKER.md)).
 
 ## Main, Helper, Off
 
@@ -90,7 +90,7 @@ estimated 2 GB of its own buffers.
 - Intel GPUs in a split, and a mix of NVIDIA and AMD cards. An engine drives one make of card. The app, `strata launch` and setup
   offer only the cards the engine can drive, and say so when the other make has the bigger card. AMD cards share a model among
   themselves: `./setup.sh --backend hip --gpus 1,0` ([AMD_HIP.md](AMD_HIP.md)).
-  A prompt read on one card and an answer made on another, with the session handed over in RAM, is a different opt-in: [SPLIT_SERVE.md](SPLIT_SERVE.md).
+  A prompt read on one card and an answer made on another, with the session handed over in RAM, is a different opt-in: [SPLIT_SERVE.md](../tuning/SPLIT_SERVE.md).
 
 ## How the split works
 
@@ -157,7 +157,7 @@ restart. Defaults are off unless the table says otherwise.
 
 **The resident RAM mode works on a split.** `--resident-experts` (the low-RAM mode) leaves out of the RAM copy the experts any
 card's cache holds. An adaptive swap copies the evicted expert back into RAM from the card that owns its layer. A RAM budget
-(`--resident-budget-gib`) works on a split as well ([UNSLOTH_Q4.md](UNSLOTH_Q4.md)). With `--pcie-frac 0 --adapt-every 0` the
+(`--resident-budget-gib`) works on a split as well ([UNSLOTH_Q4.md](../models/UNSLOTH_Q4.md)). With `--pcie-frac 0 --adapt-every 0` the
 split's greedy output is the same in either mode.
 
 **Under WDDM (Windows and WSL2)** only 8 GiB of the expert arena is pinned on a multi-GPU run; the rest streams through the
@@ -237,6 +237,7 @@ memory), and the last line shown is the engine's own reason.
 
 ## Limits
 
+- There is no fixed cap on the number of cards in a layer split: every card the runtime reports can be a stage. `auto` searches every placement only for two, three or four cards; with more it places the layers in proportion to each card's speed. Stage telemetry reports up to 16 stages.
 - Every card needs compute capability 7.5 (RTX 20 or newer), unless you opt into the CUDA 12 engine for older cards.
 - Works across cards: images (`--vision`), control vectors, KV streaming (`--kv-resident`) and mid-prompt checkpoints
   (`--prompt-cache-every`). Each card keeps its own part.
@@ -262,7 +263,7 @@ memory), and the last line shown is the engine's own reason.
   engine log is not the same statistic as the decode numbers beside it. Setup splits across two cards by itself; with two identical older cards
   on a slow workstation CPU, compare one card against the split and tell us in [#3930](https://github.com/Niko1221/Strata/pull/3930).
 - For several conversations at once, `--batch N --batch-groups G --trim-stage-weights` pipelines them through the cards
-  ([BATCHING.md](BATCHING.md)).
+  ([BATCHING.md](../tuning/BATCHING.md)).
 
 ## History / older measurements
 

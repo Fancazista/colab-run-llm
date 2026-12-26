@@ -16,8 +16,8 @@ Use the [current release](https://github.com/Niko1221/Strata/releases/latest). Y
 
 | System | What to install | Engine variant |
 | --- | --- | --- |
-| Linux | `Strata-0.2.29-linux-x86_64.AppImage` (it downloads the engine on first start), or `strata launch` | `linux-x86_64-hip-halo` |
-| Windows | `Strata-0.2.29-windows-x64-setup.exe` (it downloads the engine on first start), or `strata launch` | `windows-x86_64-hip-rdna3` |
+| Linux | `Strata-0.2.44-linux-x86_64.AppImage` (it downloads the engine on first start), or `strata launch` | `linux-x86_64-hip-halo` |
+| Windows | `Strata-0.2.44-windows-x64-setup.exe` (it downloads the engine on first start), or `strata launch` | `windows-x86_64-hip-rdna3` |
 
 Packaged engines carry the matching hipBLASLt tuning table for gfx1151 and select it on their own. Setup recognizes `gfx1151` and
 PCI ID `1002:1586`; other integrated Radeon chips have separate support limits. Unified memory is counted once. Setup does not
@@ -31,7 +31,7 @@ On Windows, [STRIX_HALO_WINDOWS.md](STRIX_HALO_WINDOWS.md) has the speeds measur
   and the memory plan use) counts what Linux can give back (`MemAvailable` less 6 GiB for the system; `STRATA_UMA_HEADROOM_GIB`
   changes the 6) for any integrated GPU on Linux, a DGX Spark included.
 - **gfx11 matrix cores.** The prompt attention, the block scorer, the prompt GEMMs and the prompt experts have WMMA kernels for
-  gfx1100 / 1101 / 1102 / 1103 / 1150 / 1151. A gfx11 part outside that list (gfx1152) takes the portable path.
+  gfx1100 / 1101 / 1102 / 1103 / 1150 / 1151 / 1152. A gfx11 part outside that list (gfx1153, ...) takes the portable path.
 - **The hipBLASLt table.** `terminal/tools/hip/gfx1151-hipblaslt-100401.txt` is for ROCm 7.14.1's hipBLASLt (`100401`), including the prompt
   shapes at `--prefill 16384`. Setup's own ROCm for gfx1151 (the 7.14.0a20260608 wheels, hipBLASLt 1.4.0) takes
   `terminal/tools/hip/gfx1151-hipblaslt-100400.txt`, calibrated against that library.
@@ -97,7 +97,7 @@ export STRATA_HIPBLASLT_TUNING=$PWD/tools/hip/gfx1151-hipblaslt-100401.txt
 The engine accepts a table only for the architecture and hipBLASLt version named on its second line
 (`STRATA_HIPBLASLT_TUNING_V1 gfx1151 100401`: ROCm 7.14.1) and says so at start-up (`prefill gemm: hipBLASLt tuning enabled (90 rows,
 gfx1151, version 100401)`). Then run `strata` with the same arguments as on any other card (the model packs, `--serve`, the settings
-of [DETAILS.md](DETAILS.md)). The numbers below used packs of the Unsloth UD-IQ4_XS or UD-Q4_K_XL GGUFs.
+of [DETAILS.md](../DETAILS.md)). The numbers below used packs of the Unsloth UD-IQ4_XS or UD-Q4_K_XL GGUFs.
 
 ## 4. What is on by default on gfx1151
 
@@ -158,7 +158,7 @@ measured there.
 | `STRATA_PF_F16=1` (gfx11 only) | Runs the covered prompt experts on the F16 matrix cores instead of the int8 ones. It rounds differently from the int8 kernels. |
 | `STRATA_REFILL_PARTS=1` (exact; HIP and CUDA, a GGUF read in place) | Refills the expert-cache slots a prompt borrowed straight from the GGUF mapping instead of through an assembled 4 MB copy per expert. Only gfx1151 has measured it. |
 | `--mtp-window 8192` | Not Strix-specific: the draft layer attends to the last 8,192 cells. |
-| `--spec`, `--lookup-chain`, `--mtp-q4` | See [DETAILS.md](DETAILS.md). |
+| `--spec`, `--lookup-chain`, `--mtp-q4` | See [DETAILS.md](../DETAILS.md). |
 
 ## 5b. The desktop, the RAM, and a discrete card beside the Strix Halo (Linux)
 
@@ -167,6 +167,9 @@ The Strix Halo chip usually draws your desktop, and its graphics memory is your 
 - **One memory, counted once.** The automatic expert cache size is the smaller of what the GPU reports free and what the OS reports
   available, less a reserve for the desktop (the larger of 8 GiB and 8% of the RAM; the start-up line says so when it changes the
   size). `STRATA_UMA_RESERVE_GIB=N` sets the reserve (`0` = nothing kept back). `--expert-cache N` is never changed.
+- **What comes after the cache is counted too.** On a GPU that shares the RAM, the automatic size also leaves room for what the
+  load allocates after the cache (the verify windows' capture and the prompt path), 2,560 MiB, measured on a Radeon 890M where it
+  was 2.4 to 2.5 GiB. `STRATA_UMA_LATE_MIB=N` sets it.
 - **A card of its own beside the chip** (for example a Radeon AI PRO R9700). That card is the recommended Main card and the chip
   stays Off in the card roles. If you name the chip in a layer split anyway (`--gpus 0,1`, or the config's `"gpu": [0, 1]`), the
   split runs as asked, the chip takes the first layers and never the last stage, the picture reader starts on the card of its own,

@@ -1,11 +1,11 @@
 # Set up Strata for a user
 
-Use this guide when a user asks an AI agent to install Strata (version 0.2.29). There are two release routes. Pick
+Use this guide when a user asks an AI agent to install Strata (version 0.2.44). There are two release routes. Pick
 one; do not start from a source checkout.
 
 - **The Terminal and `strata launch`** (below). This is the route for an agent that has a shell.
-- **The desktop app.** One installer per system: `Strata-0.2.29-windows-x64-setup.exe`,
-  `Strata-0.2.29-linux-x86_64.AppImage`, `Strata-0.2.28-macos-arm64.dmg`, from the
+- **The desktop app.** One installer per system: `Strata-0.2.44-windows-x64-setup.exe`,
+  `Strata-0.2.44-linux-x86_64.AppImage`, `Strata-0.2.44-macos-arm64.dmg`, from the
   [latest release](https://github.com/Niko1221/Strata/releases/latest). The Windows and Linux installers carry no
   engine: on first start the app shows the engine for the user's graphics card and downloads it, or installs a file the
   user already has ("I already have the file"). Details: [INSTALL.md](INSTALL.md).
@@ -16,7 +16,7 @@ Model availability, provider preference and API details are in [AI_REFERENCE.md]
 
 - Check OS, CPU architecture, graphics cards, driver, available RAM/VRAM and free disk space.
 - Use the [hardware guides](INSTALL.md#what-you-need). Linux and Windows packages are x86-64; Mac packages are
-  Apple Silicon and need macOS 15 or newer (on macOS 15 the Qwen engine reads prompts about 10x more slowly, see [MAC.md](MAC.md#limits-this-version)). Older GPUs, Intel Arc and low-memory machines have specific limits.
+  Apple Silicon and need macOS 15 or newer (on macOS 15 the Qwen engine reads prompts about 10x more slowly, see [MAC.md](backend/MAC.md#limits-this-version)). Older GPUs, Intel Arc and low-memory machines have specific limits.
 - Model support is separate from hardware support. <!-- cap:summary:qwen36 -->Qwen3.6-35B-A3B runs in the desktop app and in the Terminal. Hardware: NVIDIA on Windows; NVIDIA on Linux; AMD on Windows; AMD on Linux. Package present but not tested: NVIDIA DGX Spark. Does not run on: Intel Arc on Linux, Intel Arc on Windows, Apple silicon. Per-hardware limits and measurements: [CAPABILITIES.md](CAPABILITIES.md#qwen36).<!-- /cap -->
 - Check the **chosen pack's** memory and disk needs. Do not reuse a Flash-Next estimate for every family.
   Unified memory is one pool, not RAM plus VRAM. A completed download does not establish that a model can run.
@@ -61,7 +61,7 @@ can differ. Gyro is a memory-saving fallback, currently slower, not a general sp
 | Unsloth Qwen3.6 | `--family qwen36 --model UD-Q4_K_XL` |
 
 These are choices, not an instruction to install every row. The full list and memory estimates are in
-[MODELS.md](MODELS.md). For example, inspect the ISTA-DASLab Q2_0 plan:
+[MODELS.md](models/MODELS.md). For example, inspect the ISTA-DASLab Q2_0 plan:
 
 ```sh
 strata launch --family qwen --model q2_0 --context 32k --plan --output json
@@ -69,7 +69,7 @@ strata launch --family qwen --model q2_0 --context 32k --plan --output json
 
 Check the resolved family, model, storage folder, context, picture reader and missing downloads. If the plan names
 an unavailable backend, do not continue as though compatibility were confirmed. Intel Arc has a released Linux
-engine, but model preparation still has special requirements: [INTEL_ARC.md](INTEL_ARC.md).
+engine, but model preparation still has special requirements: [INTEL_ARC.md](backend/INTEL_ARC.md).
 
 ## 4. Start it
 

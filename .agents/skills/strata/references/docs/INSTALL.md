@@ -1,6 +1,6 @@
 # Install Strata
 
-This page is for anyone installing or updating Strata (version 0.2.29). Use the **desktop app** for a graphical
+This page is for anyone installing or updating Strata (version 0.2.44). Use the **desktop app** for a graphical
 interface, or the **Terminal** for `strata launch` and coding tools. Both use released engine packages. A normal
 install does not need a source checkout or a startup `.bat` file.
 
@@ -18,15 +18,15 @@ install does not need a source checkout or a startup `.bat` file.
 
 | Computer | Guide |
 | --- | --- |
-| Windows 10/11 or Linux x86-64 with an NVIDIA RTX GPU | Use the app or the Terminal. The engine for your card is downloaded for you. [Older NVIDIA cards](OLDER_GPUS.md) use the CUDA 12 engine. |
-| Windows or Linux x86-64 with a supported AMD Radeon | [AMD guide](AMD_HIP.md), including the card-to-package table. |
-| Linux x86-64 with Intel Arc | [Intel Arc guide](INTEL_ARC.md); install the driver/compute runtime and check model preparation requirements |
-| Apple Silicon Mac, macOS 15 or newer | [Mac guide](MAC.md). macOS 15 is supported; on it the Qwen engine reads prompts more slowly (about 10x on our measurement) because a macOS 26 feature is off. Intel Macs are not supported by the Mac package. |
-| AMD Ryzen AI Max / Strix Halo | [Strix Halo guide](STRIX_HALO.md) |
-| NVIDIA DGX Spark (Linux ARM64) | [DGX Spark guide](DGX_SPARK_LINUX.md). Use the Terminal; there is no desktop app for ARM64 Linux. |
+| Windows 10/11 or Linux x86-64 with an NVIDIA RTX GPU | Use the app or the Terminal. The engine for your card is downloaded for you. [Older NVIDIA cards](backend/OLDER_GPUS.md) use the CUDA 12 engine. |
+| Windows or Linux x86-64 with a supported AMD Radeon | [AMD guide](backend/AMD_HIP.md), including the card-to-package table. |
+| Linux x86-64 with Intel Arc | [Intel Arc guide](backend/INTEL_ARC.md); install the driver/compute runtime and check model preparation requirements |
+| Apple Silicon Mac, macOS 15 or newer | [Mac guide](backend/MAC.md). macOS 15 is supported; on it the Qwen engine reads prompts more slowly (about 10x on our measurement) because a macOS 26 feature is off. Intel Macs are not supported by the Mac package. |
+| AMD Ryzen AI Max / Strix Halo | [Strix Halo guide](backend/STRIX_HALO.md) |
+| NVIDIA DGX Spark (Linux ARM64) | [DGX Spark guide](backend/DGX_SPARK_LINUX.md). Use the Terminal; there is no desktop app for ARM64 Linux. |
 
 Memory and disk needs depend on the **model, quantization, context and enabled features**. Check
-[which model fits](MODELS.md#pick-by-memory); download size is not the same as RAM use. Unified memory counts once.
+[which model fits](models/MODELS.md#pick-by-memory); download size is not the same as RAM use. Unified memory counts once.
 Use an SSD and leave room for helper files and model preparation. The Terminal's `--plan` prints what is missing.
 
 Install a graphics driver that supports the package you choose. CUDA 13 packages require NVIDIA driver 580 or newer;
@@ -37,10 +37,10 @@ hardware drivers. Models and updates need an internet connection to download.
 
 1. Open the [latest release](https://github.com/Niko1221/Strata/releases/latest).
 2. Download the one installer for your system. There is one per system, not one per graphics card:
-   - **Windows:** run `Strata-0.2.29-windows-x64-setup.exe`. It installs for your user and needs no administrator rights.
-   - **Linux:** make `Strata-0.2.29-linux-x86_64.AppImage` executable, then open it. If FUSE is unavailable, run the
+   - **Windows:** run `Strata-0.2.44-windows-x64-setup.exe`. It installs for your user and needs no administrator rights.
+   - **Linux:** make `Strata-0.2.44-linux-x86_64.AppImage` executable, then open it. If FUSE is unavailable, run the
      downloaded file with `--appimage-extract-and-run`. [Linux help](TROUBLESHOOTING.md).
-   - **Mac:** open `Strata-0.2.28-macos-arm64.dmg`, drag Strata into Applications, then open it. [Mac help](MAC.md).
+   - **Mac:** open `Strata-0.2.44-macos-arm64.dmg`, drag Strata into Applications, then open it. [Mac help](backend/MAC.md).
 3. On Windows and Linux the installer has no engine inside. On first start the app shows the engine for your
    graphics card with its size and one **Download** button, with progress and resume. If you already downloaded the
    engine file, choose **I already have the file** and it installs without internet. The Mac file keeps its small
@@ -49,7 +49,7 @@ hardware drivers. Models and updates need an internet connection to download.
 
 The `strata-engine-…` and `strata-control-…` archives on the release page are components, not installers. The
 installer is the same file for a first install and for an update. There is no Intel desktop installer yet; Intel Arc
-runs on Linux only, through the [Terminal](INTEL_ARC.md).
+runs on Linux only, through the [Terminal](backend/INTEL_ARC.md).
 
 The first launch can take time to check and prepare large model files. Watch its progress and logs; there is no fixed
 startup time for every model or computer. Closing the desktop app stops its managed engine.
@@ -142,10 +142,16 @@ folders from earlier installs. Use the path shown by the app or `strata models l
 `--data-dir` changes where new downloads go; it does not move existing models unless you add `--move-data`.
 See [model discovery](TERMINAL_LAUNCH.md#models-you-already-have).
 
+## Older CPUs
+
+Prebuilt x86-64 Strata engines require **AVX2, FMA, and F16C** for CPU expert kernels (Intel Haswell / 4th-gen Core 2013 or newer, AMD Excavator / Zen 2017 or newer). Older x86-64 processors (such as Intel Ivy Bridge / Xeon E5 v2, Sandy Bridge, or Nehalem) will exit at engine startup with an ISA error.
+
+Running on older CPUs is **experimental and substantially slower**. If you want to test on a pre-AVX2 CPU, build from a [source checkout](SOURCE_INSTALL.md) and pass `STRATA_ISA_FLOOR` (for example `STRATA_ISA_FLOOR=avx` or `STRATA_ISA_FLOOR=sse41`) so CMake compiles the CPU kernels for your processor's instruction set.
+
 ## More options
 
 - [Docker](DOCKER.md)
 - [Build or run from a source checkout](SOURCE_INSTALL.md)
-- [Multiple GPUs](MULTI_GPU.md)
+- [Multiple GPUs](backend/MULTI_GPU.md)
 - [Troubleshooting and logs](TROUBLESHOOTING.md)
-- [Model compatibility](MODELS.md)
+- [Model compatibility](models/MODELS.md)

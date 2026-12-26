@@ -1,12 +1,12 @@
 # Install and build from a source checkout
 
 Use this guide to work on Strata's code or maintain a source-based installation. It is for developers.
-To just use Strata (version 0.2.29), install the [desktop app or the Terminal](INSTALL.md). Installed apps do not use `START-HERE.bat`.
+To just use Strata (version 0.2.44), install the [desktop app or the Terminal](INSTALL.md). Installed apps do not use `START-HERE.bat`.
 
 The repository includes `START-HERE.bat`, `UPDATE.bat` and `setup.sh`. (`SETUP.bat` and `update.sh` went away with the 0.2.16 folder
 layout: `START-HERE.bat --setup` and `./setup.sh --setup` do what `SETUP.bat` did, `START-HERE.bat --update` and `./setup.sh --update` what `update.sh` did.)
 Run them from a cloned or extracted **source folder**. They may install dependencies, prepare model files and
-acquire or build an engine. Check [model requirements](MODELS.md) before downloading.
+acquire or build an engine. Check [model requirements](models/MODELS.md) before downloading.
 
 ## Quick start
 
@@ -85,7 +85,7 @@ cmake --build build --target strata -j8
 `120` (RTX 50), or a list such as `"86;120"`. Without the option the build is for RTX 50 only and the configure step says so.
 
 Run against the resulting binary and the matching model config. Use the build instructions for
-[HIP](AMD_HIP.md), [SYCL](INTEL_ARC.md) or [Metal](MAC.md) when changing those backends.
+[HIP](backend/AMD_HIP.md), [SYCL](backend/INTEL_ARC.md) or [Metal](backend/MAC.md) when changing those backends.
 Follow [contribution validation requirements](../.github/CONTRIBUTING.md) before requesting review.
 
 For the Terminal monitor from a checkout:
@@ -97,24 +97,24 @@ STRATA_PYTHON="$PWD/.venv/bin/python3" terminal/bin/strata monitor --url http://
 
 ## From source: Mac
 
-Use an Apple Silicon Mac with macOS 15 or newer (on macOS 15 the Qwen engine reads prompts about 10x more slowly than on macOS 26; see [MAC.md](MAC.md#limits-this-version)). Install Apple's Command Line Tools once:
+Use an Apple Silicon Mac with macOS 15 or newer (on macOS 15 the Qwen engine reads prompts about 10x more slowly than on macOS 26; see [MAC.md](backend/MAC.md#limits-this-version)). Install Apple's Command Line Tools once:
 
 ```bash
 xcode-select --install
 ```
 
 Then run `./setup.sh` in the source folder. macOS uses its own setup implementation and builds the Metal engine;
-its options and model preparation differ from Windows/Linux. Read [MAC.md](MAC.md#install) and
+its options and model preparation differ from Windows/Linux. Read [MAC.md](backend/MAC.md#install) and
 `./setup.sh --help`. The released app and Terminal do not require a compiler.
 
 ## AMD cards
 
 Use `START-HERE.bat` on Windows or `./setup.sh` on Linux. Source setup detects supported Radeon cards;
 `--backend hip` selects HIP explicitly on a mixed-vendor PC. Build dependencies, architecture support and
-measurements are in [AMD_HIP.md](AMD_HIP.md). Ryzen AI Max uses the [Strix Halo guide](STRIX_HALO.md).
+measurements are in [AMD_HIP.md](backend/AMD_HIP.md). Ryzen AI Max uses the [Strix Halo guide](backend/STRIX_HALO.md).
 
 Do not assume every AMD card, quantization or feature has been validated. Follow the exact backend guide.
-Intel Arc is a separate Linux SYCL path with its own [model preparation instructions](INTEL_ARC.md).
+Intel Arc is a separate Linux SYCL path with its own [model preparation instructions](backend/INTEL_ARC.md).
 
 ## Two or three cards
 
@@ -125,7 +125,7 @@ Source setup uses `--gpus` to select multiple cards of the same supported backen
 ```
 
 Windows equivalent: `START-HERE.bat --gpus 0,1`. The installed Terminal instead uses
-`strata launch --gpu 0,1`. Main/Helper roles, memory limits and measurements are in [MULTI_GPU.md](MULTI_GPU.md).
+`strata launch --gpu 0,1`. Main/Helper roles, memory limits and measurements are in [MULTI_GPU.md](backend/MULTI_GPU.md).
 Several cards are not always faster than one; measure the workload you care about.
 
 ## Docker (Linux)
@@ -137,7 +137,7 @@ A container is a separate installation route. Intel model preparation and host d
 
 Ready-made x86 engines require AVX2. Source setup can build experimental AVX or SSE4.2 paths on older CPUs;
 this does not make every model pack compatible. Q2_0's CPU requirements differ from the i-quants.
-See the [CPU and build notes](DETAILS.md) and [older GPU guide](OLDER_GPUS.md) for the relevant hardware.
+See the [CPU and build notes](DETAILS.md) and [older GPU guide](backend/OLDER_GPUS.md) for the relevant hardware.
 Record the actual CPU, compiler, model and validation results when reporting an experimental build.
 
 ### Using an engine you built with `strata launch`

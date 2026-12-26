@@ -28,7 +28,7 @@ strata launch --family qwen36 --model ud-q4_k_xl --vision on --parallel 2
 The vision encoder is Unsloth's `mmproj-F16.gguf` (0.9 GB, pinned revision, SHA-256 checked by setup): a 27-layer ViT
 with a 2x2 merger, the same projector family as the Flash-Next models' (`qwen3vl_merger`; only its output width
 differs: 2048 here, 2560 there). Strata runs it with the same helper (`strata-vision`), so the
-encoder choices are the Flash-Next ones ([Images](DETAILS.md#images-vision)).
+encoder choices are the Flash-Next ones ([Images](../DETAILS.md#images-vision)).
 
 Pictures are on by default, by the same rule as for every model on NVIDIA and AMD cards:
 
@@ -58,7 +58,7 @@ picture). A different picture starts that conversation again.
 `"parallel": N` in the model's config (`strata-qwen36-<size>.json`) or `--parallel N` makes the engine keep N
 conversations open (`--batch N`, up to 8) and decode them together. Every window carries one token of each
 conversation, so the dense weights, the head and every routed expert that conversations share are read once for all of
-them. The server speaks the same engine protocol as for Flash-Next ([BATCHING.md](BATCHING.md)).
+them. The server speaks the same engine protocol as for Flash-Next ([BATCHING.md](../tuning/BATCHING.md)).
 
 A new request waits only for the read of its own prompt, which runs between the decode windows of the others. A
 conversation continues in the slot that holds its start, or the engine copies the longer held start from another slot.

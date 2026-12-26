@@ -1,7 +1,7 @@
 # OrcaRouter IQ3_XXS compatibility
 
 This page is for people who want to run `orcarouter/Qwen3.8-Flash-Next-Uncensored-GGUF` (**IQ3_XXS**, two shards,
-85.20 GB) with Strata. It is a manual conversion workflow from a [source checkout](SOURCE_INSTALL.md). OrcaRouter is
+85.20 GB) with Strata. It is a manual conversion workflow from a [source checkout](../SOURCE_INSTALL.md). OrcaRouter is
 not an installer menu entry, and there is no `--family orca` command.
 
 ## Quick start

@@ -10,7 +10,7 @@ results from other cards are community reports. The Mac build has no Intel engin
 
 ## Quick start
 
-Install the [Terminal](INSTALL.md#the-terminal), then point `strata launch` at the folder that holds the model's `.gguf` files
+Install the [Terminal](../INSTALL.md#the-terminal), then point `strata launch` at the folder that holds the model's `.gguf` files
 (the Qwen3.8-Flash-Next files from ISTA-DASLab, for example IQ3_S or IQ2_XS):
 
 ```sh
@@ -39,8 +39,8 @@ group (`strata doctor` says so). It was tested on an Arc A750 and, in 0.2.10, on
 The source and container workflow ([INTEL.md](INTEL.md#setup)) still exists for building the engine yourself; the Terminal does not need it.
 
 Docker: the ready-made image is `ghcr.io/niko1221/strata:0.2.3-sycl`, published only for a release that carries a Linux Intel
-engine package. Otherwise [build the image yourself](DOCKER.md#build-it-yourself). The image needs prepared model files
-([Docker: Intel Arc](DOCKER.md#intel-arc)).
+engine package. Otherwise [build the image yourself](../DOCKER.md#build-it-yourself). The image needs prepared model files
+([Docker: Intel Arc](../DOCKER.md#intel-arc)).
 
 ## What you need
 
@@ -237,6 +237,15 @@ Running on Windows:
     - **Opt-in `--turbo` (`dflash2`):** `2,536.7 tok/s` prompt / `198.9 tok/s` gen at 4K; `2,335.4` (`2,306.0` prose) / `188.1 tok/s` prose (`118.1` synthetic) at 32K; `2,315.9` / `202.2 tok/s` at 64K; `2,035.7` (`1,977.6` prose) / `186.2 tok/s` prose (`92.5` synthetic) at 128K (`20.86 GiB` peak VRAM, `10.3 GiB` free headroom, `0.08 GiB` shared).
 
 Note: `windows-x86_64-sycl` packages both `strata-engine.exe` (`tools/packaging/build_sycl_windows.py`) and `strata-inkling.exe` natively on Windows 11 without Docker or WSL2. WSL2 with an Arc was also used by an earlier Linux tester, though Linux `setup_intel.py` cannot read `/sys/class/drm` inside WSL2.
+
+### Qwen4-35B-A3B (`strata-q4-lite`) on Windows
+
+The Windows SYCL package of the Qwen4 engine is compiled ahead of time, with no SPIR-V fallback, so it only starts on a card it was
+built for. The 0.1.78 package covers `bmg-g31` (Arc Pro B70 / B65), the cards the maintainers test on. From 0.1.79 the package also
+carries `bmg-g21` (B580 / B570 / B50 / B60): the engine already ran AOT `bmg-g21` on real G21 hardware under Linux (the two B60 rows
+below), and the Windows enablement is community-contributed and **not yet measured on a G21 card on Windows** - first B580 reports
+are welcome under [Reporting a problem](#reporting-a-problem). A-series cards stay on the 0.1.74 package; a card the package does
+not name is never offered it.
 
 ## Reporting a problem
 

@@ -1,16 +1,16 @@
 ---
 name: strata
-description: Use when configuring, installing, benchmarking, or troubleshooting Strata (niko1221/strata) — including strata launch, engine binary CLI flags, model families and quantizations (Qwen3.8-Flash-Next, Qwen3.6-35B-A3B, Qwen4-35B, DeepSeek, Inkling, Ling32, HY4-Flash, ISTA-DASLab, Unsloth, Gyro, NVFP4), STRATA_* engine env vars, VRAM/RAM/SSD memory tiering, KV cache, batching, multi-GPU, older GPUs (V100/SM70, Pascal), CUDA/HIP/SYCL/Metal backends, or OpenAI/Anthropic API serving.
+description: Use when configuring, installing, benchmarking, or troubleshooting Strata (niko1221/strata) — including strata launch, engine binary CLI flags, model families and quantizations (Qwen3.8-Flash-Next, Qwen3.6-35B-A3B, Qwen4-35B, DeepSeek-V4.1-Flash, Muse-Glimmer-1.5, NemoChonk-Nano-95B, Inkling, Ling32, Hy4.1-Flash, ISTA-DASLab, Unsloth, Gyro, NVFP4), STRATA_* engine env vars, VRAM/RAM/SSD memory tiering, KV cache, batching, multi-GPU, older GPUs (V100/SM70, Pascal), CUDA/HIP/SYCL/Metal backends, or OpenAI/Anthropic API serving.
 ---
 
 # Strata Complete Reference
 
-Complete offline mirror of `niko1221/strata` documentation and CLI/settings definitions (pinned to upstream commit `7db50583baa0cb355bcb156cd51651260c771546`). Contains 73 curated docs organized by topic, all **284** engine binary CLI flags extracted from `engine/src/*/*_main*.cpp`, all **82** `strata launch` + **265** `strata` CLI flags + **50** launcher settings extracted from `terminal/strata_cli/`, and all **1,139** active `STRATA_*` environment variables (`default`, `opt-in`, `rollback`) extracted from `terminal/data/settings-register.json`.
+Complete offline mirror of `niko1221/strata` documentation and CLI/settings definitions (pinned to upstream commit `464a7bde8c67caf98a65a971fa8bc9856720941c`, tag `v0.2.44`). Contains 73 curated docs + 2 data JSONs (`data/capabilities.json`, `data/release.json`), all **377** engine binary CLI flags extracted from primary `engine/src/*/*_main*.cpp` entrypoints, all **84** `strata launch` + **265** `strata` CLI flags + **72** launcher settings extracted from `terminal/strata_cli/` and `terminal/data/settings-register.json`, and all **1,399** active `STRATA_*` environment variables (`default`, `opt-in`, `rollback`).
 
 ## Core Rule: Verify Against Local References
 
 **Never guess a CLI flag, `STRATA_*` env var, model family selector, provider preference, default value, or hardware limit from memory.**
-Strata evolves rapidly across multiple engine binaries (`concurrent`, `q36`, `q4lite`, `inkling2`, `ling32`, `hy4flash`) and hardware backends (NVIDIA CUDA, AMD HIP, Intel Arc SYCL, Apple Metal). Always grep `references/cli-flags-terminal.md`, `references/cli-flags-engine.md`, or `references/env-vars-complete.md` — or open the specific topic file in `references/docs/` — before answering, sizing a model, or writing a launch command.
+Strata evolves rapidly across multiple engine binaries (`concurrent`, `q36`, `q4lite`, `inkling2`, `ling32`, `hy4flash`, `dsv41`, `glimmer`, `nemochonk`) and hardware backends (NVIDIA CUDA, AMD HIP, Intel Arc SYCL, Apple Metal). Always grep `references/cli-flags-terminal.md`, `references/cli-flags-engine.md`, or `references/env-vars-complete.md` — or open the specific topic file in `references/docs/` — before answering, sizing a model, or writing a launch command.
 
 ## Quick Reference Router
 
@@ -40,10 +40,11 @@ Strata evolves rapidly across multiple engine binaries (`concurrent`, `q36`, `q4
 ## Complete Reference Directory
 
 ### 1. Source-Extracted CLI & Env Var References (`references/`)
-- `references/cli-flags-terminal.md` — All 82 `strata launch` flags, 50 `launch_settings` register entries, and 265 top-level `strata` CLI flags extracted from `terminal/strata_cli/`.
-- `references/cli-flags-engine.md` — All 284 direct engine binary CLI flags mapped to their engine binaries (`concurrent`, `q36`, `q4lite`, `inkling2`, `ling32`, `hy4flash`).
-- `references/env-vars-complete.md` — All 1,139 active `STRATA_*` env vars (`default`, `opt-in`, `rollback`) with type, default, status, backends, doc mentions, and notes.
+- `references/cli-flags-terminal.md` — All 84 `strata launch` flags, 72 `launch_settings` register entries, and 265 top-level `strata` CLI flags extracted from `terminal/strata_cli/`.
+- `references/cli-flags-engine.md` — All 377 direct engine binary CLI flags mapped to their primary engine binaries (`concurrent`, `dsv41`, `glimmer`, `hy4flash`, `inkling2`, `ling32`, `nemochonk`, `q36`, `q4lite`). Excludes the 13 static passthrough table entries in `q4lite/q4_main.cpp:135-138`.
+- `references/env-vars-complete.md` — All 1,399 active `STRATA_*` env vars (`default`, `opt-in`, `rollback`) with type, default, status, backends, doc mentions, and notes.
 - `references/README.md` — Upstream project overview and quickstart.
+- `scripts/extract_strata.py` — Deterministic extractor (`--check` supported). Always pin refreshes to the latest tagged `Niko1221/Strata` release (currently `v0.2.44` / `464a7bde8c67caf98a65a971fa8bc9856720941c`), not un-tagged `main` commits.
 
 ### 2. Core Guides & Setup (`references/docs/`)
 - `AI_REFERENCE.md` — Authoritative facts: model families, provider preference (`ISTA-DASLab` → `Unsloth` → `Gyro` → others), family selectors, API base URLs, and `strata connect` adapters.
@@ -56,7 +57,7 @@ Strata evolves rapidly across multiple engine binaries (`concurrent`, `q36`, `q4
 
 ### 3. Models & Quantizations (`references/docs/models/`)
 - `MODELS.md` & `QUANTS.md` — Model catalog, memory/disk planning rules (`#will-it-fit`), and quantization tradeoffs.
-- `QWEN36.md`, `QWEN4_35B.md`, `DEEPSEEK41.md`, `DEEPSEEK_MAC.md`, `HY4_FLASH.md` — Model family guides.
+- `QWEN36.md`, `QWEN4_35B.md`, `DEEPSEEK41.md`, `DEEPSEEK_MAC.md`, `HY4_FLASH.md`, `NEMOCHONK.md` — Model family guides.
 - `GYRO.md`, `NVFP4.md`, `ORCA.md`, `ORCA_Q4_K_S.md`, `UNSLOTH_Q4.md`, `UNSLOTH_Q6.md` — Provider and quantization pack guides.
 - `INKLING_KV.md`, `INKLING_SM120.md`, `INKLING_TURBO.md` — Inkling KV cache, SM120, and Turbo specifics.
 
@@ -86,3 +87,4 @@ Strata evolves rapidly across multiple engine binaries (`concurrent`, `q36`, `q4
 - **Double-counting unified memory or confusing download vs runtime footprint**: RAM, VRAM, unified memory, download size, and temporary conversion space are distinct; check `references/docs/models/MODELS.md#will-it-fit`.
 - **Using wrong Anthropic vs OpenAI base URLs**: Default local server is `http://127.0.0.1:8080` — OpenAI endpoints use base `http://127.0.0.1:8080/v1` (`/v1/chat/completions`, `/v1/responses`), while Anthropic Messages uses base `http://127.0.0.1:8080` (`POST /v1/messages`).
 - **Assuming `conversation_cache` uses VRAM or has a Qwen4 CLI flag**: `conversation_cache` sits in host RAM, sized by `STRATA_PLE_AUTO_RAM`, not VRAM. The `--conversation-cache-*` CLI flags exist only on `inkling2` and `hy4flash`, not `qwen4`. Reducing it does not free VRAM for evicted experts.
+- **Assuming Hy4-Flash is still `.strata`-first or missing new `v0.2.44` families**: `hy4-flash` now defaults to Tencent `Hy4.1-Flash` AngelSlim GGUFs (legacy local `Hy4.0 .strata` packs stay read-only). `v0.2.44` also adds `glimmer` (`meta-models/Muse-Glimmer-1.5-30B`), `nemochonk` (`mistralai/NemoChonk-Nano-95B-A7B-Preview`), and `deepseek41` (`deepseek-ai/DeepSeek-V4.1-Flash-1214`), plus `--vision-mode` and `--vram-reserve-mib` on `strata launch`. Upstream has no `mistral5` or `glm5next` family selector (Mistral 5 / NemoChonk is keyed under `nemochonk`).

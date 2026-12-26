@@ -4,7 +4,7 @@ This page is for people who want Strata's server to make images through `POST /v
 images API. It is optional, off unless you ask for it, and separate from reading pictures in chat (for that, use
 `strata launch --vision on` with a supported model and reader).
 
-It needs a [source checkout](SOURCE_INSTALL.md) and build tools. The steps below are not part of a normal app install.
+It needs a [source checkout](../SOURCE_INSTALL.md) and build tools. The steps below are not part of a normal app install.
 
 The model is [Qwen-Image-2.1-Turbo](https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo) (8 steps, CFG 1) in
 [Unsloth's GGUF quants](https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF), run by

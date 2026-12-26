@@ -1,9 +1,9 @@
 # Older GPUs (experimental)
 
 This page is for people with an NVIDIA card older than the RTX 20 series, an older AMD card, or a Turing card they want to tune.
-For a normal install use the app installer for your hardware or the [Terminal](INSTALL.md#the-terminal). Pascal and Volta use the
+For a normal install use the app installer for your hardware or the [Terminal](../INSTALL.md#the-terminal). Pascal and Volta use the
 CUDA 12 engine package. The `--cuda`, `--gpus`, `START-HERE.bat` and `UPDATE.bat` examples below are
-[source-setup](SOURCE_INSTALL.md) options, not Terminal launch flags.
+[source-setup](../SOURCE_INSTALL.md) options, not Terminal launch flags.
 
 Strata's supported cards are NVIDIA RTX 20 / 30 / 40 / 50 and the AMD cards in [AMD_HIP.md](AMD_HIP.md). The cards below run
 through opt-in, experimental paths that community members wrote and measured. The maintainers own one of these cards, a Tesla
@@ -70,7 +70,7 @@ choice is made per model, by the oldest card that model runs on:
 - A card is Pascal or Volta: the CUDA 12 engine. Setup says so (`CUDA 12: sm_70 is older than CUDA 13 supports ...`).
 
 Release builds deliver engine components through the signed feed (`strata update`). For a source checkout, `--build` compiles with
-a CUDA 12.x toolkit ([source installation](SOURCE_INSTALL.md)).
+a CUDA 12.x toolkit ([source installation](../SOURCE_INSTALL.md)).
 
 ### Opting in
 
@@ -89,7 +89,7 @@ Setting the model up again chooses again (add `--cuda 12` to keep a forced choic
 start (`--gpus`) moves that model to the CUDA 12 engine.
 
 `--cuda 12` is also the way to run Strata with an NVIDIA driver older than 580. The oldest driver the CUDA 12 engine runs on is the
-`min_driver` of its package (575.51 or newer at the moment, as in the Docker `cuda12` image, [DOCKER.md](DOCKER.md)). Setup reads it from
+`min_driver` of its package (575.51 or newer at the moment, as in the Docker `cuda12` image, [DOCKER.md](../DOCKER.md)). Setup reads it from
 the installed package or the signed update feed and says it in the "driver too old" stop; `strata update` enforces the same number. NVIDIA's
 own table lets CUDA 12 programs start on older drivers (525 on Linux, 527 on Windows), but the packages are built with CUDA 12.9 and were
 not tested on such drivers, so Strata does not promise that range.
@@ -115,7 +115,7 @@ cmake --build build-cuda12 --target strata -j
 ```
 
 Setup does the same when it compiles: it looks for the newest CUDA 12.x toolkit. `STRATA_NVCC=<path to nvcc>` picks one. On
-glibc 2.43 use 12.8 ([TROUBLESHOOTING.md](TROUBLESHOOTING.md)). On GCC 12.3 with nvcc (openEuler 24.03, CUDA 12.8) one report
+glibc 2.43 use 12.8 ([TROUBLESHOOTING.md](../TROUBLESHOOTING.md)). On GCC 12.3 with nvcc (openEuler 24.03, CUDA 12.8) one report
 needed `-D_BITS_OPT_RANDOM_H` added to the host flags (#1074, not reproduced here).
 
 ### What the flag changes
@@ -150,7 +150,7 @@ On a Tesla P100 the engine turns on seven switches that change only how the work
 same: `STRATA_ADAPT_NOWAIT=1`, `STRATA_ADAPT_LAG=2`, `STRATA_SIDE_MIXER=2`, `STRATA_FUSE_WAIT=2`, `STRATA_B6_MMVQ_ROWS=1`,
 `STRATA_FUSE_DECODE=1` and `STRATA_GR_UP75=1`. `STRATA_SM60_PERF=0` turns the whole set off, and a switch you set yourself, to
 any value, is kept. The set is used when every visible card has compute capability 6.0. The full list and per-switch results are
-in [DETAILS.md](DETAILS.md#rtx-30-series-sm_86-and-tesla-p100-sm_60-bitwise-decode-switches-on-by-default).
+in [DETAILS.md](../DETAILS.md#rtx-30-series-sm_86-and-tesla-p100-sm_60-bitwise-decode-switches-on-by-default).
 
 ## Pascal GP100: a Q8_0 decode kernel (opt-in)
 
@@ -181,14 +181,14 @@ GP100 (P100, PH402) is the one Pascal chip without `__dp4a`. Its dense projectio
   chunk's attention at 43.3 -> 30.8 ms per QSA layer at 26K context on one GP100 die, and 2-3% less time on 8K-150K token prompts
   on four dies; we have not measured it here, and nobody has measured compute capability 6.1. `qsa_pattn_parity` (built with the
   tests in this build) checks the bytes on random data.
-- **`STRATA_SELECT_LONG=1`** (decode, CUDA build with `STRATA_EXPERIMENTAL_SM60`, compute capability 6.x by default): past
+- **`STRATA_SELECT_LONG=1`** (decode, any CUDA build; its two halves are on by default on compute capability 6.x): past
   `STRATA_SELECT_LONG_AT` cells (default 65,536) a decode window's QSA select runs a top-k over several CTAs a query (six kernels)
   and a decode block scorer without warp shuffles, in place of one CTA a query. They return the same ids and the same score bits
   (`qsa_select_long_parity` checks this on random data). Each costs a few more kernels a call, which only a long context pays
   back, so the verifier keeps a second set of window graphs for it: expect some more VRAM for graphs, and nothing changes below
   the threshold. `STRATA_TOPK_MULTI=0` and `STRATA_SCORES_DX=0` turn one half off. The author measured, on four GP100 dies with
   every expert resident and `--pipeline-windows 3`, 51.0 -> 52.5 tok/s (+2.9%) decoding 400 tokens at 115K context, and no change
-  below 64K; we have not measured it. A build without the sm_6x kernels ignores the switch with a warning.
+  below 64K; we have not measured it. A HIP build, which has no such kernels, ignores the switch with a warning.
 
 None of these changes is measured on compute capability 6.1, which has `__dp4a`. Two practical notes for GP100 cards: the default
 application clock is 759 MHz and a layer split leaves each die idle most of a window, so lock the clocks
@@ -272,7 +272,7 @@ Profiling switches: `STRATA_PREFILL_TIMING=1`, `STRATA_DECODE_TIMING=1`, `STRATA
 
 ## Quadro RTX 8000 and other Turing cards
 
-Turing (sm_75) has FP16 tensor cores but no native BF16 or TF32 tensor cores. Two existing, opt-in switches are worth comparing
+Turing (sm_75) has FP16 tensor cores but no native BF16 or TF32 tensor cores. Three existing, opt-in switches are worth comparing
 on your own workload:
 
 - `STRATA_BF16_TC=1` converts BF16 projection operands to FP16 and uses FP16 tensor cores with FP32 accumulation. Default on sm_75
@@ -280,6 +280,8 @@ on your own workload:
   differently.
 - `STRATA_SELECT_SIMT=1` uses the tiled FP32 QSA block scorer on the pre-sm_80 CUDA path instead of the warp scorer. `=0` keeps
   the warp scorer. It does not enable TF32 and its summation order differs.
+- `STRATA_Q8_V70=1` runs the dense Q8_0 GEMV of 2-4 columns (speculative decoding's verify windows) with its block loop
+  unrolled, as on a V100 ([NVIDIA_V100.md](NVIDIA_V100.md)). Bitwise the default kernel. Not taken with `STRATA_TSUM=1`.
 
 Set the variables before starting the engine, or in the model config's `env` object, then restart. Merge these fields into the
 existing config; this is not a complete run config:
@@ -312,7 +314,7 @@ Setup does not build these. Build by hand and run `terminal/serve/server.py` wit
 ## Reports welcome
 
 These paths stay experimental until more people run them. A report with the card, the driver or ROCm version, the model and the
-engine log (`strata-<model>.log`) in an issue helps. [COMMUNITY_BENCHMARKS.md](COMMUNITY_BENCHMARKS.md) has the format.
+engine log (`strata-<model>.log`) in an issue helps. [COMMUNITY_BENCHMARKS.md](../COMMUNITY_BENCHMARKS.md) has the format.
 
 ## History / older measurements
 

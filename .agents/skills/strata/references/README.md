@@ -51,12 +51,12 @@ Every pack starts on a 6 GiB graphics card or a Mac with 16 GiB, and runs faster
 
 | Provider | Choices |
 | --- | --- |
-| **ISTA-DASLab · recommended** | Q2\_0, IQ2\_XS, IQ3\_XXS, IQ3\_S. [Coder: IQ1\_M](docs/MODELS.md#coder) for coding. |
+| **ISTA-DASLab · recommended** | Q2\_0, IQ2\_XS, IQ3\_XXS, IQ3\_S. [Coder: IQ1\_M](docs/models/MODELS.md#coder) for coding. |
 | **Unsloth** | UD-IQ4\_XS, UD-Q4\_K\_XL, UD-Q5\_K\_XL, UD-Q6\_K\_XL, Q8\_0 |
 | **Gyro · agentionai** | [Gyro-S, Gyro-M](https://huggingface.co/agentionai/Qwen3.8-Flash-Next-Gyro-GGUF). Lower memory use but slower. |
-| **Other options** | [Swift 1.5](docs/MODELS.md#swift-15), [NVFP4](docs/NVFP4.md), [OrcaRouter](docs/ORCA.md) |
+| **Other options** | [Swift 1.5](docs/models/MODELS.md#swift-15), [NVFP4](docs/models/NVFP4.md), [OrcaRouter](docs/models/ORCA.md) |
 
-[Compare sizes, memory needs and compatibility](docs/MODELS.md).
+[Compare sizes, memory needs and compatibility](docs/models/MODELS.md).
 
 </details>
 
@@ -82,7 +82,7 @@ The number in the name is the RAM the pack is made for.
 
 **Ornith AI (MIT):** Q4_K_M, Q5_K_M, Q6_K, Q8_0. The same architecture and engine path as Qwen3.6-35B-A3B. Catalog entry from eSPiYa's patch.
 
-[Model guide and compatibility](docs/QWEN36.md) · [Ornith sizes and setup](docs/MODELS.md#ornith-15-35b-a3b)
+[Model guide and compatibility](docs/models/QWEN36.md) · [Ornith sizes and setup](docs/models/MODELS.md#ornith-15-35b-a3b)
 
 </details>
 
@@ -103,7 +103,7 @@ SQ-20 is made for a 24 GiB graphics card, SQ-15 for 16 GiB and SQ-10 for 12 GiB.
 
 <a id="the-other-sizes"></a>
 
-Not sure what fits? [Choose a model for your computer](docs/MODELS.md#pick-by-memory).
+Not sure what fits? [Choose a model for your computer](docs/models/MODELS.md#pick-by-memory).
 
 ## Install
 
@@ -170,12 +170,12 @@ Follow the prompts to download and start a model. [Terminal guide](docs/TERMINAL
 | Supported hardware | Guide |
 | --- | --- |
 | **NVIDIA GeForce RTX 20 / 30 / 40 / 50 series** | [NVIDIA setup](docs/INSTALL.md#what-you-need) |
-| **AMD Radeon RX 7700 / 7800 / 7900, RX 9060 / 9070, AI PRO R9700** | [AMD setup](docs/AMD_HIP.md) |
-| **AMD Radeon RX 6800 / 6900 · experimental** | [RX 6000 setup](docs/AMD_HIP.md#rdna2-gfx1030) |
-| **Intel Arc · Linux** | [Intel setup](docs/INTEL_ARC.md) |
-| **Apple Silicon · M1 or newer** | [Mac setup](docs/MAC.md) |
-| **AMD Ryzen AI Max · Strix Halo** | [Strix Halo setup](docs/STRIX_HALO.md) |
-| **NVIDIA DGX Spark · Linux** | [DGX Spark setup](docs/DGX_SPARK_LINUX.md) |
+| **AMD Radeon RX 7700 / 7800 / 7900, RX 9060 / 9070, AI PRO R9700** | [AMD setup](docs/backend/AMD_HIP.md) |
+| **AMD Radeon RX 6800 / 6900 · experimental** | [RX 6000 setup](docs/backend/AMD_HIP.md#rdna2-gfx1030) |
+| **Intel Arc · Linux** | [Intel setup](docs/backend/INTEL_ARC.md) |
+| **Apple Silicon · M1 or newer** | [Mac setup](docs/backend/MAC.md) |
+| **AMD Ryzen AI Max · Strix Halo** | [Strix Halo setup](docs/backend/STRIX_HALO.md) |
+| **NVIDIA DGX Spark · Linux** | [DGX Spark setup](docs/backend/DGX_SPARK_LINUX.md) |
 
 <a id="using-it"></a>
 
