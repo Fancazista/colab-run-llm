@@ -1030,3 +1030,285 @@ def test_sync_dir_skip_unchanged_skips_vanishing_source_file(tmp_path: Path, mon
     assert (dst / "1_keep.bin").read_bytes() == b"kept"
     assert not (dst / "0_vanish.tmp").exists()
     assert list(dst.glob("*.tmp-*")) == []
+
+
+@pytest.mark.parametrize(
+    "sidecar_name",
+    [
+        "Qwen4-35B-A3B-Vision.strata",
+        "Qwen4-35B-A3B-MTP.strata",
+        "Qwen4-35B-A3B-DMTP5.strata",
+        "Qwen4-35B-A3B-Engram-Q8.strata",
+    ],
+)
+def test_download_bundle_hits_cache_for_strata_sidecars(
+    tmp_path: Path, monkeypatch, sidecar_name: str
+) -> None:
+    repo_dir = tmp_path / "sc117--Qwen4-35B-A3B-abliterated-Strata"
+    repo_dir.mkdir(parents=True)
+    main_pack = repo_dir / "Qwen4-35B-A3B-SQ16.strata"
+    main_pack.write_bytes(b"PACK")
+    sidecar = repo_dir / sidecar_name
+    sidecar.write_bytes(b"SIDECAR")
+    # Ensure exact match beats a longer filename sharing a similar prefix.
+    if sidecar_name == "Qwen4-35B-A3B-MTP.strata":
+        (repo_dir / "Qwen4-35B-A3B-MTP-ptq-e45bb9529f2e.strata").write_bytes(b"OTHER")
+
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FailHfApi:
+        def __init__(self, token=None):
+            raise AssertionError("HfApi must not be called when .strata sidecar is cached")
+
+    def _fail_download(*args, **kwargs):
+        raise AssertionError("hf_hub_download must not be called when .strata sidecar is cached")
+
+    fake_hub.HfApi = _FailHfApi
+    fake_hub.hf_hub_download = _fail_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="sc117/Qwen4-35B-A3B-abliterated-Strata",
+        quant="SQ16",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        mtp_filename=sidecar_name,
+    )
+    assert bundle.shard_paths == (main_pack,)
+    assert bundle.mtp_path == sidecar
+
+
+def test_resolve_aux_gguf_file_handles_strata_exact_and_suffix() -> None:
+    from colab_llm.storage import _resolve_aux_gguf_file
+
+    repo_files = [
+        "Qwen4-35B-A3B-MTP-ptq-e45bb9529f2e.strata",
+        "Qwen4-35B-A3B-MTP.strata",
+        "sub/Qwen4-35B-A3B-Vision.strata",
+    ]
+    assert (
+        _resolve_aux_gguf_file(repo_files, "Qwen4-35B-A3B-MTP.strata", label="MTP sidecar")
+        == "Qwen4-35B-A3B-MTP.strata"
+    )
+    assert (
+        _resolve_aux_gguf_file(repo_files, "Vision.strata", label="Vision sidecar")
+        == "sub/Qwen4-35B-A3B-Vision.strata"
+    )
+
+
+def test_gsq_rco_1_of_2_cache_hit_with_separate_ple(tmp_path: Path, monkeypatch) -> None:
+    repo_dir = tmp_path / "ISTA-DASLab--Qwen4-35B-A3B-GSQ-RCO-GGUF"
+    (repo_dir / "ngram").mkdir(parents=True)
+    shard1 = repo_dir / "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+    ple = repo_dir / "ngram" / "Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    shard1.write_bytes(b"SHARD1")
+    ple.write_bytes(b"PLE")
+
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FailHfApi:
+        def __init__(self, token=None):
+            raise AssertionError("HfApi must not be called for cached GSQ-RCO 1-of-2 + PLE")
+
+    def _fail_download(*args, **kwargs):
+        raise AssertionError("hf_hub_download must not be called for cached GSQ-RCO 1-of-2 + PLE")
+
+    fake_hub.HfApi = _FailHfApi
+    fake_hub.hf_hub_download = _fail_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+        quant="IQ3_S",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        ple_filename="ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    )
+    assert bundle.shard_paths == (shard1,)
+    assert bundle.ple_path == ple
+
+    shards = download_gguf_to_drive(
+        hf_repo="ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF",
+        quant="IQ3_S",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        ple_filename="ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    )
+    assert shards == (shard1,)
+
+
+def test_gsq_rco_1_of_2_cache_hit_with_cross_repo_ple(tmp_path: Path, monkeypatch) -> None:
+    main_dir = tmp_path / "org--gsq-main"
+    ple_dir = tmp_path / "org--gsq-ple"
+    main_dir.mkdir(parents=True)
+    (ple_dir / "ngram").mkdir(parents=True)
+    shard1 = main_dir / "Qwen4-35B-A3B-GSQ-RCO-IQ3_S-00001-of-00002.gguf"
+    ple = ple_dir / "ngram" / "Qwen4-35B-A3B-ngram-Q8_0.gguf"
+    shard1.write_bytes(b"SHARD1")
+    ple.write_bytes(b"PLE")
+
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FailHfApi:
+        def __init__(self, token=None):
+            raise AssertionError("HfApi must not be called for cached cross-repo GSQ-RCO + PLE")
+
+    fake_hub.HfApi = _FailHfApi
+    fake_hub.hf_hub_download = lambda *a, **kw: (_ for _ in ()).throw(
+        AssertionError("hf_hub_download must not be called")
+    )
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="org/gsq-main",
+        quant="IQ3_S",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        ple_repo="org/gsq-ple",
+        ple_filename="ngram/Qwen4-35B-A3B-ngram-Q8_0.gguf",
+    )
+    assert bundle.shard_paths == (shard1,)
+    assert bundle.ple_path == ple
+
+
+def test_incomplete_genuine_multishard_still_misses_cache(tmp_path: Path, monkeypatch) -> None:
+    repo_dir = tmp_path / "sc117--Qwen4-35B-A3B-abliterated-UD-GGUF"
+    repo_dir.mkdir(parents=True)
+    shard1 = repo_dir / "Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf"
+    shard1.write_bytes(b"PARTIAL_SHARD1")
+
+    list_calls: list[str] = []
+    download_calls: list[str] = []
+    fake_hub = types.ModuleType("huggingface_hub")
+
+    class _FakeHfApi:
+        def __init__(self, token=None):
+            pass
+
+        def list_repo_files(self, repo_id: str):
+            list_calls.append(repo_id)
+            return [
+                "Qwen4-35B-A3B-UD-IQ2_XS-00001-of-00002.gguf",
+                "Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf",
+            ]
+
+    def _fake_download(repo_id: str, filename: str, local_dir: str, token=None):
+        download_calls.append(filename)
+        dst = Path(local_dir) / filename
+        dst.write_bytes(b"DATA")
+        return str(dst)
+
+    fake_hub.HfApi = _FakeHfApi
+    fake_hub.hf_hub_download = _fake_download
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hub)
+
+    bundle = download_model_bundle_to_drive(
+        hf_repo="sc117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+        quant="IQ2_XS",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+    )
+    assert list_calls == ["sc117/Qwen4-35B-A3B-abliterated-UD-GGUF"]
+    assert len(bundle.shard_paths) == 2
+    assert "Qwen4-35B-A3B-UD-IQ2_XS-00002-of-00002.gguf" in download_calls
+
+    list_calls.clear()
+    download_calls.clear()
+    shards = download_gguf_to_drive(
+        hf_repo="sc117/Qwen4-35B-A3B-abliterated-UD-GGUF",
+        quant="IQ2_XS",
+        fallback_quant=None,
+        drive_models_dir=tmp_path,
+        skip_hub_check_if_cached=True,
+    )
+    assert list_calls == []
+    assert len(shards) == 2
+
+
+@pytest.mark.parametrize(
+    "present_shards, ple_present",
+    [
+        (["M-IQ3_S-00001-of-00002.gguf"], False),
+        (["M-IQ3_S-00002-of-00002.gguf"], True),
+        (["M-IQ3_S-00001-of-00003.gguf", "M-IQ3_S-00003-of-00003.gguf"], True),
+    ],
+)
+def test_find_cached_gguf_files_rejects_missing_ple_or_wrong_shard_gap(
+    tmp_path: Path, present_shards: list[str], ple_present: bool
+) -> None:
+    from colab_llm.storage import _find_cached_gguf_files
+
+    for name in present_shards:
+        (tmp_path / name).write_bytes(b"DATA")
+    if ple_present:
+        (tmp_path / "ngram").mkdir()
+        (tmp_path / "ngram" / "M-ngram-Q8_0.gguf").write_bytes(b"PLE")
+
+    assert (
+        _find_cached_gguf_files(
+            tmp_path,
+            quant="IQ3_S",
+            allow_missing_last_shard=ple_present,
+        )
+        is None
+    )
+
+
+def test_prepare_model_warns_on_drive_direct_fallback(tmp_path: Path, monkeypatch, caplog) -> None:
+    import logging
+
+    drive_dir = tmp_path / "drive"
+    drive_dir.mkdir()
+    shard = drive_dir / "model.gguf"
+    shard.write_bytes(b"0" * 1_000)
+
+    ssd_dir = tmp_path / "ssd"
+    monkeypatch.setattr(
+        "shutil.disk_usage", lambda _: (100_000_000_000, 95_000_000_000, 5_000_000_000)
+    )
+
+    with caplog.at_level(logging.WARNING, logger="colab_llm.storage"):
+        res = prepare_model_for_serving(
+            [shard],
+            ssd_dir,
+            prefer_local_ssd=True,
+            reserve_bytes=12_000_000_000,
+        )
+
+    assert res.source == "drive_direct"
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    msg = warnings[0]
+    assert "drive_direct" in msg
+    assert "free=5.00 GB" in msg
+    assert "required=12.00 GB" in msg
+    assert "reserve=12.00 GB" in msg
+
+
+def test_prepare_model_does_not_warn_when_already_on_local_ssd_or_opted_out(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
+    import logging
+
+    local_dir = tmp_path / "local"
+    local_dir.mkdir()
+    shard = local_dir / "model.gguf"
+    shard.write_bytes(b"0" * 1_000)
+    monkeypatch.setattr("shutil.disk_usage", lambda _: (10_000, 9_500, 500))
+
+    with caplog.at_level(logging.WARNING, logger="colab_llm.storage"):
+        res_local = prepare_model_for_serving(
+            [shard],
+            tmp_path / "unused",
+            prefer_local_ssd=True,
+            already_on_local_ssd=True,
+        )
+        res_opt_out = prepare_model_for_serving(
+            [shard],
+            tmp_path / "unused",
+            prefer_local_ssd=False,
+        )
+
+    assert res_local.source == "local_ssd"
+    assert res_opt_out.source == "drive_direct"
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []

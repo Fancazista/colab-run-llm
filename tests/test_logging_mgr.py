@@ -798,3 +798,161 @@ def test_session_log_manager_concurrent_counters_and_events(tmp_path: Path) -> N
     lines = mgr.events_log_path.read_text("utf-8").splitlines()
     assert len(lines) == 100
     assert all(json.loads(line)["event"] == "tick" for line in lines)
+
+
+def test_strata_version_and_compact_engine_metrics_in_summary_and_index(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    meta = replace(_sample_metadata(), engine="strata", strata_version="0.2.44")
+    mgr = SessionLogManager(
+        metadata=meta,
+        live_root=tmp_path / "live",
+        storage_logs_dir=tmp_path / "drive",
+        register_atexit=False,
+    )
+    metrics = {
+        "engine": {"model": "qwen4", "expert_slots": 48, "experts": 64},
+        "totals": {"requests": 3, "output_tokens": 250},
+        "conversation_cache": {"parked": 1, "restored": 2, "evicted": 0},
+        "hardware": {"gpu_util": 92},
+        "quality": {"telemetry": "full"},
+        "rates": {"output_tok_s": 55.2},
+        "requests": [{"prompt": "huge payload"}] * 20,
+        "history": {"x": [1, 2, 3]},
+        "activity": {"events": [{"a": 1}]},
+    }
+    mgr.set_engine_metrics_source(lambda: metrics)
+
+    assert mgr.sync(phase="startup", status="running") is True
+    summary = json.loads(mgr.summary_path.read_text("utf-8"))
+    assert summary["strata_version"] == "0.2.44"
+    assert summary["engine"] == "strata"
+    em = summary["engine_metrics"]
+    assert em["engine"] == {"model": "qwen4", "expert_slots": 48, "experts": 64}
+    assert em["totals"] == {"requests": 3, "output_tokens": 250}
+    assert em["conversation_cache"] == {"parked": 1, "restored": 2, "evicted": 0}
+    assert em["hardware"] == {"gpu_util": 92}
+    assert em["quality"] == {"telemetry": "full"}
+    assert em["rates"] == {"output_tok_s": 55.2}
+    assert "requests" not in em
+    assert "history" not in em
+    assert "activity" not in em
+
+    index_row = json.loads(mgr.index_path.read_text("utf-8").splitlines()[-1])
+    assert index_row["engine"] == "strata"
+    assert index_row["strata_version"] == "0.2.44"
+    assert index_row["engine_metrics"] == {
+        "totals": {"requests": 3, "output_tokens": 250},
+        "conversation_cache": {"parked": 1, "restored": 2, "evicted": 0},
+    }
+
+
+def test_strata_version_defaults_none_and_skips_llama_regex_parsing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from dataclasses import replace
+
+    meta = replace(_sample_metadata(), engine="strata")
+    assert meta.strata_version is None
+    mgr = SessionLogManager(
+        metadata=meta,
+        live_root=tmp_path / "live",
+        storage_logs_dir=tmp_path / "drive",
+        register_atexit=False,
+    )
+    mgr.server_log_path.write_text(
+        "0.10.000.000 I srv  server_run_i: model loaded\n"
+        "eval time = 500.00 ms / 25 tokens (20.00 ms per token, 50.00 tokens per second)\n",
+        encoding="utf-8",
+    )
+
+    def _boom(_text: str) -> LlamaLogMetrics:
+        raise AssertionError("parse_llama_server_metrics must not run for strata engine")
+
+    monkeypatch.setattr(logging_mgr, "parse_llama_server_metrics", _boom)
+    assert mgr.sync(phase="startup", status="running") is True
+    summary = json.loads(mgr.summary_path.read_text("utf-8"))
+    assert summary["strata_version"] is None
+    assert summary["llama_metrics"]["eval_tok_s_avg"] is None
+    assert summary["llama_metrics"]["tasks_completed"] == 0
+    index_row = json.loads(mgr.index_path.read_text("utf-8").splitlines()[-1])
+    assert index_row["engine"] == "strata"
+    assert index_row["strata_version"] is None
+    assert index_row["engine_metrics"] is None
+
+
+def test_sync_skips_double_redaction_and_unchanged_mirror_writes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    state = tmp_path / "state"
+    (state / "launch").mkdir(parents=True)
+    ext_log = state / "launch" / "m.engine.log"
+    ext_log.write_text("READY key=super-secret\n", encoding="utf-8")
+
+    mgr = SessionLogManager(
+        metadata=_sample_metadata(),
+        live_root=tmp_path / "live",
+        storage_logs_dir=tmp_path / "drive",
+        secrets_to_redact=("super-secret",),
+        register_atexit=False,
+    )
+    mgr.add_external_logs(state / "launch", "*.log", prefix="strata-")
+    mgr.server_log_path.write_text("server ok\n", encoding="utf-8")
+    mgr.cloudflared_log_path.write_text("tunnel ok\n", encoding="utf-8")
+
+    redact_calls: list[str] = []
+    orig_redact = logging_mgr.redact_text
+
+    def spy_redact(text: str, secrets_list) -> str:
+        redact_calls.append(text)
+        return orig_redact(text, secrets_list)
+
+    mirror_writes: list[str] = []
+    orig_atomic = logging_mgr._atomic_write_text
+
+    def spy_atomic(dest: Path, content: str) -> None:
+        if dest.parent == mgr.mirror_dir:
+            mirror_writes.append(dest.name)
+        orig_atomic(dest, content)
+
+    monkeypatch.setattr(logging_mgr, "redact_text", spy_redact)
+    monkeypatch.setattr(logging_mgr, "_atomic_write_text", spy_atomic)
+
+    assert mgr.sync(phase="periodic") is True
+    # External log must be redacted only once (in _copy_engine_data, not again in sync).
+    ext_redactions = [t for t in redact_calls if "READY key=" in t]
+    assert len(ext_redactions) == 1
+    assert {
+        "strata-m.engine.log",
+        "llama-server.log",
+        "cloudflared.log",
+        "run_summary.json",
+    } <= set(mirror_writes)
+
+    # Second sync with zero changes must skip re-redacting and re-writing unchanged files.
+    redact_calls.clear()
+    mirror_writes.clear()
+    assert mgr.sync(phase="periodic") is True
+    assert mirror_writes == []
+    assert [t for t in redact_calls if "READY key=" in t] == []
+    assert [t for t in redact_calls if "server ok" in t] == []
+    assert [t for t in redact_calls if "tunnel ok" in t] == []
+
+    # External write to live_dir (e.g., cloudflared.log with a new secret) MUST be redacted & mirrored.
+    redact_calls.clear()
+    mirror_writes.clear()
+    mgr.cloudflared_log_path.write_text("new line with super-secret!\n", encoding="utf-8")
+    assert mgr.sync(phase="periodic") is True
+    assert mirror_writes == ["cloudflared.log"]
+    mirrored_cf = (mgr.mirror_dir / "cloudflared.log").read_text("utf-8")
+    assert "super-secret" not in mirrored_cf
+    assert "***REDACTED***" in mirrored_cf
+
+    # External write directly overwriting an already-redacted live file MUST still be redacted.
+    mirror_writes.clear()
+    (mgr.live_dir / "strata-m.engine.log").write_text(
+        "tampered super-secret extra line\n", encoding="utf-8"
+    )
+    assert mgr.sync(phase="periodic") is True
+    assert "strata-m.engine.log" in mirror_writes
+    assert "super-secret" not in (mgr.mirror_dir / "strata-m.engine.log").read_text("utf-8")

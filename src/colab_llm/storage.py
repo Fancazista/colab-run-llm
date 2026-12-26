@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ from typing import Literal
 
 SHARD_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.IGNORECASE)
 DEFAULT_DOWNLOAD_MAX_WORKERS = 3
+_logger = logging.getLogger(__name__)
 _NV_CACHE_LOCKS_GUARD = threading.Lock()
 _NV_CACHE_LOCKS: dict[Path, threading.Lock] = {}
 
@@ -160,19 +162,25 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _list_cached_model_files(repo_dir: Path) -> list[str]:
+    if not repo_dir.is_dir():
+        return []
+    return [
+        p.relative_to(repo_dir).as_posix()
+        for p in (*repo_dir.rglob("*.gguf"), *repo_dir.rglob("*.strata"))
+        if p.is_file() and p.stat().st_size > 0
+    ]
+
+
 def _find_cached_gguf_files(
     repo_dir: Path,
     quant: str,
     fallback_quant: str | None = None,
     filename_contains: str | None = None,
+    *,
+    allow_missing_last_shard: bool = False,
 ) -> tuple[Path, ...] | None:
-    if not repo_dir.is_dir():
-        return None
-    local_rel_files = [
-        p.relative_to(repo_dir).as_posix()
-        for p in (*repo_dir.rglob("*.gguf"), *repo_dir.rglob("*.strata"))
-        if p.is_file() and p.stat().st_size > 0
-    ]
+    local_rel_files = _list_cached_model_files(repo_dir)
     if not local_rel_files:
         return None
     try:
@@ -187,7 +195,17 @@ def _find_cached_gguf_files(
     shard_match = SHARD_RE.search(selected[0])
     if shard_match is not None:
         expected_total = int(shard_match.group(2))
-        if len(selected) != expected_total:
+        indices: set[int] = set()
+        for rel in selected:
+            match = SHARD_RE.search(rel)
+            if match is None or int(match.group(2)) != expected_total:
+                return None
+            indices.add(int(match.group(1)))
+        if indices != set(range(1, expected_total + 1)) and not (
+            allow_missing_last_shard
+            and expected_total >= 2
+            and indices == set(range(1, expected_total))
+        ):
             return None
     return tuple(repo_dir / rel for rel in selected)
 
@@ -266,13 +284,9 @@ def _download_files(
 
 
 def _find_cached_aux_gguf_file(repo_dir: Path, filename: str, label: str) -> Path | None:
-    if not repo_dir.is_dir():
+    local_rel_files = _list_cached_model_files(repo_dir)
+    if not local_rel_files:
         return None
-    local_rel_files = [
-        p.relative_to(repo_dir).as_posix()
-        for p in repo_dir.rglob("*.gguf")
-        if p.is_file() and p.stat().st_size > 0
-    ]
     try:
         cached_rel = _resolve_aux_gguf_file(local_rel_files, filename, label=label)
     except FileNotFoundError:
@@ -291,6 +305,7 @@ def download_gguf_to_drive(
     verify_sha256: bool = False,
     skip_hub_check_if_cached: bool = True,
     max_workers: int = DEFAULT_DOWNLOAD_MAX_WORKERS,
+    ple_filename: str | None = None,
 ) -> tuple[Path, ...]:
     """Download single or multi-shard GGUF files from Hugging Face using hf_xet."""
     os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
@@ -299,11 +314,16 @@ def download_gguf_to_drive(
     repo_dir.mkdir(parents=True, exist_ok=True)
 
     if skip_hub_check_if_cached and repo_files is None:
+        has_cached_ple = (
+            ple_filename is not None
+            and _find_cached_aux_gguf_file(repo_dir, ple_filename, label="PLE sidecar") is not None
+        )
         cached = _find_cached_gguf_files(
             repo_dir,
             quant=quant,
             fallback_quant=fallback_quant,
             filename_contains=filename_contains,
+            allow_missing_last_shard=has_cached_ple,
         )
         if cached is not None:
             if verify_sha256:
@@ -404,19 +424,6 @@ def download_model_bundle_to_drive(
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    main_dir = _repo_dir(hf_repo)
-    cached_shards: tuple[Path, ...] | None = None
-    if skip_hub_check_if_cached:
-        cached_shards = _find_cached_gguf_files(
-            main_dir,
-            quant=quant,
-            fallback_quant=fallback_quant,
-            filename_contains=filename_contains,
-        )
-        if cached_shards is not None and verify_sha256:
-            for local_path in cached_shards:
-                _write_sha256_sidecar(local_path)
-
     sidecar_specs: list[tuple[str, str, str, str]] = []
     for key, repo_id, filename, label in (
         ("mmproj", mmproj_repo or hf_repo, mmproj_filename, "Vision mmproj"),
@@ -449,6 +456,20 @@ def download_model_bundle_to_drive(
                 sidecar_paths[key] = cached_aux
                 continue
         uncached_sidecars.append((key, repo_id, filename, label, sdir))
+
+    main_dir = _repo_dir(hf_repo)
+    cached_shards: tuple[Path, ...] | None = None
+    if skip_hub_check_if_cached:
+        cached_shards = _find_cached_gguf_files(
+            main_dir,
+            quant=quant,
+            fallback_quant=fallback_quant,
+            filename_contains=filename_contains,
+            allow_missing_last_shard=sidecar_paths["ple"] is not None,
+        )
+        if cached_shards is not None and verify_sha256:
+            for local_path in cached_shards:
+                _write_sha256_sidecar(local_path)
 
     needed_repos: list[str] = []
     if cached_shards is None:
@@ -657,7 +678,8 @@ def prepare_model_for_serving(
             dst = local_ssd_dir / src.name
             if dst.is_file() and dst.stat().st_size == src.stat().st_size:
                 total_bytes -= src.stat().st_size
-    if free_bytes >= int(total_bytes * safety_factor) + reserve_bytes:
+    required_bytes = int(total_bytes * safety_factor) + reserve_bytes
+    if free_bytes >= required_bytes:
         staged: list[Path] = []
         for src in paths:
             dst = local_ssd_dir / src.name
@@ -699,6 +721,13 @@ def prepare_model_for_serving(
             control_vector_path=staged_cvec,
         )
 
+    _logger.warning(
+        "Insufficient local SSD space for staging (free=%.2f GB, required=%.2f GB, "
+        "reserve=%.2f GB); falling back to drive_direct (Google Drive FUSE).",
+        free_bytes / 1e9,
+        required_bytes / 1e9,
+        reserve_bytes / 1e9,
+    )
     return ModelPathResult(
         model_path=paths[0],
         shard_paths=paths,

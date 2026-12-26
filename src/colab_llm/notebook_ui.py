@@ -281,12 +281,7 @@ def render_ready_card_html(
   }}
 }}
 @media (prefers-reduced-motion: reduce) {{
-  #{card_id} .cr-actions {{
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}}
-#{card_id} .cr-copy {{ transition: none; }}
+  #{card_id} .cr-copy {{ transition: none; }}
 }}
 </style>
 <div id="{card_id}">

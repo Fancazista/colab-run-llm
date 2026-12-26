@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -46,15 +47,14 @@ def _compute_cap_to_sm(compute_cap: str) -> str:
     return f"sm_{parts[0]}{parts[1]}"
 
 
-def parse_nvidia_smi(csv_output: str) -> GpuInfo:
-    """Parse a single CSV line from nvidia-smi into a GpuInfo instance."""
-    lines = [line.strip() for line in csv_output.strip().splitlines() if line.strip()]
-    if not lines:
-        raise ValueError("Unexpected nvidia-smi output: empty output")
+_PARTITION_RE = re.compile(r"^(nvme\d+n\d+|mmcblk\d+|loop\d+)p\d+$")
+_SIMPLE_PART_RE = re.compile(r"^([a-zA-Z]+)\d+$")
 
-    parts = [part.strip() for part in lines[0].split(",")]
+
+def _parse_nvidia_smi_line(line: str) -> GpuInfo:
+    parts = [part.strip() for part in line.split(",")]
     if len(parts) < 3:
-        raise ValueError(f"Unexpected nvidia-smi output: {lines[0]!r}")
+        raise ValueError(f"Unexpected nvidia-smi output: {line!r}")
 
     name = parts[0]
     try:
@@ -73,6 +73,22 @@ def parse_nvidia_smi(csv_output: str) -> GpuInfo:
         tier=tier,
         driver_version=parts[3] if len(parts) >= 4 else "",
     )
+
+
+def parse_nvidia_smi_all(csv_output: str) -> list[GpuInfo]:
+    """Parse all non-empty CSV lines from nvidia-smi into GpuInfo instances."""
+    lines = [line.strip() for line in csv_output.strip().splitlines() if line.strip()]
+    if not lines:
+        raise ValueError("Unexpected nvidia-smi output: empty output")
+    return [_parse_nvidia_smi_line(line) for line in lines]
+
+
+def parse_nvidia_smi(csv_output: str) -> GpuInfo:
+    """Parse the primary (first) CSV line from nvidia-smi into a GpuInfo instance."""
+    lines = [line.strip() for line in csv_output.strip().splitlines() if line.strip()]
+    if not lines:
+        raise ValueError("Unexpected nvidia-smi output: empty output")
+    return _parse_nvidia_smi_line(lines[0])
 
 
 def detect_gpu() -> GpuInfo:
@@ -145,12 +161,75 @@ def _disk_stats(path: str | Path) -> dict[str, Any]:
     }
 
 
+def _block_device_candidates(dev_name: str) -> list[str]:
+    candidates = [dev_name]
+    m_part = _PARTITION_RE.match(dev_name)
+    if m_part:
+        candidates.append(m_part.group(1))
+    else:
+        m_simple = _SIMPLE_PART_RE.match(dev_name)
+        if m_simple and m_simple.group(1) != dev_name:
+            candidates.append(m_simple.group(1))
+    return candidates
+
+
+def detect_disk_rotational(
+    path: str | Path,
+    sys_block_root: Path = Path("/sys/block"),
+    *,
+    mounts_path: Path = Path("/proc/mounts"),
+) -> bool | None:
+    """Return True for rotational (HDD), False for SSD/NVMe, or None when unknown."""
+    if not sys_block_root.is_dir() or not mounts_path.is_file():
+        return None
+    target = str(path).replace("\\", "/")
+    best_mp = ""
+    best_source = ""
+    try:
+        lines = mounts_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 2:
+            continue
+        source = fields[0]
+        mp = fields[1].replace("\\040", " ")
+        mp_prefix = "/" if mp == "/" else mp.rstrip("/") + "/"
+        if (target == mp or target.startswith(mp_prefix)) and len(mp) >= len(best_mp):
+            best_mp = mp
+            best_source = source
+    if not best_source.startswith("/dev/"):
+        return None
+    source_path = Path(best_source)
+    if source_path.is_symlink():
+        try:
+            dev_name = source_path.resolve().name
+        except OSError:
+            dev_name = source_path.name
+    else:
+        dev_name = source_path.name
+    for candidate in _block_device_candidates(dev_name):
+        rot_file = sys_block_root / candidate / "queue" / "rotational"
+        try:
+            val = rot_file.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            continue
+        if val == "0":
+            return False
+        if val == "1":
+            return True
+        return None
+    return None
+
+
 _UNSET: Any = object()
 _GPU_ALL_QUERY = (
     "name,memory.total,compute_cap,driver_version,"
     "clocks.max.graphics,clocks.max.memory,power.limit,"
     "memory.used,memory.free,utilization.gpu,utilization.memory,"
-    "clocks.current.graphics,clocks.current.memory,temperature.gpu,power.draw"
+    "clocks.current.graphics,clocks.current.memory,temperature.gpu,power.draw,"
+    "pcie.link.gen.current,pcie.link.width.current"
 )
 
 
@@ -161,8 +240,11 @@ def _parse_gpu_profile_fields(
     max_graphics_clock: str,
     max_mem_clock: str,
     power_limit: str,
+    *,
+    pcie_gen: str | None = None,
+    pcie_width: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    info: dict[str, Any] = {
         "name": name or None,
         "driver_version": driver_version or None,
         "vram_total_mb": _parse_int(vram_total),
@@ -170,6 +252,11 @@ def _parse_gpu_profile_fields(
         "max_mem_clock_mhz": _parse_int(max_mem_clock),
         "power_limit_w": _parse_float(power_limit),
     }
+    if pcie_gen is not None:
+        info["pcie_link_gen"] = _parse_int(pcie_gen)
+    if pcie_width is not None:
+        info["pcie_link_width"] = _parse_int(pcie_width)
+    return info
 
 
 def _parse_gpu_snapshot_fields(parts: list[str]) -> dict[str, Any]:
@@ -215,7 +302,16 @@ def detect_gpu_and_metrics() -> tuple[GpuInfo, dict[str, Any] | None, dict[str, 
     parts = [p.strip() for p in lines[0].split(",")]
     gpu = parse_nvidia_smi(",".join(parts[:4]))
     gpu_info = (
-        _parse_gpu_profile_fields(parts[0], parts[3], parts[1], parts[4], parts[5], parts[6])
+        _parse_gpu_profile_fields(
+            parts[0],
+            parts[3],
+            parts[1],
+            parts[4],
+            parts[5],
+            parts[6],
+            pcie_gen=parts[15] if len(parts) >= 16 else None,
+            pcie_width=parts[16] if len(parts) >= 17 else None,
+        )
         if len(parts) >= 7
         else None
     )
@@ -229,6 +325,7 @@ def collect_hardware_profile(
     disk_path: str | Path = "/content",
     *,
     gpu_info: Any = _UNSET,
+    gpus: Any = _UNSET,
 ) -> dict[str, Any]:
     """Collect static CPU, RAM, GPU, and disk specifications without raising on missing tools."""
     cpu_model: str | None = None
@@ -250,25 +347,47 @@ def collect_hardware_profile(
         cpu_model = platform.processor() or None
 
     resolved_gpu_info: dict[str, Any] | None = None
-    if gpu_info is not _UNSET:
+    resolved_gpus: list[dict[str, Any]] | None = None
+    if gpus is not _UNSET:
+        resolved_gpus = list(gpus) if gpus is not None else None
+        if gpu_info is not _UNSET:
+            resolved_gpu_info = gpu_info
+        elif resolved_gpus:
+            resolved_gpu_info = resolved_gpus[0]
+    elif gpu_info is not _UNSET:
         resolved_gpu_info = gpu_info
+        resolved_gpus = [gpu_info] if gpu_info is not None else None
     else:
         cmd = [
             "nvidia-smi",
-            "--query-gpu=name,driver_version,memory.total,clocks.max.graphics,clocks.max.memory,power.limit",
+            "--query-gpu=name,driver_version,memory.total,clocks.max.graphics,clocks.max.memory,power.limit,pcie.link.gen.current,pcie.link.width.current",
             "--format=csv,noheader,nounits",
         ]
         try:
             proc = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
             lines = [ln.strip() for ln in proc.stdout.strip().splitlines() if ln.strip()]
-            if lines:
-                parts = [p.strip() for p in lines[0].split(",")]
+            parsed_gpus: list[dict[str, Any]] = []
+            for line in lines:
+                parts = [p.strip() for p in line.split(",")]
                 if len(parts) >= 6:
-                    resolved_gpu_info = _parse_gpu_profile_fields(
-                        parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
+                    parsed_gpus.append(
+                        _parse_gpu_profile_fields(
+                            parts[0],
+                            parts[1],
+                            parts[2],
+                            parts[3],
+                            parts[4],
+                            parts[5],
+                            pcie_gen=parts[6] if len(parts) >= 7 else None,
+                            pcie_width=parts[7] if len(parts) >= 8 else None,
+                        )
                     )
+            if parsed_gpus:
+                resolved_gpus = parsed_gpus
+                resolved_gpu_info = parsed_gpus[0]
         except (OSError, subprocess.SubprocessError):
             resolved_gpu_info = None
+            resolved_gpus = None
 
     disk = _disk_stats(disk_path)
     return {
@@ -280,7 +399,13 @@ def collect_hardware_profile(
         },
         "ram": {"total_gb": round(detect_system_ram_gb(meminfo_path=meminfo_path), 2)},
         "gpu": resolved_gpu_info,
-        "disk": {"mount_path": disk["mount_path"], "total_gb": disk["total_gb"]},
+        "gpu_count": len(resolved_gpus) if resolved_gpus else 0,
+        "gpus": resolved_gpus,
+        "disk": {
+            "mount_path": disk["mount_path"],
+            "total_gb": disk["total_gb"],
+            "rotational": detect_disk_rotational(disk["mount_path"]),
+        },
     }
 
 

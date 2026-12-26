@@ -281,6 +281,47 @@ main {{
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }}
+.msg-content {{
+  min-width: 0;
+  max-width: 65ch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}}
+.msg-images {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}}
+.msg-image {{
+  max-width: 220px;
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  object-fit: cover;
+}}
+.thinking-block {{
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 6px 10px;
+}}
+.thinking-block summary {{
+  cursor: pointer;
+  font: 400 12px/1.5 var(--font-mono);
+  color: var(--muted);
+  user-select: none;
+}}
+.thinking-block summary:hover {{ color: var(--heading); }}
+.thinking-body {{
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  font: 400 13px/1.55 var(--font-mono);
+  color: var(--muted);
+}}
 .msg-body {{
   max-width: 65ch;
   white-space: pre-wrap;
@@ -293,6 +334,47 @@ main {{
   border-top: 1px solid var(--border);
   padding-top: 16px;
 }}
+.attachment-strip {{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}}
+.attachment-chip {{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font: 400 12px/1.4 var(--font-mono);
+  color: var(--heading);
+  max-width: 240px;
+}}
+.attachment-thumb {{
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}}
+.attachment-name {{
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}}
+.attachment-remove {{
+  background: none;
+  border: none;
+  padding: 0 2px;
+  font: 400 14px/1 var(--font-mono);
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 150ms ease-out;
+}}
+.attachment-remove:hover {{ color: var(--primary); }}
 .composer {{
   display: flex;
   gap: 8px;
@@ -300,6 +382,7 @@ main {{
 }}
 .composer .btn-primary {{ margin-top: 0; flex-shrink: 0; }}
 .composer .btn-secondary {{ flex-shrink: 0; }}
+.btn-secondary:disabled {{ opacity: 0.45; cursor: not-allowed; }}
 .status {{
   margin-top: 8px;
   min-height: 20px;
@@ -363,7 +446,7 @@ footer {{
   opacity: 1;
 }}
 @media (prefers-reduced-motion: reduce) {{
-  body, .text-btn, .btn-primary, .btn-secondary, .prompt-btn, .theme-btn {{
+  body, .text-btn, .btn-primary, .btn-secondary, .prompt-btn, .theme-btn, .attachment-remove {{
     transition: none;
   }}
   .cursor {{ animation: none; }}
@@ -407,7 +490,10 @@ footer {{
   </main>
 
   <section id="composer-area" class="composer-area hidden">
+    <div id="attachment-strip" class="attachment-strip hidden" aria-label="attached images"></div>
     <form id="chat-form" class="composer">
+      <input id="image-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple class="hidden">
+      <button id="attach-btn" class="btn-secondary hidden" type="button" title="Attach image">image</button>
       <textarea id="prompt-input" rows="1" placeholder="Write a message. Enter sends, Shift+Enter adds a newline."></textarea>
       <button id="send-btn" class="btn-primary" type="submit">send</button>
       <button id="stop-btn" class="btn-secondary hidden" type="button">stop</button>
@@ -455,12 +541,25 @@ footer {{
   const stopBtn = document.getElementById("stop-btn");
   const clearBtn = document.getElementById("clear-btn");
   const logoutBtn = document.getElementById("logout-btn");
+  const attachBtn = document.getElementById("attach-btn");
+  const imageInput = document.getElementById("image-input");
+  const attachmentStrip = document.getElementById("attachment-strip");
   const statusEl = document.getElementById("status");
   const themeBtns = Array.from(document.querySelectorAll(".theme-btn"));
 
+  const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+  const VALID_IMAGE_DATA_URL_RE = /^data:image\\/(png|jpeg|webp|gif);base64,/i;
+  const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+  const MAX_TOTAL_IMAGE_BYTES = 10 * 1024 * 1024;
+
   let apiKey = "";
   let history = [];
+  let pendingImages = [];
   let activeController = null;
+
+  if (cfg.supportsVision && attachBtn && imageInput) {{
+    attachBtn.classList.remove("hidden");
+  }}
 
   function applyTheme(pref) {{
     const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -514,6 +613,98 @@ footer {{
     probeHealth();
   }}
 
+  function renderAttachments() {{
+    if (!attachmentStrip) return;
+    while (attachmentStrip.children.length > 0) {{
+      attachmentStrip.children[0].remove();
+    }}
+    if (pendingImages.length === 0) {{
+      attachmentStrip.classList.add("hidden");
+      return;
+    }}
+    attachmentStrip.classList.remove("hidden");
+    pendingImages.forEach((img, idx) => {{
+      const chip = document.createElement("div");
+      chip.className = "attachment-chip";
+      const thumb = document.createElement("img");
+      thumb.className = "attachment-thumb";
+      thumb.src = img.dataUrl;
+      thumb.alt = img.name;
+      const nameEl = document.createElement("span");
+      nameEl.className = "attachment-name";
+      nameEl.textContent = img.name;
+      const rmBtn = document.createElement("button");
+      rmBtn.type = "button";
+      rmBtn.className = "attachment-remove";
+      rmBtn.setAttribute("aria-label", "Remove " + img.name);
+      rmBtn.textContent = "×";
+      rmBtn.addEventListener("click", () => {{
+        pendingImages.splice(idx, 1);
+        renderAttachments();
+      }});
+      chip.appendChild(thumb);
+      chip.appendChild(nameEl);
+      chip.appendChild(rmBtn);
+      attachmentStrip.appendChild(chip);
+    }});
+  }}
+
+  function clearAttachments() {{
+    pendingImages = [];
+    if (imageInput) imageInput.value = "";
+    renderAttachments();
+  }}
+
+  function readImageAsDataUrl(file) {{
+    return new Promise((resolve, reject) => {{
+      const reader = new FileReader();
+      reader.onload = (ev) => resolve(String((ev.target && ev.target.result) || ""));
+      reader.onerror = () => reject(new Error("failed to read image"));
+      reader.readAsDataURL(file);
+    }});
+  }}
+
+  if (cfg.supportsVision && attachBtn && imageInput) {{
+    attachBtn.addEventListener("click", () => {{
+      if (activeController) return;
+      imageInput.click();
+    }});
+    imageInput.addEventListener("change", async () => {{
+      const files = Array.from(imageInput.files || []);
+      imageInput.value = "";
+      if (!files.length) return;
+      let totalBytes = pendingImages.reduce((sum, img) => sum + img.size, 0);
+      let errorMsg = "";
+      for (const file of files) {{
+        if (!ALLOWED_IMAGE_TYPES.has(file.type)) {{
+          errorMsg = "unsupported image type. use png, jpeg, webp, or gif.";
+          continue;
+        }}
+        if (file.size > MAX_IMAGE_BYTES) {{
+          errorMsg = "image exceeds 4 MiB limit.";
+          continue;
+        }}
+        if (totalBytes + file.size > MAX_TOTAL_IMAGE_BYTES) {{
+          errorMsg = "total attached images exceed 10 MiB limit.";
+          continue;
+        }}
+        try {{
+          const dataUrl = await readImageAsDataUrl(file);
+          if (!VALID_IMAGE_DATA_URL_RE.test(dataUrl)) {{
+            errorMsg = "invalid image data.";
+            continue;
+          }}
+          pendingImages.push({{ name: file.name, type: file.type, size: file.size, dataUrl }});
+          totalBytes += file.size;
+        }} catch (_) {{
+          errorMsg = "failed to read image.";
+        }}
+      }}
+      renderAttachments();
+      if (errorMsg && !activeController) statusEl.textContent = errorMsg;
+    }});
+  }}
+
   function lockApp(errMsg) {{
     if (activeController) {{
       activeController.abort();
@@ -521,6 +712,7 @@ footer {{
     }}
     apiKey = "";
     history = [];
+    clearAttachments();
     clearMessagesUI();
     chatNav.classList.add("hidden");
     messagesEl.classList.add("hidden");
@@ -537,21 +729,65 @@ footer {{
     statusEl.textContent = "";
   }}
 
-  function appendMessage(role, text) {{
+  function appendMessage(role, text, images) {{
     emptyEl.classList.add("hidden");
     const row = document.createElement("div");
     row.className = "msg " + role;
     const roleEl = document.createElement("div");
     roleEl.className = "msg-role";
     roleEl.textContent = role === "user" ? "you" : "model";
+    const contentEl = document.createElement("div");
+    contentEl.className = "msg-content";
+
+    let detailsEl = null;
+    let summaryEl = null;
+    let thinkingBodyEl = null;
+    if (role === "assistant") {{
+      detailsEl = document.createElement("details");
+      detailsEl.className = "thinking-block hidden";
+      summaryEl = document.createElement("summary");
+      summaryEl.textContent = "thinking...";
+      thinkingBodyEl = document.createElement("div");
+      thinkingBodyEl.className = "thinking-body";
+      detailsEl.appendChild(summaryEl);
+      detailsEl.appendChild(thinkingBodyEl);
+      contentEl.appendChild(detailsEl);
+    }}
+
+    if (images && images.length > 0) {{
+      const imgWrap = document.createElement("div");
+      imgWrap.className = "msg-images";
+      for (const img of images) {{
+        if (!img.dataUrl || !VALID_IMAGE_DATA_URL_RE.test(img.dataUrl)) continue;
+        const imgEl = document.createElement("img");
+        imgEl.className = "msg-image";
+        imgEl.src = img.dataUrl;
+        imgEl.alt = img.name || "attached image";
+        imgWrap.appendChild(imgEl);
+      }}
+      contentEl.appendChild(imgWrap);
+    }}
+
     const bodyEl = document.createElement("div");
     bodyEl.className = "msg-body";
     bodyEl.textContent = text;
+    contentEl.appendChild(bodyEl);
     row.appendChild(roleEl);
-    row.appendChild(bodyEl);
+    row.appendChild(contentEl);
     messagesEl.appendChild(row);
     messagesEl.scrollTop = messagesEl.scrollHeight;
-    return bodyEl;
+    return {{ row, bodyEl, detailsEl, summaryEl, thinkingBodyEl }};
+  }}
+
+  function parseSseChunkData(data) {{
+    const obj = JSON.parse(data);
+    if (obj.error && obj.error.message) {{
+      return {{ error: String(obj.error.message), content: "", reasoning: "" }};
+    }}
+    const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
+    const content = delta && typeof delta.content === "string" ? delta.content : "";
+    const reasoning = delta && typeof delta.reasoning_content === "string" ? delta.reasoning_content : "";
+    return {{ error: "", content, reasoning }};
   }}
 
   if (window.location.hash && window.location.hash.startsWith("#key=")) {{
@@ -568,6 +804,7 @@ footer {{
   clearBtn.addEventListener("click", () => {{
     if (activeController) activeController.abort();
     history = [];
+    clearAttachments();
     clearMessagesUI();
   }});
 
@@ -595,17 +832,30 @@ footer {{
     sendBtn.disabled = busy;
     sendBtn.classList.toggle("hidden", busy);
     stopBtn.classList.toggle("hidden", !busy);
+    if (attachBtn) attachBtn.disabled = busy;
     statusEl.textContent = label || "";
   }}
 
   chatForm.addEventListener("submit", async (e) => {{
     e.preventDefault();
     const content = promptInput.value.trim();
-    if (!content || activeController) return;
+    const images = pendingImages.slice();
+    if ((!content && images.length === 0) || activeController) return;
     promptInput.value = "";
-    appendMessage("user", content);
-    history.push({{ role: "user", content }});
-    const botEl = appendMessage("assistant", "");
+    clearAttachments();
+    appendMessage("user", content, images);
+    if (images.length > 0) {{
+      const parts = [];
+      if (content) parts.push({{ type: "text", text: content }});
+      for (const img of images) {{
+        parts.push({{ type: "image_url", image_url: {{ url: img.dataUrl }} }});
+      }}
+      history.push({{ role: "user", content: parts }});
+    }} else {{
+      history.push({{ role: "user", content }});
+    }}
+    const bot = appendMessage("assistant", "");
+    const botEl = bot.bodyEl;
     const payloadMessages = [];
     if (cfg.defaultSystemPrompt) {{
       payloadMessages.push({{ role: "system", content: cfg.defaultSystemPrompt }});
@@ -615,6 +865,12 @@ footer {{
     activeController = new AbortController();
     setBusy(true, "waiting for response");
     let assistantText = "";
+    let reasoningText = "";
+    let userToggledThinking = false;
+    let collapsedAfterContent = false;
+    if (bot.summaryEl) {{
+      bot.summaryEl.addEventListener("click", () => {{ userToggledThinking = true; }});
+    }}
 
     try {{
       const resp = await fetch("/v1/chat/completions", {{
@@ -661,18 +917,33 @@ footer {{
           const data = trimmed.slice(5).trim();
           if (data === "[DONE]") continue;
           try {{
-            const obj = JSON.parse(data);
-            if (obj.error && obj.error.message) {{
-              botEl.textContent = "error: " + obj.error.message;
+            const parsed = parseSseChunkData(data);
+            if (parsed.error) {{
+              botEl.textContent = "error: " + parsed.error;
               history.pop();
               setBusy(false, "upstream error");
               return;
             }}
-            const delta = obj.choices && obj.choices[0] && obj.choices[0].delta;
-            const piece = delta && (delta.content || "");
-            if (piece) {{
-              assistantText += piece;
+            if (parsed.reasoning && bot.detailsEl && bot.thinkingBodyEl && bot.summaryEl) {{
+              const firstReasoning = !reasoningText;
+              reasoningText += parsed.reasoning;
+              bot.thinkingBodyEl.textContent = reasoningText;
+              if (firstReasoning) {{
+                bot.detailsEl.classList.remove("hidden");
+                bot.detailsEl.open = true;
+                bot.summaryEl.textContent = "thinking...";
+              }}
+              if (!assistantText) statusEl.textContent = "thinking";
+              messagesEl.scrollTop = messagesEl.scrollHeight;
+            }}
+            if (parsed.content) {{
+              assistantText += parsed.content;
               botEl.textContent = assistantText;
+              if (reasoningText && bot.detailsEl && bot.summaryEl && !collapsedAfterContent) {{
+                collapsedAfterContent = true;
+                bot.summaryEl.textContent = "thought process";
+                if (!userToggledThinking) bot.detailsEl.open = false;
+              }}
               messagesEl.scrollTop = messagesEl.scrollHeight;
               statusEl.textContent = "streaming";
             }}
@@ -683,6 +954,14 @@ footer {{
       if (assistantText) {{
         history.push({{ role: "assistant", content: assistantText }});
         setBusy(false, "");
+      }} else if (reasoningText) {{
+        if (bot.detailsEl && bot.summaryEl) {{
+          bot.detailsEl.open = true;
+          bot.summaryEl.textContent = "thinking (incomplete)";
+        }}
+        botEl.textContent = "(stopped during thinking — no final answer)";
+        history.pop();
+        setBusy(false, "model stopped during thinking");
       }} else {{
         botEl.textContent = "(empty response)";
         history.pop();
@@ -693,6 +972,11 @@ footer {{
         if (assistantText) {{
           history.push({{ role: "assistant", content: assistantText }});
         }} else {{
+          if (reasoningText && bot.detailsEl && bot.summaryEl) {{
+            bot.detailsEl.open = true;
+            bot.summaryEl.textContent = "thinking (stopped)";
+            botEl.textContent = "(stopped during thinking)";
+          }}
           history.pop();
         }}
         setBusy(false, "stopped");

@@ -75,7 +75,7 @@ Key flags:
 | `--prompt <text\|->` | *(preset)* | Inline custom prompt text, or `-` to read from stdin. |
 | `--prompt-file <path>` | *(preset)* | Read custom prompt text from a local file. |
 | `--strata-set KEY=VAL` | *(none)* | Override or append a Strata `--set KEY=VAL` flag (repeatable, Strata only). |
-| `--strata-context <N>` | *(profile)* | Override Strata context length for A/B testing (Strata only, `>= 256`). |
+| `--strata-context <N>` | *(profile)* | Override Strata total context length across slots for A/B testing (Strata only, `>= 4096`; in `parallel` mode Strata receives `N // parallel` per slot, matching profile schema). |
 | `--strata-kv {int8,k8v4,q4_0,fp16}` | *(profile)* | Override Strata KV cache format for A/B testing (Strata only). |
 | `--env KEY[=VAL]` | *(none)* | Inject an env var into the remote VM (repeatable; pass `KEY` alone to read from local `os.environ`, e.g. `--env HF_TOKEN`). Secret-looking keys are redacted in dry-run, logs, and JSON output. |
 | `--max-tokens <N>` | `2048` | Cap output tokens to limit runtime and credit usage. |

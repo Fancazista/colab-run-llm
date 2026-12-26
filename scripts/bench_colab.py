@@ -46,6 +46,9 @@ COLAB_TOS_URL = "https://research.google.com/colaboratory/faq.html"
 DEFAULT_REPO_URL = "https://github.com/Fancazista/colab-run-llm.git"
 DEFAULT_REPO_REF = "main"
 DEFAULT_MAX_TOKENS = 2048
+DEFAULT_MIN_EVAL_MS = 50.0
+DEFAULT_MIN_THROUGHPUT_TOKENS = 2
+MIN_STRATA_CONTEXT = 4096
 DEFAULT_TIMEOUT_S = 1800
 DEFAULT_PORT = 18080
 DEFAULT_PROXY_PORT = 18081
@@ -199,6 +202,64 @@ def mask_env_vars(env_vars: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str
     return tuple((k, "<redacted>" if _is_secret_env_key(k) else v) for k, v in env_vars)
 
 
+def redact_strata_set_entries(entries: tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    """Redact all values in --strata-set KEY=VAL entries for benchmark JSON reports."""
+    return tuple(f"{e.split('=', 1)[0]}=<redacted>" if "=" in e else e for e in entries)
+
+
+def mask_strata_set_entries(entries: tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    """Mask values of secret-looking --strata-set keys for safe dry-run display."""
+    masked: list[str] = []
+    for entry in entries:
+        if "=" in entry:
+            key = entry.split("=", 1)[0]
+            masked.append(f"{key}=<redacted>" if _is_secret_env_key(key) else entry)
+        else:
+            masked.append(entry)
+    return tuple(masked)
+
+
+def _extract_strata_set_secrets(entries: tuple[str, ...] | list[str]) -> list[str]:
+    secrets_found: list[str] = []
+    for entry in entries:
+        if "=" in entry:
+            key, val = entry.split("=", 1)
+            if val and _is_secret_env_key(key):
+                secrets_found.append(val)
+    return secrets_found
+
+
+def needs_strata_tokenizer(profile: Any) -> bool:
+    """True only for native .strata packs that lack both Strata family and build."""
+    return (
+        profile.strata is not None
+        and profile.strata.family is None
+        and profile.strata.build is None
+    )
+
+
+def check_strata_disk_space(
+    needed_bytes: int,
+    target_dir: Path,
+    *,
+    disk_usage_fn: Callable[[Path], Any] | None = None,
+) -> str | None:
+    """Return a warning message if free disk space is below Strata's prepare estimate."""
+    probe = target_dir
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    usage_fn = disk_usage_fn if disk_usage_fn is not None else shutil.disk_usage
+    free_bytes = int(usage_fn(probe).free)
+    if needed_bytes > 0 and free_bytes < needed_bytes:
+        need_gb = needed_bytes / (1024.0**3)
+        free_gb = free_bytes / (1024.0**3)
+        return (
+            f"tight disk for Strata pack conversion at {target_dir}: "
+            f"free={free_gb:.2f} GiB < estimated needed={need_gb:.2f} GiB"
+        )
+    return None
+
+
 def apply_strata_overrides(profile: Any, config: BenchConfig) -> Any:
     """Return a copy of profile with BenchConfig Strata overrides applied."""
     if config.engine != "strata" or profile.strata is None:
@@ -288,9 +349,9 @@ def validate_preflight(
                 f"Invalid --strata-set {item!r}. Expected KEY=VAL.\n"
                 "  Example: --strata-set STRATA_SPEC_GUMBEL=1"
             )
-    if config.strata_context is not None and config.strata_context < 256:
+    if config.strata_context is not None and config.strata_context < MIN_STRATA_CONTEXT:
         raise ValueError(
-            f"Invalid --strata-context {config.strata_context}. Must be >= 256.\n"
+            f"Invalid --strata-context {config.strata_context}. Must be >= {MIN_STRATA_CONTEXT}.\n"
             "  Example: --strata-context 32768"
         )
     if config.strata_kv is not None and config.strata_kv not in ALLOWED_STRATA_KV:
@@ -481,6 +542,8 @@ def _stream_completion_benchmark(
     max_tokens: int,
     timeout_s: float = 600.0,
     progress_every: int = STREAM_PROGRESS_EVERY,
+    min_eval_ms: float = DEFAULT_MIN_EVAL_MS,
+    min_throughput_tokens: int = DEFAULT_MIN_THROUGHPUT_TOKENS,
 ) -> dict[str, Any]:
     payload = json.dumps(
         {
@@ -563,13 +626,27 @@ def _stream_completion_benchmark(
         conn.close()
 
     total_ms = (time.monotonic() - t0) * 1000.0
-    output_tokens = timings.get("predicted_n") or usage.get("completion_tokens") or chunk_count
-    prompt_tokens = timings.get("prompt_n") or usage.get("prompt_tokens")
+    if timings.get("predicted_n") is not None:
+        output_tokens = timings["predicted_n"]
+    elif usage.get("completion_tokens") is not None:
+        output_tokens = usage["completion_tokens"]
+    else:
+        output_tokens = chunk_count
+    if timings.get("prompt_n") is not None:
+        prompt_tokens = timings["prompt_n"]
+    else:
+        prompt_tokens = usage.get("prompt_tokens")
     prompt_ms = timings.get("prompt_ms")
     eval_ms = timings.get("predicted_ms")
     prompt_tok_s = timings.get("prompt_per_second")
     eval_tok_s = timings.get("predicted_per_second")
-    if eval_tok_s is None and output_tokens and ttft_ms is not None and total_ms > ttft_ms:
+    if (
+        eval_tok_s is None
+        and isinstance(output_tokens, (int, float))
+        and output_tokens >= min_throughput_tokens
+        and ttft_ms is not None
+        and (total_ms - ttft_ms) >= min_eval_ms
+    ):
         eval_tok_s = round(output_tokens / ((total_ms - ttft_ms) / 1000.0), 2)
 
     return {
@@ -646,10 +723,12 @@ def run_remote_benchmark(config: BenchConfig) -> int:
     from colab_llm.hardware import (
         collect_hardware_profile,
         collect_resource_snapshot,
-        detect_gpu,
+        detect_gpu_and_metrics,
         detect_system_ram_gb,
     )
     from colab_llm.logging_mgr import (
+        MIN_EVAL_MS,
+        MIN_THROUGHPUT_TOKENS,
         RunMetadata,
         SessionLogManager,
         build_run_id,
@@ -682,12 +761,18 @@ def run_remote_benchmark(config: BenchConfig) -> int:
         resolve_strata_binary,
         start_strata_server,
         strata_log_sources,
+        strata_prepare_bytes,
         write_strata_run_defaults,
     )
 
     secrets_obj = load_session_secrets()
-    secrets_list = [secrets_obj.api_key, secrets_obj.hf_token, *injected_secrets]
-    gpu = detect_gpu()
+    secrets_list = [
+        secrets_obj.api_key,
+        secrets_obj.hf_token,
+        *injected_secrets,
+        *_extract_strata_set_secrets(config.strata_set),
+    ]
+    gpu, hw_gpu_info, snap_gpu_info = detect_gpu_and_metrics()
     profile = resolve_profile(
         model_slug=config.profile,
         gpu=gpu,
@@ -697,8 +782,8 @@ def run_remote_benchmark(config: BenchConfig) -> int:
     )
     if config.engine == "strata":
         profile = apply_strata_overrides(profile, config)
-    hw_profile = collect_hardware_profile(disk_path="/content")
-    snap_startup = collect_resource_snapshot(disk_path="/content")
+    hw_profile = collect_hardware_profile(disk_path="/content", gpu_info=hw_gpu_info)
+    snap_startup = collect_resource_snapshot(disk_path="/content", gpu_snap=snap_gpu_info)
     system_ram_gb = detect_system_ram_gb()
     available_ram_gb = (snap_startup.get("ram") or {}).get("available_gb")
     physical_cores = (hw_profile.get("cpu") or {}).get("physical_cores")
@@ -762,6 +847,9 @@ def run_remote_benchmark(config: BenchConfig) -> int:
             drive_models_dir=models_dir,
             hf_token=secrets_obj.hf_token,
             filename_contains=profile.filename_contains,
+            ple_filename=(
+                profile.ple_filename if profile.effective_ple_repo == profile.hf_repo else None
+            ),
         )
         mmproj_file = None
         if config.engine == "llama.cpp" and config.enable_vision and profile.mmproj_filename:
@@ -799,6 +887,12 @@ def run_remote_benchmark(config: BenchConfig) -> int:
                 drive_models_dir=models_dir,
                 hf_token=secrets_obj.hf_token,
             )
+    data_dir = Path("/content/strata-data")
+    strata_reserve = strata_prepare_bytes(gguf_files, data_dir) if config.engine == "strata" else 0
+    if config.engine == "strata":
+        disk_warning = check_strata_disk_space(strata_reserve, data_dir)
+        if disk_warning:
+            _progress("4/6 download", f"WARNING: {disk_warning}")
     model_res = prepare_model_for_serving(
         drive_gguf_paths=gguf_files,
         local_ssd_dir=models_dir,
@@ -807,6 +901,7 @@ def run_remote_benchmark(config: BenchConfig) -> int:
         mtp_path=mtp_file,
         ple_path=ple_file,
         control_vector_path=cvec_file,
+        reserve_bytes=strata_reserve,
     )
     timings_s["model_download_s"] = round(time.monotonic() - t0, 2)
     _progress(
@@ -834,13 +929,14 @@ def run_remote_benchmark(config: BenchConfig) -> int:
             model_dir = build_strata_model_dir(
                 model_res, Path("/content/strata-model") / profile.model_id
             )
-            data_dir = Path("/content/strata-data")
-            ensure_strata_tokenizer(
-                hf_repo=profile.hf_repo,
-                data_dir=data_dir,
-                model_id=profile.model_id,
-                hf_token=secrets_obj.hf_token,
-            )
+            if needs_strata_tokenizer(profile):
+                ensure_strata_tokenizer(
+                    hf_repo=profile.hf_repo,
+                    data_dir=data_dir,
+                    model_id=profile.model_id,
+                    family_slug=profile.strata.family or "qwen4-35b-a3b",
+                    hf_token=secrets_obj.hf_token,
+                )
             write_strata_run_defaults(
                 sampling=profile.sampling,
                 aliases=[profile.model_id],
@@ -949,6 +1045,8 @@ def run_remote_benchmark(config: BenchConfig) -> int:
             model_id=profile.model_id,
             prompt=config.prompt,
             max_tokens=config.max_tokens,
+            min_eval_ms=MIN_EVAL_MS,
+            min_throughput_tokens=MIN_THROUGHPUT_TOKENS,
         )
         snap_after = collect_resource_snapshot(disk_path="/content", server_pid=server_pid)
 
@@ -980,7 +1078,7 @@ def run_remote_benchmark(config: BenchConfig) -> int:
         "parallel": profile.parallel,
         "with_proxy": config.with_proxy,
         "strata_overrides": {
-            "set": list(config.strata_set),
+            "set": list(redact_strata_set_entries(config.strata_set)),
             "context": config.strata_context,
             "kv": config.strata_kv,
         },
@@ -1126,7 +1224,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         metavar="TOKENS",
-        help="Override Strata context length for A/B testing (Strata only, >= 256).",
+        help=(
+            f"Override Strata total context length across slots for A/B testing "
+            f"(Strata only, >= {MIN_STRATA_CONTEXT}; in parallel mode Strata receives "
+            "TOKENS // parallel per slot, matching profile schema)."
+        ),
     )
     parser.add_argument(
         "--strata-kv",
@@ -1308,7 +1410,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.dry_run:
-        display_config = replace(config, env_vars=mask_env_vars(config.env_vars))
+        display_config = replace(
+            config,
+            env_vars=mask_env_vars(config.env_vars),
+            strata_set=mask_strata_set_entries(config.strata_set),
+        )
         display_cmd = build_colab_run_cmd(
             display_config,
             auth=args.auth,
