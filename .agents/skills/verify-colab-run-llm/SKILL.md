@@ -90,7 +90,8 @@ Starts an isolated stub upstream + `KeepaliveProxyServer` on ephemeral `127.0.0.
 6. Optional web chat UI (`GET /`, `GET /chat`) expects HTTP `200`, `text/html`, `no-store`, `no-referrer`, `nosniff`, CSP with `connect-src 'self'`, and no embedded API key.
 7. Upstream connection refused during SSE stream expects an SSE `data: {"error": {"message": ..., "type": "upstream_error"}}` event instead of an empty `200 OK` body.
 8. Streaming `POST /v1/messages` (Anthropic) enforces `401` unauth, returns `200 text/event-stream` with `: keepalive` comments and `message_stop`, and asserts `stream_options` is absent from the forwarded body.
-9. `GET`/`HEAD /v1/colab-config` enforces fail-closed Bearer auth (`401` unauth and `401` with wrong/session key when `config_api_key` is set), returns `200` with `no-store`/`no-referrer`/`nosniff` headers, leaks no secrets, returns empty body on `HEAD`, and reflects live `set_runtime_config()` updates.
+9. Streaming `POST /v1/responses` (OpenAI Responses) enforces `401` unauth, returns `200 text/event-stream` with `: keepalive` comments and `response.completed`, and asserts `stream_options` is absent from the forwarded body.
+10. `GET`/`HEAD /v1/colab-config` enforces fail-closed Bearer auth (`401` unauth and `401` with wrong/session key when `config_api_key` is set), returns `200` with `no-store`/`no-referrer`/`nosniff` headers, leaks no secrets, returns empty body on `HEAD`, and reflects live `set_runtime_config()` updates.
 
 Invocation:
 

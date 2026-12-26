@@ -26,6 +26,7 @@ class _StubUpstreamHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     sse_delay_s = 0.6
     last_messages_body: dict[str, Any] | None = None
+    last_responses_body: dict[str, Any] | None = None
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         return
@@ -50,6 +51,24 @@ class _StubUpstreamHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length") or "0")
         raw_body = self.rfile.read(length) if length > 0 else b""
+        if self.path.startswith("/v1/responses"):
+            try:
+                _StubUpstreamHandler.last_responses_body = json.loads(raw_body.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                _StubUpstreamHandler.last_responses_body = None
+            time.sleep(self.sse_delay_s)
+            body = (
+                b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"hi"}\n\n'
+                b'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","usage":{"input_tokens":5,"output_tokens":1}}}\n\n'
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+            return
         if self.path.startswith("/v1/messages"):
             try:
                 _StubUpstreamHandler.last_messages_body = json.loads(raw_body.decode("utf-8"))
@@ -148,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _StubUpstreamHandler.sse_delay_s = args.sse_delay_s
     _StubUpstreamHandler.last_messages_body = None
+    _StubUpstreamHandler.last_responses_body = None
     upstream = ThreadingHTTPServer(("127.0.0.1", 0), _StubUpstreamHandler)
     upstream_port = int(upstream.server_address[1])
     upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
@@ -254,6 +274,56 @@ def main(argv: list[str] | None = None) -> int:
                 and "text/event-stream" in content_type
                 and keepalive_count >= 1
                 and has_done
+            ),
+        }
+
+        resp_body_req = json.dumps(
+            {
+                "model": "stub-model",
+                "stream": True,
+                "input": "hi",
+            }
+        ).encode("utf-8")
+        resp_unauth_status, _, _ = _request(
+            proxy.port,
+            "POST",
+            "/v1/responses",
+            headers={
+                "Content-Type": "application/json",
+                "Content-Length": str(len(resp_body_req)),
+            },
+            body=resp_body_req,
+        )
+        resp_status, resp_sse_headers, resp_raw = _request(
+            proxy.port,
+            "POST",
+            "/v1/responses",
+            headers={
+                **auth_headers,
+                "Content-Type": "application/json",
+                "Content-Length": str(len(resp_body_req)),
+            },
+            body=resp_body_req,
+        )
+        resp_text = resp_raw.decode("utf-8", errors="replace")
+        resp_stream_options_absent = (
+            isinstance(_StubUpstreamHandler.last_responses_body, dict)
+            and "stream_options" not in _StubUpstreamHandler.last_responses_body
+        )
+        report["checks"]["responses_sse"] = {
+            "unauth_status": resp_unauth_status,
+            "status": resp_status,
+            "content_type": resp_sse_headers.get("content-type", ""),
+            "keepalive_count": resp_text.count(": keepalive"),
+            "has_response_completed": "event: response.completed" in resp_text,
+            "stream_options_absent": resp_stream_options_absent,
+            "ok": (
+                resp_unauth_status == 401
+                and resp_status == 200
+                and "text/event-stream" in resp_sse_headers.get("content-type", "")
+                and resp_text.count(": keepalive") >= 1
+                and "event: response.completed" in resp_text
+                and resp_stream_options_absent
             ),
         }
 

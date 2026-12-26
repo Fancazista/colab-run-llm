@@ -66,7 +66,10 @@ def _start_fake_upstream(state: _FakeUpstreamState) -> tuple[ThreadingHTTPServer
             body = json.loads(raw.decode("utf-8")) if raw else {}
             state.received_post_bodies.append(body)
 
-            if self.path in ("/v1/chat/completions", "/v1/messages") and body.get("stream") is True:
+            if (
+                self.path in ("/v1/chat/completions", "/v1/messages", "/v1/responses")
+                and body.get("stream") is True
+            ):
                 state.stream_requests += 1
                 if state.delay_s > 0:
                     time.sleep(state.delay_s)
@@ -1717,3 +1720,450 @@ def test_transparent_streams_large_response_intact() -> None:
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2.0)
+
+
+def test_proxy_responses_sse_keepalive_no_include_usage_and_metrics() -> None:
+    state = _FakeUpstreamState()
+    state.delay_s = 0.2
+    state.sse_chunks = [
+        b'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1","status":"in_progress"}}\n\n',
+        b'event: response.reasoning_text.delta\ndata: {"type":"response.reasoning_text.delta","delta":"thinking"}\n\n',
+        b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"hello"}\n\n',
+        (
+            b"event: response.completed\n"
+            b'data: {"type":"response.completed","response":{"id":"resp_1","object":"response",'
+            b'"status":"completed","usage":{"input_tokens":120,"output_tokens":30,'
+            b'"input_tokens_details":{"cached_tokens":90},"total_tokens":150}},'
+            b'"timings":{"cache_n":90,"prompt_n":30,"prompt_ms":100.0,'
+            b'"prompt_per_second":300.0,"predicted_n":30,"predicted_ms":600.0,'
+            b'"predicted_per_second":50.0}}\n\n'
+        ),
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        keepalive_interval_s=0.05,
+        on_request_metrics=collected.append,
+        inject_include_usage=True,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps(
+            {
+                "model": "qwen4-35b-a3b",
+                "stream": True,
+                "instructions": "Be terse.",
+                "input": "hi",
+            }
+        ).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/responses",
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {state.api_key}",
+            },
+        )
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8")
+        conn.close()
+
+        assert resp.status == 200
+        assert "text/event-stream" in (resp.getheader("Content-Type") or "")
+        assert ": keepalive\n\n" in raw
+        assert "event: response.completed" in raw
+        assert len(state.received_post_bodies) == 1
+        assert "stream_options" not in state.received_post_bodies[0]
+        assert len(collected) == 1
+        rec = collected[0]
+        assert rec["endpoint"] == "/v1/responses"
+        assert rec["model"] == "qwen4-35b-a3b"
+        assert rec["stream"] is True
+        assert rec["status_code"] == 200
+        assert isinstance(rec["ttft_ms"], float) and rec["ttft_ms"] > 0
+        assert rec["cached_input_tokens"] == 90
+        assert rec["prompt_eval_tokens"] == 30
+        assert rec["input_tokens_total"] == 120
+        assert rec["output_tokens"] == 30
+        assert rec["cache_hit_rate_pct"] == pytest.approx(75.0, rel=1e-4)
+        assert rec["prompt_eval_tok_s"] == pytest.approx(300.0, rel=1e-4)
+        assert rec["eval_tok_s"] == pytest.approx(50.0, rel=1e-4)
+        assert rec["finish_reason"] == "completed"
+        assert rec["client_disconnected"] is False
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(
+    "event_name,expected_status",
+    [("response.failed", "failed"), ("response.incomplete", "incomplete")],
+)
+def test_proxy_responses_sse_terminal_non_completed_events(
+    event_name: str, expected_status: str
+) -> None:
+    state = _FakeUpstreamState()
+    state.sse_chunks = [
+        b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"partial"}\n\n',
+        (
+            f"event: {event_name}\n"
+            f'data: {{"type":"{event_name}","response":{{"status":"{expected_status}",'
+            f'"usage":{{"input_tokens":50,"output_tokens":10}}}}}}\n\n'
+        ).encode(),
+    ]
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        on_request_metrics=collected.append,
+        inject_include_usage=True,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        body = json.dumps({"model": "test-model", "stream": True, "input": "hi"}).encode("utf-8")
+        conn.request(
+            "POST",
+            "/v1/responses",
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {state.api_key}",
+            },
+        )
+        resp = conn.getresponse()
+        _ = resp.read()
+        conn.close()
+
+        assert resp.status == 200
+        assert "stream_options" not in state.received_post_bodies[0]
+        assert len(collected) == 1
+        assert collected[0]["finish_reason"] == expected_status
+        assert collected[0]["input_tokens_total"] == 50
+        assert collected[0]["output_tokens"] == 10
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_responses_rejects_unauth_and_empty_key() -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+    )
+    proxy_empty = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key="",
+    )
+    proxy.start()
+    proxy_empty.start()
+    try:
+        body = json.dumps({"model": "test-model", "stream": True, "input": "hi"}).encode("utf-8")
+        for target_proxy, headers in (
+            (proxy, {"Content-Type": "application/json"}),
+            (proxy, {"Content-Type": "application/json", "Authorization": "Bearer wrong-key"}),
+            (proxy_empty, {"Content-Type": "application/json"}),
+            (proxy_empty, {"Content-Type": "application/json", "Authorization": "Bearer anything"}),
+        ):
+            conn = http.client.HTTPConnection("127.0.0.1", target_proxy.port, timeout=5)
+            conn.request("POST", "/v1/responses", body=body, headers=headers)
+            resp = conn.getresponse()
+            resp.read()
+            conn.close()
+            assert resp.status == 401
+        assert state.stream_requests == 0
+    finally:
+        proxy.stop()
+        proxy_empty.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(
+    "payload,stream",
+    [
+        ({"model": "test-model", "stream": True, "input": "x" * 400}, True),
+        (
+            {
+                "model": "test-model",
+                "stream": True,
+                "input": [{"role": "user", "content": "x" * 400}],
+            },
+            True,
+        ),
+        (
+            {
+                "model": "test-model",
+                "stream": False,
+                "instructions": "x" * 400,
+                "input": "hi",
+            },
+            False,
+        ),
+    ],
+)
+def test_proxy_responses_max_input_tokens_413(payload: dict[str, object], stream: bool) -> None:
+    state = _FakeUpstreamState()
+    upstream, upstream_thread = _start_fake_upstream(state)
+    events: list[tuple[str, dict[str, object]]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        on_event=lambda name, details: events.append((name, details)),
+        max_input_tokens=50,
+    )
+    proxy.start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request(
+            "POST",
+            "/v1/responses",
+            body=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {state.api_key}",
+            },
+        )
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.status == 413
+        assert state.stream_requests == 0
+        assert len(state.received_post_bodies) == 0
+        assert any(
+            name == "input_tokens_exceeded" and details.get("path") == "/v1/responses"
+            for name, details in events
+        )
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_responses_concurrency_limit_returns_503() -> None:
+    state = _FakeUpstreamState()
+    state.delay_s = 0.35
+    upstream, upstream_thread = _start_fake_upstream(state)
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_port=0,
+        api_key=state.api_key,
+        max_concurrent_streams=1,
+    )
+    proxy.start()
+    body = json.dumps({"model": "demo", "stream": True, "input": "hi"}).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {state.api_key}"}
+    first_result: list[int] = []
+
+    def run_first() -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn.request("POST", "/v1/responses", body=body, headers=headers)
+        resp = conn.getresponse()
+        first_result.append(resp.status)
+        resp.read()
+        conn.close()
+
+    try:
+        t = threading.Thread(target=run_first)
+        t.start()
+        deadline = time.monotonic() + 2.0
+        while not first_result and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+        conn2 = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5.0)
+        conn2.request("POST", "/v1/responses", body=body, headers=headers)
+        resp2 = conn2.getresponse()
+        assert resp2.status == 503
+        resp2.read()
+        conn2.close()
+        t.join(timeout=5.0)
+        assert first_result == [200]
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2.0)
+
+
+def test_proxy_responses_client_disconnect_aborts_upstream() -> None:
+    upstream_closed = threading.Event()
+    first_chunk_sent = threading.Event()
+
+    class StreamingUpstreamHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 0:
+                self.rfile.read(length)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                for i in range(200):
+                    chunk = (
+                        f"event: response.output_text.delta\n"
+                        f'data: {{"type":"response.output_text.delta","delta":"tok{i}"}}\n\n'
+                    ).encode()
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                    if i == 0:
+                        first_chunk_sent.set()
+                    time.sleep(0.05)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                upstream_closed.set()
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), StreamingUpstreamHandler)
+    upstream.daemon_threads = True
+    upstream_thread = threading.Thread(
+        target=upstream.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
+    )
+    upstream_thread.start()
+
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key="test-secret-key",
+        keepalive_interval_s=15.0,
+    )
+    proxy.start()
+    try:
+        body = json.dumps({"model": "test-model", "stream": True, "input": "hi"}).encode("utf-8")
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request(
+            "POST",
+            "/v1/responses",
+            body=body,
+            headers={"Content-Type": "application/json", "Authorization": "Bearer test-secret-key"},
+        )
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert first_chunk_sent.wait(timeout=2.0)
+        _ = resp.read1(128)
+        resp.close()
+        conn.close()
+
+        assert upstream_closed.wait(timeout=1.5), (
+            "Upstream /v1/responses connection was not aborted after client disconnect"
+        )
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
+
+
+def test_proxy_responses_non_streaming_transparent_and_metrics() -> None:
+    state = _FakeUpstreamState()
+    state.non_stream_response = {
+        "id": "resp_123",
+        "object": "response",
+        "model": "qwen4-35b-a3b",
+        "status": "completed",
+        "usage": {
+            "input_tokens": 200,
+            "output_tokens": 40,
+            "input_tokens_details": {"cached_tokens": 150},
+        },
+        "timings": {
+            "cache_n": 150,
+            "prompt_n": 50,
+            "prompt_ms": 100.0,
+            "prompt_per_second": 500.0,
+            "predicted_n": 40,
+            "predicted_ms": 800.0,
+            "predicted_per_second": 50.0,
+        },
+    }
+    upstream, upstream_thread = _start_fake_upstream(state)
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        on_request_metrics=collected.append,
+    )
+    proxy_no_metrics = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key=state.api_key,
+        on_request_metrics=None,
+        inject_include_usage=False,
+    )
+    proxy.start()
+    proxy_no_metrics.start()
+    try:
+        body = json.dumps({"model": "qwen4-35b-a3b", "stream": False, "input": "q"}).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {state.api_key}",
+        }
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request("POST", "/v1/responses", body=body, headers=headers)
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert json.loads(resp.read().decode("utf-8"))["id"] == "resp_123"
+        conn.close()
+
+        assert len(collected) == 1
+        rec = collected[0]
+        assert rec["endpoint"] == "/v1/responses"
+        assert rec["stream"] is False
+        assert rec["status_code"] == 200
+        assert rec["cached_input_tokens"] == 150
+        assert rec["prompt_eval_tokens"] == 50
+        assert rec["input_tokens_total"] == 200
+        assert rec["output_tokens"] == 40
+        assert rec["cache_hit_rate_pct"] == pytest.approx(75.0, rel=1e-4)
+        assert rec["finish_reason"] == "completed"
+
+        conn2 = http.client.HTTPConnection("127.0.0.1", proxy_no_metrics.port, timeout=5)
+        conn2.request("POST", "/v1/responses", body=body, headers=headers)
+        resp2 = conn2.getresponse()
+        assert resp2.status == 200
+        assert json.loads(resp2.read().decode("utf-8")) == state.non_stream_response
+        conn2.close()
+        assert len(collected) == 1
+    finally:
+        proxy.stop()
+        proxy_no_metrics.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)
