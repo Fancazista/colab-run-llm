@@ -1,0 +1,92 @@
+model_id: alesha-pro/hy4-flash-uncensored
+hf_repo: alesha-pro/Hy4-flash-Uncensored-GGUF
+architecture: moe
+variant: abliterated
+filename_contains: null
+mmproj_filename: mmproj-Hy4-flash-bf16.gguf
+jinja: true
+notes: >-
+  220B MoE (hy_v4_flash: 43 blocks, 42 MoE layers, 512 experts / 16 active,
+  7.57 GiB non-expert, 1M native context) with 59.01 GiB Engram lookup shard
+  and BF16 mmproj (0.97 GiB). Requires USE_DRIVE=False and >=120 GB free
+  /content SSD. Note: stock llama.cpp does not yet load hy_v4_flash (requires
+  alesha-pro/project-maya branch hy4-flash). Upstream Strata supports hy4-flash
+  only via native .strata packs (SQ-64/SQ-96/SQ-128), not this GGUF repo.
+sampling:
+  temp: 0.7
+  top_p: 0.95
+  top_k: 40
+  min_p: 0.0
+tiers:
+  t4_16gb:
+    single:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed T4 VRAM/RAM/SSD limits.
+    parallel:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed T4 limits.
+  v100_16gb:
+    single:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed V100 16GB VRAM and 51 GB High-RAM limits.
+    parallel:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) exceeds V100 16GB limits.
+  l4_24gb:
+    single:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed L4 24GB VRAM and 53 GB RAM limits.
+    parallel:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) exceeds L4 24GB limits.
+  a100_40gb:
+    single:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) exceeds A100-40GB VRAM (39.5 GiB); requires 80GB tier with USE_DRIVE=False.
+    parallel:
+      supported: false
+      reason: IQ2_XXS trunk (47.59 GiB) exceeds A100-40GB VRAM limits.
+  a100_80gb:
+    single:
+      supported: true
+      quant: IQ2_XXS
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 56.5
+    parallel:
+      supported: false
+      reason: Parallel mode disabled for 220B Engram-backed tier to avoid host RAM/SSD contention.
+  h100_80gb:
+    single:
+      supported: true
+      quant: IQ2_XXS
+      fallback_quant: null
+      ngl: 99
+      ctx_size: 131072
+      parallel: 1
+      continuous_batching: false
+      cache_reuse: null
+      flash_attn: 'on'
+      cache_type_k: q8_0
+      cache_type_v: q8_0
+      extra_flags:
+      - -b
+      - '4096'
+      - -ub
+      - '1024'
+      estimated_vram_gb: 56.5
+    parallel:
+      supported: false
+      reason: Parallel mode disabled for 220B Engram-backed tier to avoid host RAM/SSD contention.
