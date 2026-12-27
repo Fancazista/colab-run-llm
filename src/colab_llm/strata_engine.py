@@ -416,21 +416,28 @@ def build_strata_launch_cmd(
     return cmd
 
 
+_MTP_ENV_BY_FAMILY: dict[str | None, str] = {
+    None: "STRATA_QWEN4_MTP_SIDECAR",
+    "qwen4-35b-a3b": "STRATA_QWEN4_MTP_SIDECAR",
+}
+
+
 def build_strata_env(
     api_key: str,
     gpu: GpuInfo,
     base_env: Mapping[str, str] | None = None,
     mtp_sidecar: Path | None = None,
+    family: str | None = None,
 ) -> dict[str, str]:
-    """Build the process environment with STRATA_API_KEY, STRATA_CUDA=12, and optional MTP sidecar."""
+    """Build the process environment with STRATA_API_KEY, STRATA_CUDA=12, and family-gated MTP sidecar."""
     if not api_key or not api_key.strip():
         raise ValueError("api_key must be a non-empty string")
     env = dict(os.environ if base_env is None else base_env)
     env[STRATA_API_KEY_ENV] = api_key
     if needs_cuda12(gpu):
         env["STRATA_CUDA"] = "12"
-    if mtp_sidecar is not None:
-        env["STRATA_QWEN4_MTP_SIDECAR"] = str(mtp_sidecar)
+    if mtp_sidecar is not None and (mtp_env := _MTP_ENV_BY_FAMILY.get(family)):
+        env[mtp_env] = str(mtp_sidecar)
     return env
 
 

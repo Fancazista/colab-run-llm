@@ -10,7 +10,8 @@ notes: >-
   NemoChonk-Flash-422B-A24B-Preview using the mistral5 architecture. The minimum
   quantization, IQ2_XXS-Q2_K, is 133.75 GiB. It requires an A100 or H100 80 GB
   GPU, CPU MoE offload to 167 GB Colab host RAM, and USE_DRIVE=False. Upstream
-  Strata does not support mistral5.
+  Strata v0.2.44 ships strata-nemochonk, but rejects community GGUFs using
+  unsupported quant/split formats.
 sampling:
   temp: 0.7
   top_p: 0.95

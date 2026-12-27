@@ -11,7 +11,8 @@ notes: >-
   AtomicChat provides quantizations from IQ2_XXS at 7.41 GiB to Q8_0 at 27.58
   GiB plus a 3.58 GiB F16 mmproj file. The profile passes --no-mmproj-offload
   on 16 GB to 24 GB tiers to keep VRAM free for weights and KV cache. Upstream
-  Strata does not support muse-glimmer.
+  Strata v0.2.44 ships strata-glimmer-0.1.94 (family glimmer); this repo is
+  unpinned upstream, so strata runs best-effort with vision disabled.
 sampling:
   temp: 0.7
   top_p: 0.95
@@ -286,3 +287,119 @@ tiers:
       - -ub
       - '2048'
       estimated_vram_gb: 47.3
+strata:
+  family: glimmer
+  vision: false
+  tiers:
+    t4_16gb:
+      single:
+        supported: true
+        quant: IQ2_S
+        fallback_quant: IQ2_XS
+        context: 65536
+        kv: q4_0
+        parallel: 1
+        mtp: 'off'
+        estimated_vram_gb: 12.6
+      parallel:
+        supported: true
+        quant: IQ2_XS
+        context: 65536
+        kv: q4_0
+        parallel: 2
+        mtp: 'off'
+        estimated_vram_gb: 12.0
+    v100_16gb:
+      single:
+        supported: true
+        quant: IQ2_S
+        fallback_quant: IQ2_XS
+        context: 65536
+        kv: q4_0
+        parallel: 1
+        mtp: 'off'
+        estimated_vram_gb: 12.6
+      parallel:
+        supported: true
+        quant: IQ2_XS
+        context: 65536
+        kv: q4_0
+        parallel: 2
+        mtp: 'off'
+        estimated_vram_gb: 12.0
+    l4_24gb:
+      single:
+        supported: true
+        quant: IQ4_XS
+        fallback_quant: IQ3_S
+        context: 131072
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 19.7
+      parallel:
+        supported: true
+        quant: IQ3_S
+        fallback_quant: IQ3_XXS
+        context: 131072
+        kv: q8_0
+        parallel: 2
+        mtp: auto
+        estimated_vram_gb: 18.0
+    a100_40gb:
+      single:
+        supported: true
+        quant: Q6_K
+        fallback_quant: Q5_K_M
+        context: 262144
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 34.0
+      parallel:
+        supported: true
+        quant: Q5_K_M
+        fallback_quant: Q4_K_M
+        context: 262144
+        kv: q8_0
+        parallel: 3
+        mtp: auto
+        estimated_vram_gb: 32.0
+    a100_80gb:
+      single:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 1048576
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 60.0
+      parallel:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 524288
+        kv: q8_0
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 52.0
+    h100_80gb:
+      single:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 1048576
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 60.0
+      parallel:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 524288
+        kv: q8_0
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 52.0
