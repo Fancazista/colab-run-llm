@@ -114,9 +114,12 @@
     border: 1px dashed var(--error);
     border-radius: 8px;
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 20px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .nowrap {
+    white-space: nowrap;
   }
 </style>
 </head>
@@ -158,7 +161,7 @@
 
     <div class="bypass">
       <div class="title err">Do not route ingress to 127.0.0.1:18080</div>
-      <div class="mono err">Bypasses SSE keepalives, streaming Bearer authentication, Web Chat UI, and /v1/colab-config.</div>
+      <div class="mono err">Bypasses SSE keepalives, streaming Bearer authentication, Web Chat UI, and <span class="nowrap">/v1/colab-config</span>.</div>
     </div>
   </div>
 </body>
