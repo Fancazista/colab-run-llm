@@ -103,7 +103,8 @@ colab-run-llm/
 │   ├── bench_colab.py              # Optional one-shot Colab benchmark CLI (google-colab-cli)
 │   ├── connect.ps1                 # No-clone Windows launcher (installs uv, runs colab-llm-connect)
 │   ├── connect.sh                  # No-clone macOS/Linux launcher (installs uv, runs colab-llm-connect)
-│   ├── sync_profiles.py            # Syncs MODEL_SLUG/Cell 0 counts, README counts & docs/models.md
+│   ├── generate_social_preview.py  # Renders 1280x640 social-preview.png with tEXt metadata
+│   ├── sync_profiles.py            # Syncs notebook, README, docs/models.md, and social-preview.png
 │   └── update_clients.py           # Local wrapper for colab_llm.client_config_cli
 ├── src/colab_llm/
 │   ├── autotune.py                 # Runtime flag tuning

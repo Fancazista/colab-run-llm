@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import struct
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -9,12 +11,29 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 from sync_profiles import (  # noqa: E402
+    SOCIAL_PREVIEW_KEYS,
+    SOCIAL_PREVIEW_RENDER_VERSION,
     _fmt_mode,
     load_all_profiles,
     load_tier_names,
+    read_png_text_chunks,
     render_readme_section,
+    social_preview_in_sync,
     sync_readme_counts_text,
 )
+
+
+def _make_minimal_png(text_chunks: dict[str, str], payload: bytes = b"\x00\x00\x00\x00") -> bytes:
+    def _chunk(ctype: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", crc)
+
+    parts = [b"\x89PNG\r\n\x1a\n", _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))]
+    for key, value in text_chunks.items():
+        parts.append(_chunk(b"tEXt", key.encode("latin-1") + b"\x00" + value.encode("latin-1")))
+    parts.append(_chunk(b"IDAT", zlib.compress(payload)))
+    parts.append(_chunk(b"IEND", b""))
+    return b"".join(parts)
 
 
 def test_load_tier_names_matches_schema() -> None:
@@ -93,3 +112,48 @@ def test_render_readme_section_shows_distinct_tier_summaries_for_dual_engine() -
     rendered = render_readme_section([profile])
     assert "`llama.cpp`: All 6 tiers" in rendered
     assert "`strata`: `v100_16gb`" in rendered
+
+
+def test_read_png_text_chunks_and_invalid_inputs(tmp_path: Path) -> None:
+    png = tmp_path / "ok.png"
+    png.write_bytes(_make_minimal_png({"alpha": "1", "beta": "two"}))
+    assert read_png_text_chunks(png) == {"alpha": "1", "beta": "two"}
+
+    bad = tmp_path / "bad.png"
+    bad.write_bytes(b"not a png")
+    assert read_png_text_chunks(bad) == {}
+    assert read_png_text_chunks(tmp_path / "missing.png") == {}
+
+
+def test_social_preview_in_sync_ignores_image_bytes_and_checks_metadata(tmp_path: Path) -> None:
+    meta = {
+        SOCIAL_PREVIEW_KEYS["profiles"]: "38",
+        SOCIAL_PREVIEW_KEYS["tiers"]: "6",
+        SOCIAL_PREVIEW_KEYS["render_version"]: SOCIAL_PREVIEW_RENDER_VERSION,
+    }
+    p1 = tmp_path / "a.png"
+    p2 = tmp_path / "b.png"
+    p1.write_bytes(_make_minimal_png(meta, payload=b"\x00\x00\x00\x00"))
+    p2.write_bytes(_make_minimal_png(meta, payload=b"\x00\xff\x00\xff"))
+    assert social_preview_in_sync(p1, 38, 6) is True
+    assert social_preview_in_sync(p2, 38, 6) is True
+
+    assert social_preview_in_sync(p1, 39, 6) is False
+    assert social_preview_in_sync(p1, 38, 7) is False
+
+    stale_ver = dict(meta)
+    stale_ver[SOCIAL_PREVIEW_KEYS["render_version"]] = "0"
+    p_stale = tmp_path / "stale.png"
+    p_stale.write_bytes(_make_minimal_png(stale_ver))
+    assert social_preview_in_sync(p_stale, 38, 6) is False
+    assert social_preview_in_sync(tmp_path / "missing.png", 38, 6) is False
+
+
+def test_render_social_preview_writes_expected_text_chunks(tmp_path: Path) -> None:
+    pytest.importorskip("PIL")
+    from generate_social_preview import render_social_preview  # noqa: E402
+
+    out = tmp_path / "preview.png"
+    render_social_preview(38, 6, out)
+    assert social_preview_in_sync(out, 38, 6) is True
+    assert social_preview_in_sync(out, 37, 6) is False

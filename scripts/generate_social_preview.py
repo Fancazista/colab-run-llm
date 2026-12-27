@@ -16,10 +16,15 @@ import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+from PIL.PngImagePlugin import PngInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
-from sync_profiles import load_all_profiles, load_tier_names  # noqa: E402
+from sync_profiles import (  # noqa: E402
+    expected_social_preview_meta,
+    load_all_profiles,
+    load_tier_names,
+)
 
 FONTS_DIR = REPO_ROOT / "assets" / "fonts"
 DEFAULT_OUTPUT = REPO_ROOT / "assets" / "social-preview.png"
@@ -93,8 +98,11 @@ def render_social_preview(
     hb = draw.textbbox((0, 0), host, font=f_host)
     draw.text((WIDTH - MARGIN_X - (hb[2] - hb[0]), 530), host, font=f_host, fill=OFF_WHITE)
 
+    pnginfo = PngInfo()
+    for key, value in expected_social_preview_meta(profile_count, tier_count).items():
+        pnginfo.add_text(key, value)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    img.save(output_path, format="PNG", optimize=True)
+    img.save(output_path, format="PNG", optimize=True, pnginfo=pnginfo)
     return output_path
 
 

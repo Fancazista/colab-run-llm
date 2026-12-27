@@ -3,16 +3,18 @@
 # requires-python = ">=3.10"
 # dependencies = [
 #   "jsonschema",
+#   "pillow",
 #   "pyyaml",
 # ]
 # ///
-"""Synchronize notebooks/colab_serve.ipynb, docs/models.md, and README.md counts from profiles/*/*.yaml."""
+"""Synchronize notebooks/colab_serve.ipynb, docs/models.md, README.md counts, and assets/social-preview.png from profiles/*/*.yaml."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 from typing import Any
@@ -28,6 +30,14 @@ SCHEMA_PATH = PROFILES_DIR / "schema.json"
 NOTEBOOK_PATH = REPO_ROOT / "notebooks" / "colab_serve.ipynb"
 MODELS_DOC_PATH = REPO_ROOT / "docs" / "models.md"
 README_PATH = REPO_ROOT / "README.md"
+SOCIAL_PREVIEW_PATH = REPO_ROOT / "assets" / "social-preview.png"
+SOCIAL_PREVIEW_RENDER_VERSION = "1"
+SOCIAL_PREVIEW_KEYS = {
+    "profiles": "colab_run_llm_profiles",
+    "tiers": "colab_run_llm_tiers",
+    "render_version": "colab_run_llm_render_version",
+}
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 START_MARKER = "<!-- PROFILES_TABLE_START -->"
 END_MARKER = "<!-- PROFILES_TABLE_END -->"
@@ -271,12 +281,58 @@ def sync_readme_counts_text(readme_text: str, profile_count: int, tiers: list[st
     return updated
 
 
+def read_png_text_chunks(path: Path) -> dict[str, str]:
+    """Read PNG tEXt key-value chunks with the standard library only."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return {}
+    if not data.startswith(_PNG_SIGNATURE):
+        return {}
+    offset = len(_PNG_SIGNATURE)
+    chunks: dict[str, str] = {}
+    while offset + 8 <= len(data):
+        length, ctype = struct.unpack(">I4s", data[offset : offset + 8])
+        offset += 8
+        chunk_end = offset + length
+        if chunk_end + 4 > len(data):
+            return {}
+        if ctype == b"tEXt":
+            raw = data[offset:chunk_end]
+            sep = raw.find(b"\x00")
+            if sep > 0:
+                chunks[raw[:sep].decode("latin-1")] = raw[sep + 1 :].decode("latin-1")
+        elif ctype == b"IEND":
+            break
+        offset = chunk_end + 4
+    return chunks
+
+
+def expected_social_preview_meta(profile_count: int, tier_count: int) -> dict[str, str]:
+    return {
+        SOCIAL_PREVIEW_KEYS["profiles"]: str(profile_count),
+        SOCIAL_PREVIEW_KEYS["tiers"]: str(tier_count),
+        SOCIAL_PREVIEW_KEYS["render_version"]: SOCIAL_PREVIEW_RENDER_VERSION,
+    }
+
+
+def social_preview_in_sync(path: Path, profile_count: int, tier_count: int) -> bool:
+    meta = read_png_text_chunks(path)
+    expected = expected_social_preview_meta(profile_count, tier_count)
+    return all(meta.get(key) == value for key, value in expected.items())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Sync notebook, docs/models.md, and README.md counts from profiles/*/*.yaml"
+        description="Sync notebook, docs/models.md, README.md counts, and social-preview.png from profiles/*/*.yaml"
     )
     parser.add_argument(
         "--check", action="store_true", help="Exit non-zero if files are out of sync"
+    )
+    parser.add_argument(
+        "--force-social-preview",
+        action="store_true",
+        help="Regenerate assets/social-preview.png even when its metadata matches",
     )
     args = parser.parse_args(argv)
 
@@ -293,6 +349,8 @@ def main(argv: list[str] | None = None) -> int:
     readme_old = README_PATH.read_text(encoding="utf-8")
     readme_new = sync_readme_counts_text(readme_old, len(profiles), tiers)
 
+    preview_ok = social_preview_in_sync(SOCIAL_PREVIEW_PATH, len(profiles), len(tiers))
+
     out_of_sync: list[str] = []
     if nb_old != nb_new:
         out_of_sync.append(str(NOTEBOOK_PATH.relative_to(REPO_ROOT)))
@@ -300,6 +358,8 @@ def main(argv: list[str] | None = None) -> int:
         out_of_sync.append(str(MODELS_DOC_PATH.relative_to(REPO_ROOT)))
     if readme_old != readme_new:
         out_of_sync.append(str(README_PATH.relative_to(REPO_ROOT)))
+    if not preview_ok:
+        out_of_sync.append(str(SOCIAL_PREVIEW_PATH.relative_to(REPO_ROOT)))
 
     if args.check:
         if out_of_sync:
@@ -315,6 +375,21 @@ def main(argv: list[str] | None = None) -> int:
         MODELS_DOC_PATH.write_text(models_new, encoding="utf-8")
     if readme_old != readme_new:
         README_PATH.write_text(readme_new, encoding="utf-8")
+    if args.force_social_preview or not preview_ok:
+        scripts_dir = str(REPO_ROOT / "scripts")
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        # Lazy import avoids a circular import with generate_social_preview.py and keeps --check Pillow-free.
+        try:
+            from generate_social_preview import render_social_preview
+        except ModuleNotFoundError as exc:
+            raise RuntimeError(
+                "Pillow is required to regenerate assets/social-preview.png. "
+                "Run: uv run scripts/sync_profiles.py"
+            ) from exc
+        render_social_preview(len(profiles), len(tiers), SOCIAL_PREVIEW_PATH)
+        if str(SOCIAL_PREVIEW_PATH.relative_to(REPO_ROOT)) not in out_of_sync:
+            out_of_sync.append(str(SOCIAL_PREVIEW_PATH.relative_to(REPO_ROOT)))
     print(f"Synced {len(profiles)} profiles. Updated: {out_of_sync or ['(no changes)']}")
     return 0
 
