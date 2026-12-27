@@ -115,7 +115,7 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>Request flow and auth boundaries</h1>
+    <h1>Request flow and authentication boundaries</h1>
     <div class="stack">
       <div class="node">
         <div class="node-left">
@@ -136,17 +136,17 @@
       <div class="node">
         <div class="node-left">
           <div class="node-title">Cloudflare Tunnel</div>
-          <div class="node-meta">cloudflared · TUNNEL_TOKEN via env</div>
+          <div class="node-meta">cloudflared · TUNNEL_TOKEN in environment</div>
         </div>
         <div class="node-items">
-          <span>Quick (.trycloudflare.com)</span>
-          <span>or Named (fixed HTTPS hostname)</span>
+          <span>Quick Tunnel, .trycloudflare.com</span>
+          <span>Named Tunnel, fixed HTTPS hostname</span>
         </div>
       </div>
 
       <div class="conn">
         <div class="arrow"></div>
-        <span class="conn-label">http://127.0.0.1:18081 (PROXY_PORT)</span>
+        <span class="conn-label">http://127.0.0.1:18081, PROXY_PORT</span>
       </div>
 
       <div class="node focal">
@@ -155,16 +155,16 @@
           <div class="node-meta">src/colab_llm/proxy.py</div>
         </div>
         <div class="node-items">
-          <span>200 SSE immediately</span>
-          <span>: keepalive every 15 s</span>
-          <span>client-disconnect abort</span>
+          <span>Returns 200 SSE immediately</span>
+          <span>Sends : keepalive every 15 seconds</span>
+          <span>Aborts upstream on client disconnect</span>
           <span>GET /v1/colab-config</span>
         </div>
       </div>
 
       <div class="conn">
         <div class="arrow"></div>
-        <span class="conn-label">http://127.0.0.1:18080 (PORT)</span>
+        <span class="conn-label">http://127.0.0.1:18080, PORT</span>
       </div>
 
       <div class="node">
@@ -173,9 +173,9 @@
           <div class="node-meta">llama-server or Strata</div>
         </div>
         <div class="node-items">
-          <span>LLAMA_API_KEY via env</span>
-          <span>STRATA_API_KEY via env</span>
-          <span>auto-tuned YAML profile</span>
+          <span>LLAMA_API_KEY in environment</span>
+          <span>STRATA_API_KEY in environment</span>
+          <span>Auto-tuned YAML profile</span>
         </div>
       </div>
     </div>
