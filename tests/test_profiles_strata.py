@@ -125,6 +125,25 @@ def test_removed_dead_strata_blocks_have_no_strata_section(slug: str):
     assert resolve_profile(slug, T4, "single", PROFILES_DIR).strata is None
 
 
+def test_sc117_ud_strata_excludes_builds_absent_from_strata():
+    data = yaml.safe_load(
+        (PROFILES_DIR / "sc117/qwen4-35b-a3b-abliterated-ud.yaml").read_text(encoding="utf-8")
+    )
+    strata_tiers = data["strata"]["tiers"]
+    unsupported = {"IQ2_XS", "Q2_K_XL", "Q3_K_XL"}
+    for tier, modes in strata_tiers.items():
+        for mode, cfg in modes.items():
+            if not cfg.get("supported"):
+                continue
+            assert cfg["quant"] not in unsupported, f"{tier}.{mode} uses {cfg['quant']}"
+            assert cfg.get("fallback_quant") not in unsupported, (
+                f"{tier}.{mode} fallback uses {cfg.get('fallback_quant')}"
+            )
+    assert strata_tiers["t4_16gb"]["single"]["supported"] is False
+    assert strata_tiers["v100_16gb"]["single"]["supported"] is False
+    assert strata_tiers["l4_24gb"]["parallel"]["supported"] is False
+
+
 def test_resolve_strata_refuses_qwen4_files_strata_cannot_identify(tmp_path: Path):
     # Strata takes Qwen4 GGUFs only as pinned builds (Unsloth UD-*, ISTA-DASLab GSQ-RCO-*):
     # a Qwen4 profile with family=qwen4-35b-a3b and no build_prefix is rejected before download.

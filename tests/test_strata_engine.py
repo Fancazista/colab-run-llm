@@ -596,32 +596,46 @@ def test_launch_cmd_maps_experts_when_ram_cannot_hold_the_arena(ram_gb, refuse):
         ),
         ("ista-daslab/qwen4-35b-a3b-gsq-rco", (), T4, 12.7, True, True),
         ("sc117/qwen4-35b-a3b-abliterated-strata", ("model.strata",), T4, 12.7, True, False),
-        ("sc117/qwen4-35b-a3b-abliterated-ud", (), T4, 12.7, False, True),
         (
             "sc117/qwen4-35b-a3b-abliterated-ud",
-            ("Q-UD-IQ2_XS-00001-of-00002.gguf", "Q-UD-IQ2_XS-00002-of-00002.gguf"),
-            T4,
-            12.7,
-            True,
-            True,
-        ),
-        (
-            "sc117/qwen4-35b-a3b-abliterated-ud",
-            ("Q-UD-Q2_K_XL-00001-of-00002.gguf",),
-            T4,
-            12.7,
-            True,
-            True,
-        ),
-        (
-            "sc117/qwen4-35b-a3b-abliterated-ud",
-            ("Q-UD-IQ2_XS-00001-of-00001.gguf",),
-            T4,
+            (),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
             12.7,
             False,
             True,
         ),
-        ("sc117/qwen4-35b-a3b-abliterated-ud", ("Q-UD-IQ2_XS.gguf",), T4, 12.7, False, True),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            ("Q-UD-IQ4_XS-00001-of-00002.gguf", "Q-UD-IQ4_XS-00002-of-00002.gguf"),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            12.7,
+            True,
+            True,
+        ),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            ("Q-UD-IQ3_XXS-00001-of-00002.gguf",),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            12.7,
+            True,
+            True,
+        ),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            ("Q-UD-IQ4_XS-00001-of-00001.gguf",),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            12.7,
+            False,
+            True,
+        ),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            ("Q-UD-IQ4_XS.gguf",),
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            12.7,
+            False,
+            True,
+        ),
         (
             "alesha-pro/qwen3.8-flash-next-abliterated-gsq-rco",
             ("FN-Q2_0-00001-of-00002.gguf", "FN-Q2_0-00002-of-00002.gguf"),
@@ -680,8 +694,9 @@ def test_launch_cmd_gates_low_ram_flags_by_engine_capability(
 def test_launch_cmd_explicit_ple_io_and_mmap_experts_overrides_win(tmp_path: Path) -> None:
     from dataclasses import replace
 
+    l4 = GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06")
     profile = resolve_profile(
-        "sc117/qwen4-35b-a3b-abliterated-ud", T4, "single", Path("profiles"), engine="strata"
+        "sc117/qwen4-35b-a3b-abliterated-ud", l4, "single", Path("profiles"), engine="strata"
     )
     profile = replace(
         profile,
@@ -689,8 +704,8 @@ def test_launch_cmd_explicit_ple_io_and_mmap_experts_overrides_win(tmp_path: Pat
     )
     model_dir = tmp_path / "model"
     model_dir.mkdir()
-    (model_dir / "Q-UD-IQ2_XS-00001-of-00002.gguf").touch()
-    (model_dir / "Q-UD-IQ2_XS-00002-of-00002.gguf").touch()
+    (model_dir / "Q-UD-IQ4_XS-00001-of-00002.gguf").touch()
+    (model_dir / "Q-UD-IQ4_XS-00002-of-00002.gguf").touch()
     cmd = build_strata_launch_cmd(
         BIN, profile, model_dir, tmp_path / "data", 18080, False, system_ram_gb=12.7
     )
@@ -699,19 +714,24 @@ def test_launch_cmd_explicit_ple_io_and_mmap_experts_overrides_win(tmp_path: Pat
 
 
 @pytest.mark.parametrize(
-    ("model_id", "enable_vision", "want_vision"),
+    ("model_id", "gpu", "enable_vision", "want_vision"),
     [
-        ("ista-daslab/qwen4-35b-a3b-gsq-rco", True, "on"),
-        ("ista-daslab/qwen4-35b-a3b-gsq-rco", False, "off"),
-        ("sc117/qwen4-35b-a3b-abliterated-ud", True, "on"),
-        ("sc117/qwen4-35b-a3b-abliterated-strata", True, "off"),
-        ("davidau/inkling-2-mini-26b", True, "off"),
+        ("ista-daslab/qwen4-35b-a3b-gsq-rco", T4, True, "on"),
+        ("ista-daslab/qwen4-35b-a3b-gsq-rco", T4, False, "off"),
+        (
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
+            True,
+            "on",
+        ),
+        ("sc117/qwen4-35b-a3b-abliterated-strata", T4, True, "off"),
+        ("davidau/inkling-2-mini-26b", T4, True, "off"),
     ],
 )
 def test_launch_cmd_aligns_vision_flag_with_profile_has_vision(
-    model_id: str, enable_vision: bool, want_vision: str
+    model_id: str, gpu: GpuInfo, enable_vision: bool, want_vision: str
 ) -> None:
-    profile = resolve_profile(model_id, T4, "single", Path("profiles"), engine="strata")
+    profile = resolve_profile(model_id, gpu, "single", Path("profiles"), engine="strata")
     cmd = build_strata_launch_cmd(
         BIN, profile, Path("/m"), Path("/d"), 18080, enable_vision=enable_vision
     )
