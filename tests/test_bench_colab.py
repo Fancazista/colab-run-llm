@@ -377,7 +377,7 @@ def test_stream_completion_benchmark_captures_stats() -> None:
     mod = _load_bench_module()
 
     class _Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_POST(self) -> None:
@@ -839,7 +839,7 @@ def test_stream_completion_benchmark_preserves_falsy_zero_tokens() -> None:
     mod = _load_bench_module()
 
     class _Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_POST(self) -> None:
@@ -890,7 +890,7 @@ def test_stream_completion_benchmark_fallback_eval_tok_s_guards_min_eval_ms() ->
     chunks_to_send: list[tuple[float, bytes]] = []
 
     class _Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_POST(self) -> None:
@@ -912,7 +912,6 @@ def test_stream_completion_benchmark_fallback_eval_tok_s_guards_min_eval_ms() ->
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        # Case 1: fast burst < 50ms -> eval_tok_s must stay None
         chunks_to_send[:] = [
             (0.0, b'data: {"choices":[{"delta":{"content":"a"}}]}\n\n'),
             (
@@ -932,7 +931,6 @@ def test_stream_completion_benchmark_fallback_eval_tok_s_guards_min_eval_ms() ->
         )
         assert fast["eval_tok_s"] is None
 
-        # Case 2: 1 token even with >= 50ms elapsed -> eval_tok_s must stay None
         chunks_to_send[:] = [
             (0.0, b'data: {"choices":[{"delta":{"content":"a"}}]}\n\n'),
             (
@@ -952,7 +950,6 @@ def test_stream_completion_benchmark_fallback_eval_tok_s_guards_min_eval_ms() ->
         )
         assert single_tok["eval_tok_s"] is None
 
-        # Case 3: >= 2 tokens and >= 50ms elapsed -> finite fallback computed
         chunks_to_send[:] = [
             (0.0, b'data: {"choices":[{"delta":{"content":"a"}}]}\n\n'),
             (

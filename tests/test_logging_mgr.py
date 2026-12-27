@@ -215,7 +215,6 @@ def test_sync_redacts_all_files_and_writes_index(tmp_path: Path) -> None:
     assert summary["llama_metrics"]["eval_tok_s_avg"] == pytest.approx(50.0, rel=1e-4)
     assert summary["llama_metrics"]["tasks_completed"] == 1
 
-    # finalize is idempotent: second call must not append a duplicate index line
     assert mgr.finalize(status="stopped") is True
     assert mgr.finalize(status="stopped") is True
 
@@ -919,7 +918,6 @@ def test_sync_skips_double_redaction_and_unchanged_mirror_writes(
     monkeypatch.setattr(logging_mgr, "_atomic_write_text", spy_atomic)
 
     assert mgr.sync(phase="periodic") is True
-    # External log must be redacted only once (in _copy_engine_data, not again in sync).
     ext_redactions = [t for t in redact_calls if "READY key=" in t]
     assert len(ext_redactions) == 1
     assert {
@@ -929,7 +927,6 @@ def test_sync_skips_double_redaction_and_unchanged_mirror_writes(
         "run_summary.json",
     } <= set(mirror_writes)
 
-    # Second sync with zero changes must skip re-redacting and re-writing unchanged files.
     redact_calls.clear()
     mirror_writes.clear()
     assert mgr.sync(phase="periodic") is True
@@ -938,7 +935,6 @@ def test_sync_skips_double_redaction_and_unchanged_mirror_writes(
     assert [t for t in redact_calls if "server ok" in t] == []
     assert [t for t in redact_calls if "tunnel ok" in t] == []
 
-    # External write to live_dir (e.g., cloudflared.log with a new secret) MUST be redacted & mirrored.
     redact_calls.clear()
     mirror_writes.clear()
     mgr.cloudflared_log_path.write_text("new line with super-secret!\n", encoding="utf-8")
@@ -948,7 +944,6 @@ def test_sync_skips_double_redaction_and_unchanged_mirror_writes(
     assert "super-secret" not in mirrored_cf
     assert "***REDACTED***" in mirrored_cf
 
-    # External write directly overwriting an already-redacted live file MUST still be redacted.
     mirror_writes.clear()
     (mgr.live_dir / "strata-m.engine.log").write_text(
         "tampered super-secret extra line\n", encoding="utf-8"

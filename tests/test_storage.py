@@ -1050,7 +1050,6 @@ def test_download_bundle_hits_cache_for_strata_sidecars(
     main_pack.write_bytes(b"PACK")
     sidecar = repo_dir / sidecar_name
     sidecar.write_bytes(b"SIDECAR")
-    # Ensure exact match beats a longer filename sharing a similar prefix.
     if sidecar_name == "Qwen4-35B-A3B-MTP.strata":
         (repo_dir / "Qwen4-35B-A3B-MTP-ptq-e45bb9529f2e.strata").write_bytes(b"OTHER")
 

@@ -32,7 +32,7 @@ class _FakeUpstreamState:
 
 def _start_fake_upstream(state: _FakeUpstreamState) -> tuple[ThreadingHTTPServer, threading.Thread]:
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_GET(self) -> None:
@@ -911,7 +911,7 @@ def test_sse_client_disconnect_aborts_upstream_during_streaming(with_metrics: bo
     first_chunk_sent = threading.Event()
 
     class StreamingUpstreamHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_POST(self) -> None:
@@ -987,7 +987,7 @@ def test_sse_client_disconnect_aborts_upstream_during_prefill() -> None:
     prefill_started = threading.Event()
 
     class SlowPrefillUpstreamHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_POST(self) -> None:
@@ -1290,7 +1290,7 @@ def test_sse_client_disconnect_before_worker_request_skips_upstream(
     worker_started = threading.Event()
 
     class RecordingUpstreamHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_POST(self) -> None:
@@ -1688,7 +1688,7 @@ def test_transparent_streams_large_response_intact() -> None:
     payload = b"A" * (40 * 1024)
 
     class LargeHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_GET(self) -> None:
@@ -2019,7 +2019,7 @@ def test_proxy_responses_client_disconnect_aborts_upstream() -> None:
     first_chunk_sent = threading.Event()
 
     class StreamingUpstreamHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        def log_message(self, *args: object) -> None:
             return
 
         def do_POST(self) -> None:

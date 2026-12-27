@@ -1,4 +1,4 @@
-"""Regression test ensuring all colab_llm.* calls in colab_serve.ipynb match real signatures."""
+"""Regression tests that check colab_llm.* calls in colab_serve.ipynb match real signatures."""
 
 import ast
 import importlib
@@ -475,7 +475,6 @@ def test_notebook_cell2_keeps_engine_immutable_and_respects_cvec() -> None:
 
     assert "Strata does not use control vectors" not in cell3
 
-    # Prove re-running Cell 2's resolve_engine assignment across model/flag changes works.
     resolve_stmt = next(
         n
         for n in tree2.body
@@ -528,16 +527,13 @@ def test_ready_card_reduced_motion_css_has_no_duplicate_actions_rule() -> None:
     assert style_match is not None
     css = style_match.group(1)
 
-    # Global brace balance check
     assert css.count("{") == css.count("}")
 
-    # Real top-level .cr-actions rule must remain
     card_match = re.search(r"#(cr-card-[0-9a-f]+)", css)
     assert card_match is not None
     card_id = card_match.group(1)
     assert css.count(f"#{card_id} .cr-actions") == 1
 
-    # Reduced-motion block must only disable transition, not duplicate .cr-actions
     rm_match = re.search(
         r"@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{(.*?)\n\}",
         css,
