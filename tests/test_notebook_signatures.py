@@ -543,3 +543,10 @@ def test_ready_card_reduced_motion_css_has_no_duplicate_actions_rule() -> None:
     rm_body = rm_match.group(1)
     assert ".cr-actions" not in rm_body
     assert ".cr-copy { transition: none; }" in rm_body
+
+
+def test_cell4_looks_up_strata_engine_log_via_strata_log_sources() -> None:
+    src = _cell_source_containing("extract_engine_start_ts")
+    assert 'latest_strata_log_path("engine")' not in src
+    assert "strata_log_sources()" in src
+    assert "*.engine.log" in src
