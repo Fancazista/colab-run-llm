@@ -2167,3 +2167,59 @@ def test_proxy_responses_non_streaming_transparent_and_metrics() -> None:
         upstream.shutdown()
         upstream.server_close()
         upstream_thread.join(timeout=2)
+
+
+def test_sse_metrics_record_upstream_http_400_status() -> None:
+    """Upstream HTTP 400 on a streaming request must be recorded as 400, not 200."""
+
+    class _BadRequestHandler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            payload = json.dumps({"error": {"message": "vision encoder missing"}}).encode("utf-8")
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), _BadRequestHandler)
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+    collected: list[dict[str, object]] = []
+    proxy = KeepaliveProxyServer(
+        upstream_host="127.0.0.1",
+        upstream_port=upstream.server_address[1],
+        listen_host="127.0.0.1",
+        listen_port=0,
+        api_key="test-key",
+        on_request_metrics=collected.append,
+    )
+    proxy.start()
+    try:
+        body = json.dumps({"model": "qwen4-35b-a3b", "stream": True, "messages": []}).encode(
+            "utf-8"
+        )
+        conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+        conn.request(
+            "POST",
+            "/v1/chat/completions",
+            body=body,
+            headers={"Content-Type": "application/json", "Authorization": "Bearer test-key"},
+        )
+        resp = conn.getresponse()
+        # Wire status stays 200 for Cloudflare SSE keepalive contract.
+        assert resp.status == 200
+        _ = resp.read()
+        conn.close()
+
+        assert len(collected) == 1
+        assert collected[0]["status_code"] == 400
+    finally:
+        proxy.stop()
+        upstream.shutdown()
+        upstream.server_close()
+        upstream_thread.join(timeout=2)

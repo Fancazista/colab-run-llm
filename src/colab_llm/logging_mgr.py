@@ -427,6 +427,7 @@ class SessionLogManager:
         register_atexit: bool = True,
     ) -> None:
         self._metadata = metadata
+        self._strata_version: str | None = metadata.strata_version
         self._live_dir = Path(live_root) / metadata.run_id
         self._storage_logs_dir: Path | None = (
             Path(storage_logs_dir) if storage_logs_dir is not None else None
@@ -625,12 +626,21 @@ class SessionLogManager:
         details: Mapping[str, Any] | None = None,
     ) -> None:
         """Append a structured event line to session_events.jsonl."""
+        event_details = dict(details) if details else {}
+        if (
+            event == "engine_ready"
+            and event_details.get("engine") == "strata"
+            and isinstance(event_details.get("version"), str)
+            and event_details["version"]
+        ):
+            with self._state_lock:
+                self._strata_version = event_details["version"]
         self._append_event(
             {
                 "ts_utc": _utc_now_iso(),
                 "event": event,
                 "phase": phase,
-                "details": dict(details) if details else {},
+                "details": event_details,
             }
         )
 
@@ -668,6 +678,7 @@ class SessionLogManager:
             timings_snapshot = dict(self._timings_s)
             counters_snapshot = dict(self._counters)
             resource_snapshot = dict(self._resource_snapshots)
+            strata_version = self._strata_version
         request_summary = aggregate_request_metrics(req_snapshot)
         return {
             "schema_version": 1,
@@ -685,7 +696,7 @@ class SessionLogManager:
             "quant": self._metadata.quant,
             "mode": self._metadata.mode,
             "engine": self._metadata.engine,
-            "strata_version": self._metadata.strata_version,
+            "strata_version": strata_version,
             "use_drive": self._metadata.use_drive,
             "prefer_local_ssd": self._metadata.prefer_local_ssd,
             "llama_release_tag": self._metadata.llama_release_tag,
