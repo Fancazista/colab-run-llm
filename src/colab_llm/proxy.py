@@ -118,6 +118,7 @@ def _build_request_metric(
     usage: dict[str, Any] | None,
     finish_reason: str | None,
     client_disconnected: bool,
+    error_preview: str | None = None,
 ) -> dict[str, Any]:
     t = timings or {}
     u = usage or {}
@@ -213,6 +214,7 @@ def _build_request_metric(
         "eval_tok_s": eval_tok_s,
         "finish_reason": finish_reason,
         "client_disconnected": client_disconnected,
+        "error_preview": error_preview,
     }
 
 
@@ -431,16 +433,42 @@ def _prepare_sse_upstream_request(
     return upstream_body, model, collector, t_start
 
 
+_MAX_ERROR_BODY_BYTES = 16 * 1024
+_MAX_ERROR_PREVIEW_CHARS = 240
+
+
+def _extract_error_preview(raw_body: bytes, *, max_chars: int = _MAX_ERROR_PREVIEW_CHARS) -> str:
+    parsed = _parse_json_object(raw_body)
+    msg = ""
+    if parsed is not None:
+        err = parsed.get("error")
+        if isinstance(err, dict) and isinstance(err.get("message"), str):
+            msg = err["message"]
+        elif isinstance(err, str):
+            msg = err
+        elif isinstance(parsed.get("message"), str):
+            msg = parsed["message"]
+    if not msg:
+        msg = raw_body.decode("utf-8", errors="replace")
+    collapsed = " ".join(msg.split())
+    return collapsed[:max_chars] if len(collapsed) > max_chars else collapsed
+
+
+def _sse_error_frame(message: str, *, code: int | None = None) -> bytes:
+    err_obj: dict[str, Any] = {"message": message, "type": "upstream_error"}
+    if code is not None:
+        err_obj["code"] = code
+    err_payload = json.dumps({"error": err_obj}).encode("utf-8")
+    return b"data: " + err_payload + b"\n\n"
+
+
 def _sse_upstream_error_frame(exc: Exception) -> bytes:
     err_msg = (
         "Model server is still starting up or unreachable. Wait until Colab Cell 4 finishes."
         if isinstance(exc, ConnectionRefusedError)
         else "Upstream model server error."
     )
-    err_payload = json.dumps({"error": {"message": err_msg, "type": "upstream_error"}}).encode(
-        "utf-8"
-    )
-    return b"data: " + err_payload + b"\n\n"
+    return _sse_error_frame(err_msg)
 
 
 def _extract_non_stream_metrics(
@@ -854,6 +882,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
         client_disconnected = False
         upstream_failed = False
         upstream_status: int | None = None
+        error_body = bytearray()
+        error_preview: str | None = None
         next_keepalive = time.monotonic() + proxy._keepalive_interval_s
         try:
             while True:
@@ -876,7 +906,14 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     upstream_status = item
                     continue
                 if item is None:
-                    if collector is not None:
+                    if upstream_status is not None and upstream_status >= 400:
+                        error_preview = _extract_error_preview(bytes(error_body)) or (
+                            f"Upstream HTTP {upstream_status}"
+                        )
+                        self.wfile.write(_sse_error_frame(error_preview, code=upstream_status))
+                        self.wfile.write(b"data: [DONE]\n\n")
+                        self.wfile.flush()
+                    elif collector is not None:
                         tail = collector.flush()
                         if tail:
                             self.wfile.write(tail)
@@ -888,6 +925,11 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     self.wfile.write(_sse_upstream_error_frame(item))
                     self.wfile.flush()
                     break
+                if upstream_status is not None and upstream_status >= 400:
+                    remaining_err = _MAX_ERROR_BODY_BYTES - len(error_body)
+                    if remaining_err > 0:
+                        error_body.extend(item[:remaining_err])
+                    continue
                 forwarded = collector.feed(item) if collector is not None else item
                 if forwarded:
                     self.wfile.write(forwarded)
@@ -919,6 +961,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         usage=collector.usage,
                         finish_reason=finish_reason,
                         client_disconnected=client_disconnected,
+                        error_preview=error_preview,
                     )
                 )
 
@@ -1004,6 +1047,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     usage=usage,
                     finish_reason=finish_reason,
                     client_disconnected=False,
+                    error_preview=(
+                        _extract_error_preview(resp_body) if resp.status >= 400 else None
+                    ),
                 )
             )
         except (OSError, http.client.HTTPException) as exc:

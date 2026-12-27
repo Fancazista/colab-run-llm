@@ -36,6 +36,21 @@ class StrataTierConfig:
     vision: bool | None = None
 
 
+def resolve_effective_vision(
+    *,
+    has_mmproj: bool,
+    engine: Engine,
+    strata_vision: bool | None,
+    enable_vision: bool = True,
+    runtime_vision: bool | None = None,
+) -> bool:
+    if not enable_vision or runtime_vision is False:
+        return False
+    if engine == "strata" and strata_vision is not None:
+        return bool(strata_vision)
+    return bool(has_mmproj)
+
+
 @dataclass(frozen=True)
 class ResolvedProfile:
     """Resolved runtime parameters for llama-server."""
@@ -84,6 +99,21 @@ class ResolvedProfile:
     @property
     def has_vision(self) -> bool:
         return self.mmproj_filename is not None
+
+    def effective_vision(
+        self,
+        engine: Engine,
+        *,
+        enable_vision: bool = True,
+        runtime_vision: bool | None = None,
+    ) -> bool:
+        return resolve_effective_vision(
+            has_mmproj=self.has_vision,
+            engine=engine,
+            strata_vision=self.strata.vision if self.strata is not None else None,
+            enable_vision=enable_vision,
+            runtime_vision=runtime_vision,
+        )
 
     @property
     def effective_mmproj_repo(self) -> str:
@@ -398,6 +428,8 @@ def build_runtime_config(
     mode: Mode,
     base_url: str,
     chat_ui_enabled: bool,
+    enable_vision: bool = True,
+    runtime_vision: bool | None = None,
 ) -> dict[str, Any]:
     """Build a JSON-safe, non-secret runtime configuration payload for /v1/colab-config."""
     clean_root = base_url.strip().rstrip("/")
@@ -415,7 +447,11 @@ def build_runtime_config(
         "context_window": ctx_window,
         "parallel": int(profile.parallel),
         "max_tokens": max_tokens,
-        "vision": bool(profile.has_vision),
+        "vision": profile.effective_vision(
+            engine,
+            enable_vision=enable_vision,
+            runtime_vision=runtime_vision,
+        ),
         "reasoning": {
             "supported": bool(profile.reasoning_supported),
             "thinking_format": profile.reasoning_thinking_format,

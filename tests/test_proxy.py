@@ -2211,11 +2211,18 @@ def test_sse_metrics_record_upstream_http_400_status() -> None:
         resp = conn.getresponse()
         # Wire status stays 200 for Cloudflare SSE keepalive contract.
         assert resp.status == 200
-        _ = resp.read()
+        wire_body = resp.read().decode("utf-8")
         conn.close()
+
+        assert "data: " in wire_body
+        assert "data: [DONE]" in wire_body
+        assert '"type": "upstream_error"' in wire_body
+        assert '"code": 400' in wire_body
 
         assert len(collected) == 1
         assert collected[0]["status_code"] == 400
+        assert isinstance(collected[0]["error_preview"], str)
+        assert len(collected[0]["error_preview"]) > 0
     finally:
         proxy.stop()
         upstream.shutdown()

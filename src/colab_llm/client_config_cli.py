@@ -19,6 +19,7 @@ from colab_llm.client_config import (
     update_pi_models_json,
 )
 from colab_llm.meta import AUTHOR_NAME, REPO_URL
+from colab_llm.profiles import resolve_effective_vision
 
 
 def _fetch_remote_runtime_config(
@@ -111,11 +112,20 @@ def _load_profile_capabilities(
             "use --engine strata.",
             file=sys.stderr,
         )
+    strata_cfg = data.get("strata") if isinstance(data.get("strata"), dict) else {}
+    effective_engine = "strata" if engine == "strata" else "llama.cpp"
+    effective_vision = resolve_effective_vision(
+        has_mmproj=data.get("mmproj_filename") is not None,
+        engine=effective_engine,
+        strata_vision=strata_cfg.get("vision")
+        if isinstance(strata_cfg.get("vision"), bool)
+        else None,
+    )
     reasoning_cfg = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
     raw_level_map = reasoning_cfg.get("level_map")
     raw_sbtl = data.get("sampling_by_thinking_level")
     return {
-        "vision": data.get("mmproj_filename") is not None,
+        "vision": effective_vision,
         "reasoning": bool(reasoning_cfg.get("supported", True)),
         "thinking_format": str(reasoning_cfg.get("thinking_format", "openai")),
         "thinking_level_map": dict(raw_level_map)
@@ -233,7 +243,19 @@ def main(argv: list[str] | None = None) -> int:
         _default_profiles_dir(),
         engine=args.engine or remote_cfg.get("engine"),
     )
-    vision = True if args.vision else bool(caps.get("vision", remote_cfg.get("vision", False)))
+    remote_vision = remote_cfg.get("vision") if isinstance(remote_cfg.get("vision"), bool) else None
+    if args.vision:
+        if remote_vision is False:
+            print(
+                "WARNING: --vision was passed, but the running server reports vision=false; "
+                "image requests will fail with HTTP 400.",
+                file=sys.stderr,
+            )
+        vision = True
+    elif remote_vision is not None:
+        vision = remote_vision
+    else:
+        vision = bool(caps.get("vision", False))
     reasoning = (
         False
         if args.no_reasoning

@@ -1362,3 +1362,17 @@ def test_build_strata_env_sets_qwen4_mtp_sidecar(tmp_path: Path) -> None:
     assert env["STRATA_QWEN4_MTP_SIDECAR"] == str(sidecar)
     env_no_sidecar = strata_engine.build_strata_env("test-key", gpu, base_env={})
     assert "STRATA_QWEN4_MTP_SIDECAR" not in env_no_sidecar
+
+
+def test_extract_engine_start_ts_and_detect_memlock_limit(tmp_path: Path) -> None:
+    log_path = tmp_path / "engine.log"
+    log_path.write_text(
+        "[strata] 2026-12-27 03:04:53 engine started: /root/.local/bin/strata --serve\n",
+        encoding="utf-8",
+    )
+    ts = strata_engine.extract_engine_start_ts(log_path)
+    assert ts is not None
+    assert ts.strftime("%Y-%m-%dT%H:%M:%SZ") == "2026-12-27T03:04:53Z"
+    assert strata_engine.extract_engine_start_ts(tmp_path / "missing.log") is None
+    limit = strata_engine.detect_memlock_limit()
+    assert limit is None or limit == "unlimited" or limit.isdigit()

@@ -62,8 +62,8 @@ Append `--client claude`, `pi`, `hermes`, or `dsh` to update a single client. Ap
 ## Profile capability flags
 
 - `GET /v1/colab-config` already supplies vision, reasoning, and per-thinking-level sampling metadata automatically when `--model` or `--ctx` is omitted.
-- `--profile <owner>/<model>` is only needed offline or to override fetched metadata from local `profiles/<owner>/<model>.yaml`.
-- Explicit `--vision`, `--no-reasoning`, and `--max-tokens` flags override both fetched and profile defaults.
+- `--profile <owner>/<model>` is only needed offline or to override fetched metadata from local `profiles/<owner>/<model>.yaml`. Live `/v1/colab-config` `vision` still takes precedence over static profile YAML so clients never advertise vision on a server started without it.
+- Explicit `--vision`, `--no-reasoning`, and `--max-tokens` flags override both fetched and profile defaults. Passing `--vision` when the server reports `vision=false` emits a warning on `stderr`.
 
 ## Storage and CLI options
 

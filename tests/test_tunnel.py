@@ -496,3 +496,23 @@ def test_default_tunnel_http_get_sets_user_agent(monkeypatch: pytest.MonkeyPatch
     status, _ = _default_tunnel_http_get("https://llm.example.com/v1/models", {}, 10.0)
     assert status == 401
     assert seen_headers[0]["User-Agent"] == "colab-run-llm/1.0"
+
+
+def test_watchdog_calls_on_tick_callback() -> None:
+    ticks = 0
+
+    def on_tick() -> None:
+        nonlocal ticks
+        ticks += 1
+
+    proc = MagicMock()
+    proc.poll.return_value = None
+    wd = SessionWatchdog(
+        server_proc=proc,
+        tunnel_proc=proc,
+        restart_server=lambda: proc,
+        restart_tunnel=lambda: (proc, "https://example.trycloudflare.com"),
+        on_tick=on_tick,
+    )
+    assert wd.check_and_recover() is None
+    assert ticks == 1
