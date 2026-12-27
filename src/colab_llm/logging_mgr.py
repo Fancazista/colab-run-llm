@@ -98,6 +98,7 @@ class RequestMetric:
     eval_tok_s: float | None = None
     finish_reason: str | None = None
     client_disconnected: bool = False
+    error_preview: str | None = None
     schema_version: int = 1
 
 
@@ -256,6 +257,8 @@ def aggregate_request_metrics(
     requests_total = len(metrics)
     requests_completed = 0
     requests_aborted = 0
+    requests_failed = 0
+    error_status_counts: dict[str, int] = {}
 
     input_tokens_total = 0
     cached_input_tokens_total = 0
@@ -276,14 +279,17 @@ def aggregate_request_metrics(
         status_code = int(rec.get("status_code") or 0)
         client_disconnected = bool(rec.get("client_disconnected", False))
         finish_reason = rec.get("finish_reason")
-        is_aborted = (
-            client_disconnected
-            or status_code >= 400
-            or status_code == 0
-            or finish_reason in ("client_disconnect", "upstream_error", "error")
+        is_aborted = client_disconnected or finish_reason == "client_disconnect"
+        is_failed = (not is_aborted) and (
+            status_code >= 400 or status_code == 0 or finish_reason in ("upstream_error", "error")
         )
         if is_aborted:
             requests_aborted += 1
+        elif is_failed:
+            requests_failed += 1
+            if status_code >= 400 or status_code == 0:
+                key = str(status_code)
+                error_status_counts[key] = error_status_counts.get(key, 0) + 1
         else:
             requests_completed += 1
 
@@ -357,6 +363,8 @@ def aggregate_request_metrics(
         "requests_total": requests_total,
         "requests_completed": requests_completed,
         "requests_aborted": requests_aborted,
+        "requests_failed": requests_failed,
+        "error_status_counts": dict(sorted(error_status_counts.items())),
         "input_tokens_total": input_tokens_total,
         "cached_input_tokens_total": cached_input_tokens_total,
         "prompt_eval_tokens_total": prompt_eval_tokens_total,
@@ -870,6 +878,7 @@ class SessionLogManager:
             "requests_total": req.get("requests_total", 0),
             "requests_completed": req.get("requests_completed", 0),
             "requests_aborted": req.get("requests_aborted", 0),
+            "requests_failed": req.get("requests_failed", 0),
             "input_tokens_total": req.get("input_tokens_total", 0),
             "cached_input_tokens_total": req.get("cached_input_tokens_total", 0),
             "prompt_eval_tokens_total": req.get("prompt_eval_tokens_total", 0),

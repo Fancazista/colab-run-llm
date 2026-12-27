@@ -726,3 +726,54 @@ def test_client_config_cli_engine_profile_warnings(
     )
     assert rc_clean == 0
     assert capsys.readouterr().err == ""
+
+
+def test_client_config_cli_respects_strata_vision_false_and_remote_precedence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import colab_llm.client_config_cli as cli
+
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+
+    caps_strata = cli._load_profile_capabilities(
+        "sc117/qwen4-35b-a3b-abliterated-ud",
+        cli._default_profiles_dir(),
+        engine="strata",
+    )
+    assert caps_strata["vision"] is False
+
+    caps_llama = cli._load_profile_capabilities(
+        "sc117/qwen4-35b-a3b-abliterated-ud",
+        cli._default_profiles_dir(),
+        engine="llama.cpp",
+    )
+    assert caps_llama["vision"] is True
+
+    monkeypatch.setattr(
+        cli,
+        "_fetch_remote_runtime_config",
+        lambda *_args, **_kwargs: {
+            "model": "sc117/qwen4-35b-a3b-abliterated-ud",
+            "context_window": 131072,
+            "engine": "strata",
+            "vision": False,
+        },
+    )
+    rc = cli.main(
+        [
+            "--url",
+            "https://example.trycloudflare.com",
+            "--api-key",
+            "test-key",
+            "--profile",
+            "sc117/qwen4-35b-a3b-abliterated-ud",
+            "--vision",
+            "--client",
+            "pi",
+        ]
+    )
+    assert rc == 0
+    assert "vision=false" in capsys.readouterr().err

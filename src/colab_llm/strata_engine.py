@@ -17,6 +17,7 @@ import tempfile
 import time
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 
 from colab_llm.hardware import GpuInfo
@@ -315,6 +316,38 @@ def _has_ple_table(profile: ResolvedProfile, model_dir: Path) -> bool:
     return False
 
 
+_ENGINE_START_RE = re.compile(
+    r"^\[strata\]\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\s+engine started:",
+    re.MULTILINE,
+)
+
+
+def extract_engine_start_ts(engine_log_path: Path) -> datetime | None:
+    """Return UTC start timestamp from the first '[strata] ... engine started:' line, if present."""
+    if not engine_log_path.is_file():
+        return None
+    with contextlib.suppress(OSError):
+        text = engine_log_path.read_text(encoding="utf-8", errors="replace")[:8192]
+        match = _ENGINE_START_RE.search(text)
+        if match:
+            return datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S").replace(
+                tzinfo=timezone.utc
+            )
+    return None
+
+
+def detect_memlock_limit() -> str | None:
+    """Return RLIMIT_MEMLOCK soft limit as 'unlimited' or byte string, or None when unavailable."""
+    try:
+        import resource  # POSIX only; absent on Windows.
+    except ImportError:
+        return None
+    soft, _hard = resource.getrlimit(resource.RLIMIT_MEMLOCK)
+    if soft == resource.RLIM_INFINITY:
+        return "unlimited"
+    return str(soft)
+
+
 def build_strata_launch_cmd(
     binary: Path,
     profile: ResolvedProfile,
@@ -345,7 +378,7 @@ def build_strata_launch_cmd(
         "--parallel", str(profile.parallel),
         "--mtp", cfg.mtp,
         "--vision",
-        "on" if (enable_vision and (cfg.vision if cfg.vision is not None else profile.has_vision)) else "off",
+        "on" if profile.effective_vision("strata", enable_vision=enable_vision) else "off",
         "--tune", cfg.tune,
         "--access", "local",
         "--port", str(port),

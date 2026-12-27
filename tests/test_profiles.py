@@ -891,3 +891,41 @@ def test_build_runtime_config_returns_non_secret_metadata() -> None:
     assert "api_key" not in cfg
     assert "hf_token" not in cfg
     assert "cf_tunnel_token" not in cfg
+
+
+def test_resolve_effective_vision_respects_toggle_strata_and_runtime() -> None:
+    from colab_llm.profiles import build_runtime_config, resolve_effective_vision
+
+    assert (
+        resolve_effective_vision(has_mmproj=True, engine="llama.cpp", strata_vision=False) is True
+    )
+    assert resolve_effective_vision(has_mmproj=True, engine="strata", strata_vision=False) is False
+    assert (
+        resolve_effective_vision(
+            has_mmproj=True, engine="strata", strata_vision=None, enable_vision=False
+        )
+        is False
+    )
+    assert (
+        resolve_effective_vision(
+            has_mmproj=True, engine="strata", strata_vision=True, runtime_vision=False
+        )
+        is False
+    )
+
+    l4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
+    profile = resolve_profile(
+        "sc117/qwen4-35b-a3b-abliterated-ud", l4, "single", PROFILES_DIR, engine="strata"
+    )
+    assert profile.has_vision is True
+    assert profile.effective_vision("strata", enable_vision=True) is False
+    cfg = build_runtime_config(
+        profile,
+        engine="strata",
+        gpu_tier="l4_24gb",
+        mode="single",
+        base_url="https://example.trycloudflare.com",
+        chat_ui_enabled=True,
+        enable_vision=True,
+    )
+    assert cfg["vision"] is False

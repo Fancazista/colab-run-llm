@@ -34,7 +34,7 @@ Cloudflare tunnels drop idle connections during long prompt prefills with `ECONN
 - `_default_tunnel_http_get()` tries standard HTTPS first. On status `0`, it resolves the IPv4 `A` record through Cloudflare DoH at `https://1.1.1.1/dns-query` and opens a `_PinnedHTTPSConnection` with SNI to bypass stale local NXDOMAIN caches.
 - `verify_tunnel_auth()` polls `/v1/models` and retries on transient statuses `{0, 502, 503, 530}`. It fails if unauthenticated requests return anything other than `401` or Bearer-authenticated requests return anything other than `200`.
 - `verify_or_restart_quick_tunnel()` restarts a timed-out or exited tunnel once and re-verifies it.
-- `SessionWatchdog` monitors `server_proc` and `tunnel_proc` independently and restarts only the dead process.
+- `SessionWatchdog` monitors `server_proc` and `tunnel_proc` independently, restarts only the dead process, and invokes an optional `on_tick` callback each check (used by Cell 5 to log throttled `resource_sample` events every 30 s).
 
 ## Secrets and redaction in `src/colab_llm/secrets_mgr.py` and `src/colab_llm/logging_mgr.py`
 

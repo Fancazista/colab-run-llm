@@ -408,6 +408,7 @@ class SessionWatchdog:
         restart_tunnel: Callable[[], tuple[subprocess.Popen, str]],
         on_server_restart: Callable[[], None] | None = None,
         on_tunnel_restart: Callable[[str | None], None] | None = None,
+        on_tick: Callable[[], None] | None = None,
     ) -> None:
         self.server_proc = server_proc
         self.tunnel_proc = tunnel_proc
@@ -415,9 +416,12 @@ class SessionWatchdog:
         self._restart_tunnel = restart_tunnel
         self._on_server_restart = on_server_restart
         self._on_tunnel_restart = on_tunnel_restart
+        self._on_tick = on_tick
 
     def check_and_recover(self) -> str | None:
         """Check both processes; return the new tunnel URL if cloudflared was restarted."""
+        if self._on_tick is not None:
+            self._on_tick()
         if self.server_proc.poll() is not None:
             self.server_proc = self._restart_server()
             if self._on_server_restart is not None:

@@ -352,7 +352,9 @@ def test_aggregate_request_metrics_empty_and_aborted() -> None:
     )
     assert aborted["requests_total"] == 2
     assert aborted["requests_completed"] == 0
-    assert aborted["requests_aborted"] == 2
+    assert aborted["requests_aborted"] == 1
+    assert aborted["requests_failed"] == 1
+    assert aborted["error_status_counts"] == {"502": 1}
     assert aborted["cache_hit_rate_pct"] is None
     assert aborted["ttft_ms"] == {"avg": 250.0, "min": 250.0, "max": 250.0}
 
@@ -436,6 +438,7 @@ def test_session_log_manager_records_and_syncs_request_metrics(tmp_path: Path) -
     assert index_row["requests_total"] == 1
     assert index_row["requests_completed"] == 1
     assert index_row["requests_aborted"] == 0
+    assert index_row["requests_failed"] == 0
     assert index_row["input_tokens_total"] == 1000
     assert index_row["cached_input_tokens_total"] == 800
     assert index_row["prompt_eval_tokens_total"] == 200
