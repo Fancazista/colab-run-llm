@@ -3,13 +3,20 @@ hf_repo: SC117/Qwen4-35B-A3B-abliterated-UD-GGUF
 architecture: moe
 variant: abliterated
 notes: >-
-  This SC117 P3 abliterated Qwen4-35B-A3B profile uses Unsloth-matched UD-GGUF
-  tiers as 2-shard GGUF files with a paired PLE shard 2 and built-in blk.40 MTP.
-  Both llama.cpp and Strata with build_prefix UD- support this model. The
-  profile uses Qwen4 thinking sampling with temp=1.0 and top_p=0.95, an off-mode
-  override with temp=0.7 and top_p=0.8, and effort=low on 16 GB Strata tiers to
-  prevent looping and overthinking. It uses mmproj-F16.gguf from
-  unsloth/Qwen4-35B-A3B-GGUF for vision on T4 and V100 GPUs.
+  Recommended qwen4-35b-a3b profile in this repository. This SC117 P3
+  abliterated Qwen4-35B-A3B profile uses Unsloth-matched UD-GGUF tiers as
+  2-shard GGUF files with a paired PLE shard 2 and built-in blk.40 MTP. Both
+  llama.cpp (all 6 tiers) and Strata with build_prefix UD- (l4_24gb through
+  h100_80gb) support this model; on T4 and V100, ENGINE='auto' falls back to
+  llama.cpp (use sc117/qwen4-35b-a3b-abliterated-strata for Strata on T4).
+  Measured on Colab A100-40GB with Strata 0.1.94 (UD-Q6_K_XL, 512K context,
+  int8 KV, no blk.40 MTP active, RLIMIT_MEMLOCK=0): 117.3 tok/s long-context
+  mean decode (103.4 tok/s weighted, 171.5 tok/s peak), 4,335.5 tok/s peak
+  prefill, 31.7 GiB VRAM used; Strata q4_lite 0.1.94 serves it text-only
+  (images: false). The profile uses Qwen4 thinking sampling with temp=1.0 and
+  top_p=0.95, an off-mode override with temp=0.7 and top_p=0.8, and effort=low
+  on 16 GB Strata tiers to prevent looping and overthinking. It uses
+  mmproj-F16.gguf from unsloth/Qwen4-35B-A3B-GGUF for vision on llama.cpp.
 filename_contains: null
 mmproj_filename: mmproj-F16.gguf
 mmproj_repo: unsloth/Qwen4-35B-A3B-GGUF
@@ -319,6 +326,7 @@ tiers:
 strata:
   family: qwen4-35b-a3b
   build_prefix: UD-
+  vision: false
   tiers:
     t4_16gb:
       single:
@@ -358,7 +366,7 @@ strata:
         mtp: auto
         set:
         - STRATA_SPEC_COST=1
-        estimated_vram_gb: 34.5
+        estimated_vram_gb: 32.5
       parallel:
         supported: true
         quant: Q4_K_XL

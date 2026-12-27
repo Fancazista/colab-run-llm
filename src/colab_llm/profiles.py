@@ -33,6 +33,7 @@ class StrataTierConfig:
     set_args: tuple[str, ...] = ()
     family: str | None = None
     build: str | None = None
+    vision: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -383,6 +384,7 @@ def _resolve_strata(
                 if "build_prefix" in strata_cfg
                 else None
             ),
+            vision=strata_cfg.get("vision"),
         ),
         **_common_profile_fields(model_slug, data, mode_cfg),
     )
