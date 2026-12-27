@@ -348,6 +348,10 @@ def detect_memlock_limit() -> str | None:
     return str(soft)
 
 
+# Strata v0.2.44 `setup` rejects --custom-label for glimmer (exit code 6).
+_NO_CUSTOM_LABEL_FAMILIES: frozenset[str | None] = frozenset({"glimmer"})
+
+
 def build_strata_launch_cmd(
     binary: Path,
     profile: ResolvedProfile,
@@ -368,24 +372,26 @@ def build_strata_launch_cmd(
         strata_files = sorted(model_dir.glob("*.strata"))
         if len(strata_files) == 1:
             model_path_arg = strata_files[0]
-    cmd = [
-        str(binary), "launch",
-        "--model-path", str(model_path_arg),
-        "--custom-label", profile.model_id.replace("/", "--"),
-        "--data-dir", str(data_dir),
-        "--context", str(profile.ctx_per_slot),  # strata gives every slot the whole --context
-        "--kv", cfg.kv,
-        "--parallel", str(profile.parallel),
-        "--mtp", cfg.mtp,
-        "--vision",
-        "on" if profile.effective_vision("strata", enable_vision=enable_vision) else "off",
-        "--tune", cfg.tune,
-        "--access", "local",
-        "--port", str(port),
-        "--api-key-env", STRATA_API_KEY_ENV,
-        "--no-tui", "--yes", "--restart",
-        "--output", "json",
-    ]  # fmt: skip
+    cmd = [str(binary), "launch", "--model-path", str(model_path_arg)]
+    if cfg.family not in _NO_CUSTOM_LABEL_FAMILIES:
+        cmd.extend(["--custom-label", profile.model_id.replace("/", "--")])
+    cmd.extend(
+        [
+            "--data-dir", str(data_dir),
+            "--context", str(profile.ctx_per_slot),  # strata gives every slot the whole --context
+            "--kv", cfg.kv,
+            "--parallel", str(profile.parallel),
+            "--mtp", cfg.mtp,
+            "--vision",
+            "on" if profile.effective_vision("strata", enable_vision=enable_vision) else "off",
+            "--tune", cfg.tune,
+            "--access", "local",
+            "--port", str(port),
+            "--api-key-env", STRATA_API_KEY_ENV,
+            "--no-tui", "--yes", "--restart",
+            "--output", "json",
+        ]
+    )  # fmt: skip
     if cfg.family is not None:
         cmd.extend(["--family", cfg.family])
     if cfg.build is not None:

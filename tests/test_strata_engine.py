@@ -1390,3 +1390,24 @@ def test_extract_engine_start_ts_and_detect_memlock_limit(tmp_path: Path) -> Non
     assert strata_engine.extract_engine_start_ts(tmp_path / "missing.log") is None
     limit = strata_engine.detect_memlock_limit()
     assert limit is None or limit == "unlimited" or limit.isdigit()
+
+
+def test_build_strata_launch_cmd_omits_custom_label_for_glimmer(tmp_path: Path) -> None:
+    gpu = GpuInfo("NVIDIA Tesla T4", 15360, "7.5", "sm_75", "t4_16gb", "580.82.07")
+    profile = resolve_profile(
+        "ista-daslab/muse-glimmer-1.5-30b-gsq-rco",
+        gpu,
+        "single",
+        Path(__file__).resolve().parent.parent / "profiles",
+        engine="strata",
+    )
+    cmd = build_strata_launch_cmd(
+        tmp_path / "strata",
+        profile,
+        tmp_path / "model",
+        tmp_path / "data",
+        port=18080,
+        enable_vision=True,
+    )
+    assert "--custom-label" not in cmd
+    assert "--family" in cmd and cmd[cmd.index("--family") + 1] == "glimmer"
