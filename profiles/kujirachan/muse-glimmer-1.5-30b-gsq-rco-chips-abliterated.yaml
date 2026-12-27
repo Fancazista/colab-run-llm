@@ -7,9 +7,10 @@ mmproj_filename: mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf
 mmproj_repo: ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF
 jinja: true
 notes: >-
-  CHiPS-abliterated GSQ-RCO quants of Muse-Glimmer-1.5-30B (muse-glimmer: 52
-  blocks, 32 heads / 2 KV heads, 1M native context) paired with ISTA-DASLab's
-  Q8_0 mmproj (1.91 GiB). Upstream Strata does not support muse-glimmer.
+  These CHiPS-abliterated GSQ-RCO quantizations of Muse-Glimmer-1.5-30B use the
+  muse-glimmer architecture with 52 blocks, 32 heads, 2 KV heads, and a 1M
+  native context. The profile pairs them with the 1.91 GiB Q8_0 mmproj file
+  from ISTA-DASLab. Upstream Strata does not support muse-glimmer.
 sampling:
   temp: 0.7
   top_p: 0.95

@@ -6,9 +6,10 @@ filename_contains: null
 mmproj_filename: null
 jinja: true
 notes: >-
-  Importance-matrix (i1) GGUFs of dense 12B Mistral-Nemo-2407-Thinking HERETIC
-  (llama arch: 40 blocks, 32 heads / 8 KV heads, embedding_length 5120, 1M
-  native ctx). Fits full GPU on all 6 Colab tiers. Upstream Strata does not
+  These importance-matrix i1 GGUF files of dense 12B
+  Mistral-Nemo-2407-Thinking HERETIC use the llama architecture with 40 blocks,
+  32 heads, 8 KV heads, embedding_length 5120, and a 1M native context. The
+  model fits fully on the GPU on all 6 Colab tiers. Upstream Strata does not
   support llama dense models.
 sampling:
   temp: 0.7

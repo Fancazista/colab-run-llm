@@ -6,10 +6,11 @@ filename_contains: null
 mmproj_filename: null
 jinja: true
 notes: >-
-  Standard GGUFs (including Q8_0 at 12.13 GiB) of dense 12B
-  Mistral-Nemo-2407-Thinking HERETIC (llama arch: 40 blocks, 32 heads / 8 KV
-  heads, embedding_length 5120, 1M native ctx). Fits full GPU on all 6 Colab
-  tiers. Upstream Strata does not support llama dense models.
+  These standard GGUF files, including Q8_0 at 12.13 GiB, contain dense 12B
+  Mistral-Nemo-2407-Thinking HERETIC. The model uses the llama architecture with
+  40 blocks, 32 heads, 8 KV heads, embedding_length 5120, and a 1M native
+  context. It fits fully on the GPU on all 6 Colab tiers. Upstream Strata does
+  not support llama dense models.
 sampling:
   temp: 0.7
   top_p: 0.95

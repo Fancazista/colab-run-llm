@@ -3,11 +3,12 @@ hf_repo: unsloth/medgemma-2-E4B-it-GGUF
 architecture: dense
 variant: base
 notes: >-
-  MedGemma 2 E4B (Gemma 4 dense 42L with Per-Layer Embeddings, 128K context,
-  multimodal Vision + Audio via mmproj-F16.gguf). Quality-first tiering: full-GPU
-  UD-Q8_K_XL on T4/V100 16GB (no native BF16 tensor cores) and full-GPU lossless
-  BF16 on L4 24GB, A100 40GB/80GB, and H100 80GB. Not for clinical use (HAI-DEF
-  Terms of Use).
+  MedGemma 2 E4B is a dense 42-layer Gemma 4 model with Per-Layer Embeddings, a
+  128K context, and multimodal vision and audio input through mmproj-F16.gguf.
+  This profile selects quality-first tiers. It uses UD-Q8_K_XL fully on the GPU
+  on T4 and V100 16 GB GPUs, which lack native BF16 tensor cores, and lossless
+  BF16 fully on the GPU on L4 24 GB, A100 40 GB and 80 GB, and H100 80 GB GPUs.
+  The model is not for clinical use under the HAI-DEF Terms of Use.
 mmproj_filename: mmproj-F16.gguf
 jinja: true
 reasoning:

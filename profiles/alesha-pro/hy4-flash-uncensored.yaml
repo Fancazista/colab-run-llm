@@ -6,12 +6,14 @@ filename_contains: null
 mmproj_filename: mmproj-Hy4-flash-bf16.gguf
 jinja: true
 notes: >-
-  220B MoE (hy_v4_flash: 43 blocks, 42 MoE layers, 512 experts / 16 active,
-  7.57 GiB non-expert, 1M native context) with 59.01 GiB Engram lookup shard
-  and BF16 mmproj (0.97 GiB). Requires USE_DRIVE=False and >=120 GB free
-  /content SSD. Note: stock llama.cpp does not yet load hy_v4_flash (requires
-  alesha-pro/project-maya branch hy4-flash). Upstream Strata supports hy4-flash
-  only via native .strata packs (SQ-64/SQ-96/SQ-128), not this GGUF repo.
+  This 220B MoE model uses the hy_v4_flash architecture with 43 blocks, 42 MoE
+  layers, 512 experts, 16 active experts per token, 7.57 GiB of non-expert
+  weights, and a 1M native context. It includes a 59.01 GiB Engram lookup shard
+  and a 0.97 GiB BF16 mmproj file. It requires USE_DRIVE=False and at least 120
+  GB of free /content SSD space. Stock llama.cpp does not load hy_v4_flash yet,
+  so it requires the hy4-flash branch of alesha-pro/project-maya. Upstream
+  Strata supports hy4-flash only with native .strata packs such as SQ-64, SQ-96,
+  and SQ-128, not with this GGUF repo.
 sampling:
   temp: 0.7
   top_p: 0.95
@@ -21,31 +23,31 @@ tiers:
   t4_16gb:
     single:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed T4 VRAM/RAM/SSD limits.
+      reason: The 47.59 GiB IQ2_XXS trunk and the 59.01 GiB Engram shard exceed T4 VRAM, RAM, and SSD limits.
     parallel:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed T4 limits.
+      reason: The 47.59 GiB IQ2_XXS trunk and the 59.01 GiB Engram shard exceed T4 limits.
   v100_16gb:
     single:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed V100 16GB VRAM and 51 GB High-RAM limits.
+      reason: The 47.59 GiB IQ2_XXS trunk and the 59.01 GiB Engram shard exceed V100 16 GB VRAM and 51 GB High-RAM limits.
     parallel:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) exceeds V100 16GB limits.
+      reason: The 47.59 GiB IQ2_XXS trunk exceeds V100 16 GB limits.
   l4_24gb:
     single:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) + Engram shard (59.01 GiB) exceed L4 24GB VRAM and 53 GB RAM limits.
+      reason: The 47.59 GiB IQ2_XXS trunk and the 59.01 GiB Engram shard exceed L4 24 GB VRAM and 53 GB RAM limits.
     parallel:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) exceeds L4 24GB limits.
+      reason: The 47.59 GiB IQ2_XXS trunk exceeds L4 24 GB limits.
   a100_40gb:
     single:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) exceeds A100-40GB VRAM (39.5 GiB); requires 80GB tier with USE_DRIVE=False.
+      reason: The 47.59 GiB IQ2_XXS trunk exceeds A100-40GB VRAM at 39.5 GiB. It requires an 80 GB tier with USE_DRIVE=False.
     parallel:
       supported: false
-      reason: IQ2_XXS trunk (47.59 GiB) exceeds A100-40GB VRAM limits.
+      reason: The 47.59 GiB IQ2_XXS trunk exceeds A100-40GB VRAM limits.
   a100_80gb:
     single:
       supported: true
@@ -67,7 +69,7 @@ tiers:
       estimated_vram_gb: 56.5
     parallel:
       supported: false
-      reason: Parallel mode disabled for 220B Engram-backed tier to avoid host RAM/SSD contention.
+      reason: This profile disables parallel mode for the 220B Engram-backed tier to avoid host RAM and SSD contention.
   h100_80gb:
     single:
       supported: true
@@ -89,4 +91,4 @@ tiers:
       estimated_vram_gb: 56.5
     parallel:
       supported: false
-      reason: Parallel mode disabled for 220B Engram-backed tier to avoid host RAM/SSD contention.
+      reason: This profile disables parallel mode for the 220B Engram-backed tier to avoid host RAM and SSD contention.

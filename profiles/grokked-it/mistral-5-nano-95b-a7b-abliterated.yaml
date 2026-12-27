@@ -6,10 +6,12 @@ filename_contains: null
 mmproj_filename: mmproj-Mistral-5-Nano-95B-A7B-F16.gguf
 jinja: true
 notes: >-
-  Abliterated Mistral 5 Nano 95B-A7B MoE (nemochonk: 41 blocks incl. MTP,
-  29 MoE layers, 512 experts / 10 active + 1 shared, 4.24 GiB non-expert)
-  with F16 mmproj (3.11 GiB). Min quant IQ3_M (42.04 GiB) requires L4+ High-RAM
-  with CPU MoE offload or A100/H100 80GB full GPU. Upstream Strata does not
+  This abliterated Mistral 5 Nano 95B-A7B MoE model uses the nemochonk
+  architecture with 41 blocks including MTP, 29 MoE layers, 512 experts, 10
+  active experts and 1 shared expert per token, and 4.24 GiB of non-expert
+  weights. It includes a 3.11 GiB F16 mmproj file. The 42.04 GiB minimum IQ3_M
+  quantization requires an L4 or larger High-RAM runtime with CPU MoE offload,
+  or an A100 or H100 80 GB GPU with all layers on GPU. Upstream Strata does not
   support nemochonk.
 sampling:
   temp: 0.7
@@ -20,17 +22,17 @@ tiers:
   t4_16gb:
     single:
       supported: false
-      reason: Minimum quant IQ3_M (42.04 GiB) exceeds T4 VRAM and Free RAM limits.
+      reason: The 42.04 GiB minimum IQ3_M quantization exceeds T4 VRAM and free RAM limits.
     parallel:
       supported: false
-      reason: Minimum quant IQ3_M (42.04 GiB) exceeds T4 VRAM and RAM limits.
+      reason: The 42.04 GiB minimum IQ3_M quantization exceeds T4 VRAM and RAM limits.
   v100_16gb:
     single:
       supported: false
-      reason: Minimum quant IQ3_M (42.04 GiB) leaves insufficient headroom on 16GB V100 with 51GB RAM. Use nokeepai/mistral-5-nano-95b-a7b-unbound instead.
+      reason: The 42.04 GiB minimum IQ3_M quantization leaves too little memory on a 16 GB V100 GPU with 51 GB RAM. Use nokeepai/mistral-5-nano-95b-a7b-unbound instead.
     parallel:
       supported: false
-      reason: Minimum quant IQ3_M (42.04 GiB) exceeds V100 16GB budget.
+      reason: The 42.04 GiB minimum IQ3_M quantization exceeds the V100 16 GB budget.
   l4_24gb:
     single:
       supported: true
@@ -55,7 +57,7 @@ tiers:
       estimated_vram_gb: 19.0
     parallel:
       supported: false
-      reason: Parallel mode disabled under heavy CPU MoE offload (20/29 layers on host RAM).
+      reason: This profile disables parallel mode during CPU MoE offload with 20 of 29 layers in host RAM.
   a100_40gb:
     single:
       supported: true
@@ -80,7 +82,7 @@ tiers:
       estimated_vram_gb: 34.0
     parallel:
       supported: false
-      reason: Parallel mode disabled under hybrid CPU MoE offload on A100 40GB.
+      reason: This profile disables parallel mode during hybrid CPU MoE offload on an A100 40 GB GPU.
   a100_80gb:
     single:
       supported: true

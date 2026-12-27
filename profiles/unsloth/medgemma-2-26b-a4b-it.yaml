@@ -3,11 +3,13 @@ hf_repo: unsloth/medgemma-2-26B-A4B-it-GGUF
 architecture: moe
 variant: base
 notes: >-
-  MedGemma 2 26B-A4B (Gemma 4 MoE, 30L, 128 experts / 8 active = 4B active, 262K
-  context, multimodal via mmproj-F16.gguf). Quality-first tiering: UD-Q4_K_XL on
-  16GB (partial MoE CPU offload + CPU vision encoder), UD-Q6_K_XL/UD-Q5_K_XL on
-  L4 24GB, full-GPU UD-Q8_K_XL on A100 40GB, and lossless BF16 on A100/H100 80GB.
-  Not for clinical use (HAI-DEF Terms of Use).
+  MedGemma 2 26B-A4B is a Gemma 4 MoE model with 30 layers, 128 experts, 8
+  active experts per token totaling 4B active parameters, a 262K context, and
+  multimodal input through mmproj-F16.gguf. This profile selects quality-first
+  tiers. It uses UD-Q4_K_XL on 16 GB GPUs with partial MoE CPU offload and a CPU
+  vision encoder, UD-Q6_K_XL and UD-Q5_K_XL on L4 24 GB GPUs, UD-Q8_K_XL fully
+  on the GPU on A100 40 GB GPUs, and lossless BF16 on A100 and H100 80 GB GPUs.
+  The model is not for clinical use under the HAI-DEF Terms of Use.
 mmproj_filename: mmproj-F16.gguf
 jinja: true
 reasoning:
