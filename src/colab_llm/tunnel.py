@@ -1,4 +1,4 @@
-"""Cloudflare Quick Tunnel launcher, auth verification, and lightweight session watchdog."""
+"""Cloudflare Quick and Named Tunnel launcher, authentication check, and session watchdog."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def build_cloudflared_cmd(cloudflared_bin: Path, local_port: int = 8080) -> list
 
 
 def build_named_tunnel_cmd(cloudflared_bin: Path) -> list[str]:
-    """Build the remotely-managed Cloudflare Named Tunnel command (token via env)."""
+    """Build the remotely managed Cloudflare Named Tunnel command. The token is read from TUNNEL_TOKEN."""
     return [str(cloudflared_bin), "tunnel", "--no-autoupdate", "run"]
 
 
@@ -53,7 +53,7 @@ def build_named_tunnel_env(
     tunnel_token: str,
     base_env: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Build subprocess environment passing TUNNEL_TOKEN without CLI exposure."""
+    """Build the subprocess environment with TUNNEL_TOKEN instead of a command-line flag."""
     env = dict(os.environ if base_env is None else base_env)
     env["TUNNEL_TOKEN"] = tunnel_token
     return env
@@ -68,7 +68,7 @@ def start_named_tunnel(
     log_path: Path | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> tuple[subprocess.Popen, str]:
-    """Start a remotely-managed Named Tunnel and return its process and fixed URL."""
+    """Start a remotely managed Named Tunnel and return its process and fixed URL."""
     cmd = build_named_tunnel_cmd(cloudflared_bin)
     env = build_named_tunnel_env(tunnel_token)
     proc = subprocess.Popen(
@@ -363,7 +363,7 @@ def verify_or_restart_quick_tunnel(
     poll_interval_s: float = 0.5,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> tuple[subprocess.Popen, str, dict[str, Any]]:
-    """Verify a Quick Tunnel; on timeout or dead cloudflared, restart it once and re-verify."""
+    """Verify a Quick Tunnel. On timeout or a dead cloudflared process, restart it once and verify again."""
     try:
         payload = verify_tunnel_auth(
             tunnel_url,
@@ -398,7 +398,7 @@ verify_or_restart_tunnel = verify_or_restart_quick_tunnel
 
 
 class SessionWatchdog:
-    """Monitor llama-server and cloudflared independently, restarting only the dead process."""
+    """Monitor the inference server and cloudflared independently. Restart only the process that exited."""
 
     def __init__(
         self,

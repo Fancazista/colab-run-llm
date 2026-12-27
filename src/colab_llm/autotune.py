@@ -1,4 +1,4 @@
-"""Pure runtime auto-tuning decision engine for llama-server."""
+"""Runtime flag computation for llama-server without side effects."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def compute_autotune_decision(
     has_mtp_draft: bool = False,
     architecture: str | None = None,
 ) -> AutoTuneDecision:
-    """Compute safe, deterministic runtime flags from detected Colab resources."""
+    """Compute deterministic llama-server runtime flags from detected Colab resources."""
     reasons: list[str] = []
 
     effective_avail_gb: float | None

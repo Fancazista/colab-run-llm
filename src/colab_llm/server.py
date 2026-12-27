@@ -45,7 +45,7 @@ def default_http_get(
 def ensure_port_available(host: str, port: int) -> None:
     """Raise RuntimeError if TCP host:port is already in use."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        # On POSIX, allow rebinding a TIME_WAIT port left by a just-stopped server.
+        # On POSIX, allow rebinding a TIME_WAIT port left by a recently stopped server.
         # Skip on Windows, where SO_REUSEADDR lets bind() share an active listener.
         if os.name != "nt":
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -467,9 +467,9 @@ def wait_for_server_ready(
 
 
 def stop_server(proc: Any, timeout: float = 30.0) -> None:
-    """Stop a server handle (Popen or StrataServer) and wait until it is gone.
+    """Stop a Popen or StrataServer handle and wait until it exits.
 
-    terminate() only signals: a new server started right after it found the port still taken.
+    terminate() only sends a signal, so a replacement server started immediately may find the port still bound.
     """
     if proc is None or proc.poll() is not None:
         return

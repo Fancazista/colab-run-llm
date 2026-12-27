@@ -1,4 +1,4 @@
-"""Session logging, secret redaction, llama-server log parsing, and Drive/local sync."""
+"""Session logging, secret redaction, llama-server log parsing, and local or Drive log sync."""
 
 from __future__ import annotations
 
@@ -137,7 +137,7 @@ def build_run_id(model_slug: str, gpu_tier: str, now_utc: datetime | None = None
 
 
 def redact_text(text: str, secrets_list: Sequence[str | None]) -> str:
-    """Redact explicit secrets plus defensive auth header and token patterns."""
+    """Redact explicit secrets, Authorization headers, environment secret assignments, and known token prefixes."""
     result = redact(text, secrets_list)
     result = _AUTH_HEADER_RE.sub(r"Authorization: \1 ***REDACTED***", result)
     result = _ENV_SECRET_RE.sub(r"\1=***REDACTED***", result)
@@ -386,7 +386,6 @@ def _atomic_write_text(dest: Path, content: str) -> None:
     os.replace(tmp_path, dest)
 
 
-# shortcut: copies only the last 20 MB of an engine log; stream it if longer runs need the start too
 _EXTERNAL_LOG_MAX_BYTES = 20 * 1024 * 1024
 _ENGINE_METRICS_SUMMARY_KEYS = (
     "engine",
@@ -417,7 +416,7 @@ def _compact_engine_metrics_for_index(engine_metrics: Any) -> dict[str, Any] | N
 
 
 class SessionLogManager:
-    """Manage per-run live SSD logs, redaction, structured summaries, and persistent sync."""
+    """Manage live SSD logs, secret redaction, run summaries, and persistent log sync for one session."""
 
     def __init__(
         self,
@@ -479,7 +478,6 @@ class SessionLogManager:
 
     @property
     def _server_log_stem(self) -> str:
-        # strata launch writes only its start-up report here; the engine's own logs are copied in
         return "strata-launch" if self._metadata.engine == "strata" else "llama-server"
 
     @property
@@ -511,7 +509,7 @@ class SessionLogManager:
         )
 
     def next_server_log_path(self) -> Path:
-        """Rotate an existing server log to <stem>.restart-N.log and return a clean path."""
+        """Rotate an existing server log to <stem>.restart-N.log and return the new log path."""
         target = self.server_log_path
         stem = self._server_log_stem
         if target.exists():
@@ -522,13 +520,13 @@ class SessionLogManager:
         return target
 
     def add_external_logs(self, directory: Path, pattern: str, prefix: str = "") -> None:
-        """Copy files matching directory/pattern into the run logs (as prefix+name) at every sync."""
+        """Copy files matching directory/pattern into the run logs as prefix + name on every sync."""
         source = (Path(directory), pattern, prefix)
         if source not in self._external_logs:
             self._external_logs.append(source)
 
     def set_engine_metrics_source(self, source: Callable[[], Mapping[str, Any] | None]) -> None:
-        """Read the engine's own metrics at every sync; None (engine gone) keeps the last reading."""
+        """Read engine metrics on every sync. A None return keeps the previous reading."""
         self._engine_metrics_source = source
 
     def _refresh_engine_data(self) -> None:
@@ -642,7 +640,7 @@ class SessionLogManager:
             self._counters[name] = self._counters.get(name, 0) + delta
 
     def record_request_metrics(self, metric: RequestMetric | Mapping[str, Any]) -> None:
-        """Thread-safely append a redacted per-request telemetry record to requests_metrics.jsonl."""
+        """Append a redacted per-request telemetry record to requests_metrics.jsonl under a lock."""
         rec = _metric_to_dict(metric)
         line = redact_text(json.dumps(rec, separators=(",", ":")) + "\n", self._secrets)
         with self._metrics_lock:
@@ -816,7 +814,7 @@ class SessionLogManager:
         return zip_path
 
     def finalize(self, status: RunStatus = "stopped") -> bool:
-        """Idempotently mark the run ended and perform the final redacted sync."""
+        """Mark the run ended and run the final redacted sync once."""
         if self._finalized:
             return True
         self._finalized = True

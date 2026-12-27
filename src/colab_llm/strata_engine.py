@@ -1,4 +1,4 @@
-"""Strata (niko1221/strata) as a headless inference engine: install, launch, and lifecycle."""
+"""Install, launch, and lifecycle management for Strata (niko1221/strata) as a headless inference engine."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ STRATA_DATA_HOME = Path.home() / ".local/share/strata"
 STRATA_CONFIG_DIR = Path.home() / ".config/strata"
 _STRATA_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(\.\d+)?$")
 # Strata v0.2.44 engine parsers: q4lite was retired in v0.2.34 (QWEN4_35B.md:9, Q4LITE_BACKENDS = ());
-# main strata (engine/src/program/generate.cpp — omitted by cli-flags-engine.md which only extracts
+# main strata (engine/src/program/generate.cpp, omitted by cli-flags-engine.md which only extracts
 # *_main*.cpp) supports --ple-io (DETAILS.md:1282,1712; ORCA_Q4_K_S.md:33) and --mmap-experts
 # (DETAILS.md:266; UNSLOTH_Q4.md:128) for Qwen4-35B-A3B and Qwen3.8-Flash-Next (qwen, coder per
 # AI_REFERENCE.md:63-64). dsv41 supports --mmap-experts (cli-flags-engine.md:181). Neither flag
@@ -161,7 +161,6 @@ def _default_install(version: str) -> None:
 
 
 def _version_matches(reported: str, version: str) -> bool:
-    # the first X.Y.Z in "strata 0.2.29 (build 0.1.78; ...)": a substring test took 0.2.29 for 0.2.2
     found = re.search(r"\d+(?:\.\d+)+", reported)
     return version == "latest" or (found is not None and found.group() == version.lstrip("v"))
 
@@ -175,7 +174,7 @@ def resolve_strata_binary(
     install_fn: Callable[[str], None] | None = None,
     version_fn: Callable[[Path], str | None] = strata_version,
 ) -> tuple[Path, str]:
-    """Return (strata binary, reported version), reusing it, restoring from Drive, or installing."""
+    """Return the Strata binary path and reported version. Reuse an installed copy, restore it from Drive, or install it."""
     strata_install_url(version)
     home = home or Path.home()
     resolved_data_home = strata_data_home() if data_home is None else data_home
@@ -185,8 +184,6 @@ def resolve_strata_binary(
     if reported is not None and _version_matches(reported, version):
         return bin_path, reported
 
-    # shortcut: "latest" is never cached because its key is unknown before install;
-    # pin STRATA_VERSION to reuse the Drive cache.
     if version != "latest" and cache.is_file():
         try:
             with tarfile.open(cache, "r:gz") as tf:
@@ -233,7 +230,7 @@ def resolve_strata_binary(
 
 
 def needs_cuda12(gpu: GpuInfo) -> bool:
-    """True when Strata must use its CUDA 12 engine (pre-Turing card or driver older than 580)."""
+    """Return True when Strata requires its CUDA 12 engine on a pre-Turing GPU or a driver older than 580."""
     try:
         if int(gpu.cuda_arch.removeprefix("sm_")) < 75:
             return True
@@ -243,10 +240,9 @@ def needs_cuda12(gpu: GpuInfo) -> bool:
 
 
 def strata_prepare_bytes(shard_paths: Sequence[Path], data_dir: Path | None = None) -> int:
-    """Disk strata's first launch still has to write: the trunk view (~ the shards) plus the
-    expert pack, minus what an earlier launch already left in data_dir.
+    """Return the bytes Strata still needs to write on first launch.
 
-    shortcut: 2x the shards is an upper bound from QWEN4_35B.md s.2, not a measurement.
+    This equals twice the shard size minus bytes already written in data_dir.
     """
     total = 2 * sum(Path(p).stat().st_size for p in shard_paths)
     if data_dir is not None and Path(data_dir).is_dir():
@@ -260,10 +256,10 @@ def strata_prepare_bytes(shard_paths: Sequence[Path], data_dir: Path | None = No
 
 
 def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
-    """Gather the model's shards (and MTP) into one folder for `strata launch --model-path`.
+    """Gather model shards and any MTP sidecar into one folder for ``strata launch --model-path``.
 
-    strata counts every extra .gguf as a second model and exits 5, so mmproj stays out (strata
-    has its own vision) and the PLE table goes in only under the missing last shard's name.
+    Strata counts every extra .gguf file as a second model and exits with code 5. Exclude mmproj
+    because Strata ships its own vision module, and link the PLE table only under the missing last shard name.
     """
     files = [*model_res.shard_paths, model_res.mtp_path]
     sources = [Path(f) for f in files if f is not None]
@@ -296,7 +292,7 @@ def build_strata_model_dir(model_res: ModelPathResult, view_dir: Path) -> Path:
 
 
 def _build_of_files(model_dir: Path, build: str, quant: str) -> str:
-    """The build the first shard in model_dir is (a fallback quant may have been downloaded), else `build`."""
+    """Return the build name parsed from the first shard in model_dir, or fall back to ``build``."""
     prefix = build[: len(build) - len(quant)] if build.endswith(quant) else ""
     if prefix and model_dir.is_dir():
         for path in sorted(model_dir.glob("*-00001-of-*.gguf")):
@@ -307,7 +303,7 @@ def _build_of_files(model_dir: Path, build: str, quant: str) -> str:
 
 
 def _has_ple_table(profile: ResolvedProfile, model_dir: Path) -> bool:
-    """True when the model uses a PLE sidecar or a multi-shard GGUF (shard 2 holds the PLE table)."""
+    """Return True when the model has a PLE sidecar or a multi-shard GGUF whose second shard holds the PLE table."""
     if profile.ple_filename is not None:
         return True
     if not model_dir.is_dir():
@@ -328,7 +324,7 @@ def build_strata_launch_cmd(
     enable_vision: bool,
     system_ram_gb: float | None = None,
 ) -> list[str]:
-    """Build the headless `strata launch` command; the API key is read from STRATA_API_KEY."""
+    """Build the headless ``strata launch`` command. Strata reads the API key from STRATA_API_KEY."""
     cfg = profile.strata
     if cfg is None:
         raise ValueError(
@@ -363,22 +359,18 @@ def build_strata_launch_cmd(
     if cfg.effort is not None:
         cmd.extend(["--effort", cfg.effort])
     if system_ram_gb is not None and system_ram_gb < _LOW_RAM_THRESHOLD_GB:
-        # Upstream passes STRATA_RAM_KEEP_GIB only for desktop "Leave 20% for my work", nothing on
+        # Upstream passes STRATA_RAM_KEEP_GIB only for desktop "Leave 20% for my work" and omits it on
         # headless serve (DETAILS.md:957). Keep it on <32 GB runtimes so T4 Free's 9 GiB expert
         # arena does not hit the 12.7 GB cgroup limit.
         if not any(a.startswith("STRATA_RAM_KEEP_GIB=") for a in cfg.set_args):
             keep = min(8, max(5, math.ceil(0.2 * system_ram_gb)))
             cmd.extend(["--set", f"STRATA_RAM_KEEP_GIB={keep}"])
-        # shortcut: 32 GB stands for "the 20 GiB Q8_0 PLE table + strata's 8 GiB cannot sit in RAM";
-        # there strata reads it direct, measured at 10 MB/s on Colab (prompts trip the stall watchdog)
         if (
             cfg.family in _PLE_IO_FAMILIES
             and _has_ple_table(profile, model_dir)
             and not any(a.startswith("ple-io=") for a in cfg.set_args)
         ):
             cmd.extend(["--set", "ple-io=mmap"])
-        # Only main strata / dsv41 GGUF runs accept --mmap-experts to avoid a 9 GiB RAM expert arena
-        # on T4 Free; native .strata packs and inkling2 do not.
         if (
             cfg.family in _MMAP_EXPERTS_FAMILIES
             and model_path_arg.suffix.lower() != ".strata"
@@ -393,7 +385,7 @@ def build_strata_launch_cmd(
 def build_strata_env(
     api_key: str, gpu: GpuInfo, base_env: Mapping[str, str] | None = None
 ) -> dict[str, str]:
-    """Process environment carrying the API key and, when needed, the CUDA 12 engine choice."""
+    """Build the process environment with STRATA_API_KEY and STRATA_CUDA=12 when needed."""
     if not api_key or not api_key.strip():
         raise ValueError("api_key must be a non-empty string")
     env = dict(os.environ if base_env is None else base_env)
@@ -410,7 +402,7 @@ def ensure_strata_tokenizer(
     family_slug: str = "qwen4-35b-a3b",
     hf_token: str | None = None,
 ) -> Path:
-    """Download tokenizer/ from hf_repo into Strata's custom pack dir and materialize vocab.json."""
+    """Download tokenizer/ from hf_repo into Strata's custom pack directory and write vocab.json."""
     slug = re.sub(r"[^a-z0-9]+", "-", model_id.lower()).strip("-")
     pack_dir = data_dir / "packs" / f"{family_slug}-custom-{slug}"
     tok_dir = pack_dir / "tokenizer"
@@ -544,7 +536,7 @@ def _strata_health_ok(host: str, port: int, timeout: float = 2.0) -> bool:
 
 
 def _proc_matches_strata(pid: int, proc_root: Path = _PROC_ROOT) -> bool | None:
-    """Return True/False when proc_root exists and can be inspected; None when unavailable."""
+    """Return True if the PID matches Strata, False if not, or None when proc_root is unavailable."""
     if not proc_root.is_dir():
         return None
     proc_dir = proc_root / str(pid)
@@ -604,7 +596,7 @@ def _find_strata_pid(
 
 
 class StrataServer:
-    """Popen-like handle for a detached `strata launch --no-tui` server (poll/terminate/pid)."""
+    """Popen-like handle providing poll, terminate, wait, kill, and pid for a detached ``strata launch --no-tui`` server."""
 
     def __init__(
         self,
@@ -634,11 +626,11 @@ class StrataServer:
 
     @property
     def pid(self) -> int | None:
-        """Detached serve.server PID from launch-*.ready.json when alive, else None."""
+        """Return the detached serve.server PID from launch-*.ready.json while it is alive, or None."""
         return self._pid_probe(self._port, self._env)
 
     def poll(self) -> int | None:
-        """None while alive; the launcher's code if it failed; 1 once the port stays closed."""
+        """Return None while alive, the launcher exit code on failure, or 1 after the port stays closed."""
         rc = self._launcher.poll()
         if rc is None:
             return None
@@ -659,7 +651,7 @@ class StrataServer:
         return 1 if now - self._closed_since >= grace_s else None
 
     def terminate(self) -> None:
-        """Stop the Strata server with `strata launch --stop`, then the launcher if still running."""
+        """Stop the Strata server with ``strata launch --stop``, then terminate the launcher if it is still running."""
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             subprocess.run(
                 [str(self._binary), "launch", "--stop"],
@@ -672,7 +664,7 @@ class StrataServer:
             self._launcher.terminate()
 
     def wait(self, timeout: float | None = None, interval: float = 0.5) -> int:
-        """Wait until the launcher exited and the port is closed (Popen.wait-like)."""
+        """Wait until the launcher exits and the port closes."""
         deadline = None if timeout is None else self._clock() + timeout
         while self._launcher.poll() is None or self._port_probe(self._host, self._port):
             if deadline is not None and self._clock() >= deadline:
@@ -681,7 +673,7 @@ class StrataServer:
         return self._launcher.poll() or 0
 
     def kill(self) -> None:
-        """Last resort after wait() timed out: kill the launcher."""
+        """Kill the launcher process after wait() times out."""
         if self._launcher.poll() is None:
             self._launcher.kill()
 
@@ -706,17 +698,16 @@ def start_strata_server(
     else:
         launcher = subprocess.Popen(
             list(cmd), env=dict(env), stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,  # an unread PIPE would block
+            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
         )  # fmt: skip
     return StrataServer(launcher, binary, env, port, host=host)
 
 
 def strata_log_sources(environ: Mapping[str, str] | None = None) -> list[tuple[Path, str]]:
-    """(folder, glob) pairs of the logs strata keeps in its state folder.
+    """Return (folder, glob) pairs for Strata log files under the XDG state directory.
 
-    launch/ holds each launch's run config (<name>.json), setup log and engine log
-    (<name>.engine.log: load, expert tiers, per-request speed); runtime/ holds the server
-    log (<profile>.server.log) next to the control token, so only *.server.log is taken there.
+    The launch directory contains each launch configuration, setup log, and engine log.
+    The runtime directory stores server logs next to the control token, so include only *.server.log there.
     """
     env = os.environ if environ is None else environ
     state = Path(env.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "strata"
@@ -754,7 +745,7 @@ def latest_strata_log_path(
 def fetch_strata_metrics(
     port: int, api_key: str, host: str = "127.0.0.1", timeout: float = 4.0
 ) -> dict | None:
-    """GET /metrics (the Monitor tab's JSON: engine, totals, requests, hardware), or None if down."""
+    """Fetch JSON metrics from GET /metrics, or return None when the server is unreachable."""
     req = urllib.request.Request(
         f"http://{host}:{port}/metrics",
         headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},

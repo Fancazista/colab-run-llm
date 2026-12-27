@@ -1,4 +1,4 @@
-"""Local HTTP/SSE keepalive proxy between cloudflared and llama-server."""
+"""Local HTTP and SSE keepalive proxy between cloudflared and the inference server."""
 
 from __future__ import annotations
 
@@ -498,7 +498,7 @@ class _AbortableHTTPConnection(http.client.HTTPConnection):
 
 
 class KeepaliveProxyServer:
-    """Stdlib HTTP/SSE proxy that forces Connection: close and emits SSE keepalives."""
+    """Standard-library HTTP and SSE proxy that forces Connection: close and emits SSE keepalives."""
 
     def __init__(
         self,
@@ -608,7 +608,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
     def _proxy(self) -> KeepaliveProxyServer:
         return self.server.proxy
 
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+    def log_message(self, *args: object) -> None:
         return
 
     def do_GET(self) -> None:

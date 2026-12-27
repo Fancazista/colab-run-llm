@@ -1,4 +1,4 @@
-"""Config generators and atomic updaters for pi, Hermes Agent, DeepSeek Harness, and Claude Code."""
+"""Configuration generators and atomic updaters for pi, Hermes Agent, DeepSeek Harness, and Claude Code."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ _CORDIS_JS_TAG = "tag:yaml.org,2002:js"
 
 
 class _JsExpr(str):
-    """Marker string to round-trip Cordis !!js YAML scalar tags verbatim."""
+    """String subclass that preserves Cordis !!js YAML scalar tags during round-tripping."""
 
 
 class _CordisSafeLoader(yaml.SafeLoader):
@@ -49,7 +49,7 @@ def normalize_v1_base_url(url: str) -> str:
 
 
 def normalize_anthropic_base_url(url: str) -> str:
-    """Strip trailing slashes and /v1 so Anthropic SDK appends /v1/messages cleanly."""
+    """Strip trailing slashes and /v1 so the Anthropic SDK appends /v1/messages without duplication."""
     clean = url.strip().rstrip("/")
     if clean.endswith("/v1"):
         clean = clean[:-3].rstrip("/")
@@ -235,7 +235,7 @@ def update_hermes_config_yaml(
 
 
 def resolve_dsh_home(dsh_home: Path | str | None = None) -> Path:
-    """Resolve the DeepSeek Harness home directory (explicit arg -> DSH_HOME -> ~/.dsh)."""
+    """Resolve the DeepSeek Harness home directory from dsh_home, then DSH_HOME, then ~/.dsh."""
     if dsh_home is not None:
         return Path(dsh_home).expanduser()
     env_home = os.environ.get("DSH_HOME", "").strip()
@@ -245,7 +245,7 @@ def resolve_dsh_home(dsh_home: Path | str | None = None) -> Path:
 
 
 def derive_dsh_api_key_env(provider_name: str) -> str:
-    """Derive a valid uppercase credential ref name from a provider slug."""
+    """Derive an uppercase credential reference name from a provider slug."""
     cleaned = re.sub(r"[^A-Za-z0-9]+", "_", provider_name).strip("_").upper()
     return f"{cleaned or 'COLAB_LLM'}_API_KEY"
 
@@ -309,7 +309,7 @@ def update_dsh_credentials_yaml(
     api_key_env: str,
     api_key: str,
 ) -> Path:
-    """Atomically upsert a credential ref in $DSH_HOME/.credentials.yaml."""
+    """Atomically insert or update a credential reference in $DSH_HOME/.credentials.yaml."""
     if not api_key or not api_key.strip():
         raise ValueError("DSH .credentials.yaml does not accept an empty api_key.")
 
@@ -346,7 +346,7 @@ def update_dsh_profile_patch(
     thinking_format: str = "openai",
     thinking_budget_field: str | None = "thinking_budget_tokens",
 ) -> Path:
-    """Atomically upsert providers.<provider_name> under llm-pi-ai in a DSH profile patch."""
+    """Atomically insert or update providers.<provider_name> under llm-pi-ai in a DeepSeek Harness profile patch."""
     if patch_path.exists():
         loaded = yaml.load(patch_path.read_text(encoding="utf-8"), Loader=_CordisSafeLoader)
         entries = loaded if isinstance(loaded, list) else []
@@ -407,7 +407,7 @@ def update_dsh_config(
     thinking_format: str = "openai",
     thinking_budget_field: str | None = "thinking_budget_tokens",
 ) -> tuple[Path, list[Path]]:
-    """Atomically update DSH .credentials.yaml and profile cordis.patch.yml files."""
+    """Atomically update DeepSeek Harness .credentials.yaml and profile cordis.patch.yml files."""
     home_dir = resolve_dsh_home(dsh_home)
     api_key_env = derive_dsh_api_key_env(provider_name)
     creds_path = update_dsh_credentials_yaml(home_dir / ".credentials.yaml", api_key_env, api_key)
@@ -438,7 +438,7 @@ def update_claude_code_settings_json(
     api_key: str,
     model_id: str,
 ) -> Path:
-    """Atomically update managed ANTHROPIC_* keys in ~/.claude/settings.json."""
+    """Atomically update the managed ANTHROPIC_* keys in ~/.claude/settings.json."""
     if config_path.exists():
         data = json.loads(config_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):

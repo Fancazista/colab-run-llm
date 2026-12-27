@@ -1,4 +1,4 @@
-"""Pure HTML renderers for Colab notebook Ready Card output (no IPython dependency)."""
+"""HTML renderer for the Colab notebook Ready Card with no IPython dependency."""
 
 from __future__ import annotations
 
@@ -108,10 +108,10 @@ def render_ready_card_html(
     tunnel_badge_html = " &middot; persistent" if tunnel_mode == "named" else ""
 
     key_note = (
-        "Hidden on screen. Click reveal to view, or copy to copy the real key."
+        "Hidden on screen. Select reveal to view the key, or select copy to copy it."
         if can_reveal
         else (
-            "Using a secret from Colab Secrets (hidden). Paste your own secret into the app."
+            "Using a hidden secret from Colab Secrets. Paste that secret into your client app."
             if api_key_is_masked
             else "Keep this key private. Anyone with the URL and key can use your GPU."
         )
@@ -321,7 +321,7 @@ def render_ready_card_html(
     <pre>{e(sh_display_cmd)}</pre>
     <div class="cr-snip-head"><span>windows powershell (no clone needed)</span>{_copy_button(ps_copy_cmd)}</div>
     <pre>{e(ps_display_cmd)}</pre>
-    <p class="cr-p">The command fetches model, context, vision, and reasoning from <code>/v1/colab-config</code>. Append <code>--client claude</code>, <code>pi</code>, <code>hermes</code>, or <code>dsh</code> to update one client.</p>
+    <p class="cr-p">The command fetches model, context, vision, and reasoning settings from <code>/v1/colab-config</code>. Append <code>--client claude</code>, <code>pi</code>, <code>hermes</code>, or <code>dsh</code> to update one client.</p>
   </details>
 
   <details>
