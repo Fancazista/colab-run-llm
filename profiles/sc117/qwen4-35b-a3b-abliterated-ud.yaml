@@ -320,73 +320,31 @@ strata:
   tiers:
     t4_16gb:
       single:
-        supported: true
-        quant: IQ2_XS
-        fallback_quant: Q2_K_XL
-        context: 131072
-        kv: q4_0
-        parallel: 1
-        mtp: auto
-        effort: low
-        set:
-        - STRATA_SPEC_COST=1
-        estimated_vram_gb: 12.6
+        supported: false
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
       parallel:
-        supported: true
-        quant: IQ2_XS
-        fallback_quant: Q2_K_XL
-        context: 131072
-        kv: q4_0
-        parallel: 2
-        mtp: auto
-        effort: low
-        set:
-        - STRATA_SPEC_COST=1
-        estimated_vram_gb: 12.8
+        supported: false
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
     v100_16gb:
       single:
-        supported: true
-        quant: IQ2_XS
-        fallback_quant: Q2_K_XL
-        context: 131072
-        kv: int8
-        parallel: 1
-        mtp: auto
-        effort: low
-        set:
-        - STRATA_SPEC_COST=1
-        estimated_vram_gb: 13.5
+        supported: false
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
       parallel:
-        supported: true
-        quant: IQ2_XS
-        fallback_quant: Q2_K_XL
-        context: 131072
-        kv: int8
-        parallel: 2
-        mtp: auto
-        effort: low
-        set:
-        - STRATA_SPEC_COST=1
-        estimated_vram_gb: 13.7
+        supported: false
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
     l4_24gb:
       single:
         supported: true
         quant: IQ4_XS
-        fallback_quant: Q3_K_XL
+        fallback_quant: IQ3_XXS
         context: 131072
         kv: int8
         parallel: 1
         mtp: auto
         estimated_vram_gb: 20.4
       parallel:
-        supported: true
-        quant: Q3_K_XL
-        fallback_quant: IQ2_XS
-        context: 262144
-        kv: q4_0
-        parallel: 2
-        mtp: auto
-        estimated_vram_gb: 20.2
+        supported: false
+        reason: Strata does not offer UD-Q3_K_XL or UD-IQ2_XS; UD-IQ3_XXS parallel VRAM fit on L4 is unmeasured. Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
     a100_40gb:
       single:
         supported: true
