@@ -73,6 +73,8 @@ def _fmt_mode(cfg: dict[str, Any], label: str) -> str:
         extras.append("Strata")
         if cfg.get("mtp", "auto") != "off":
             extras.append("MTP")
+        if cfg.get("effort"):
+            extras.append(f"`effort={cfg['effort']}`")
     else:
         if "--n-cpu-moe" in flags:
             idx = flags.index("--n-cpu-moe")
@@ -107,6 +109,19 @@ def _tier_summary(tiers: dict[str, Any]) -> str:
     return ", ".join(f"`{t}`" for t in supported)
 
 
+def _has_supported_modes(tiers: dict[str, Any]) -> bool:
+    return any(
+        m["single"].get("supported") or m["parallel"].get("supported") for m in tiers.values()
+    )
+
+
+def _profile_engines(p: dict[str, Any]) -> tuple[bool, bool, dict[str, Any]]:
+    has_llama = _has_supported_modes(p["tiers"])
+    strata_tiers = (p.get("strata") or {}).get("tiers") or {}
+    has_strata = strata_can_run(p) and _has_supported_modes(strata_tiers)
+    return has_llama, has_strata, strata_tiers
+
+
 def render_readme_section(profiles: list[dict[str, Any]]) -> str:
     lines: list[str] = [
         START_MARKER,
@@ -119,18 +134,19 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
         slug = p["model_id"]
         variant = VARIANT_LABELS.get(p.get("variant", ""), f"`{p.get('variant', 'unknown')}`")
         arch = f"**{p['architecture'].upper()}**"
-        has_llama = any(
-            m["single"].get("supported") or m["parallel"].get("supported")
-            for m in p["tiers"].values()
-        )
-        strata_tiers = (p.get("strata") or {}).get("tiers") or {}
-        has_strata = strata_can_run(p) and any(
-            m["single"].get("supported") or m["parallel"].get("supported")
-            for m in strata_tiers.values()
-        )
+        has_llama, has_strata, strata_tiers = _profile_engines(p)
         engine_list = [e for e, ok in (("`llama.cpp`", has_llama), ("`strata`", has_strata)) if ok]
         engines = ", ".join(engine_list) if engine_list else "*None*"
-        tiers_str = _tier_summary(p["tiers"] if has_llama else strata_tiers)
+        if has_llama and has_strata:
+            llama_tiers_str = _tier_summary(p["tiers"])
+            strata_tiers_str = _tier_summary(strata_tiers)
+            tiers_str = (
+                llama_tiers_str
+                if llama_tiers_str == strata_tiers_str
+                else f"`llama.cpp`: {llama_tiers_str}; `strata`: {strata_tiers_str}"
+            )
+        else:
+            tiers_str = _tier_summary(p["tiers"] if has_llama else strata_tiers)
         vision = f"Yes (`{p['mmproj_filename']}`)" if p.get("mmproj_filename") else "No"
         if p.get("control_vector_filename"):
             cvec_parts = [f"`{p['control_vector_filename']}`"]
@@ -162,15 +178,21 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
     )
     for p in profiles:
         slug = p["model_id"]
-        has_llama = any(
-            m["single"].get("supported") or m["parallel"].get("supported")
-            for m in p["tiers"].values()
-        )
-        t = p["tiers"] if has_llama else (p.get("strata") or {}).get("tiers") or p["tiers"]
-        lines.append(
-            f"| **`{slug}`** | {_fmt_tier_cell(t['t4_16gb'])} | {_fmt_tier_cell(t['l4_24gb'])} "
-            f"| {_fmt_tier_cell(t['a100_40gb'])} | {_fmt_tier_cell(t['a100_80gb'])} |"
-        )
+        has_llama, has_strata, strata_tiers = _profile_engines(p)
+        if has_llama and has_strata:
+            rows = [
+                (f"**`{slug}`** (`llama.cpp`)", p["tiers"]),
+                (f"**`{slug}`** (`strata`)", strata_tiers),
+            ]
+        elif has_strata:
+            rows = [(f"**`{slug}`**", strata_tiers)]
+        else:
+            rows = [(f"**`{slug}`**", p["tiers"])]
+        for label, t in rows:
+            lines.append(
+                f"| {label} | {_fmt_tier_cell(t['t4_16gb'])} | {_fmt_tier_cell(t['l4_24gb'])} "
+                f"| {_fmt_tier_cell(t['a100_40gb'])} | {_fmt_tier_cell(t['a100_80gb'])} |"
+            )
     lines.append(END_MARKER)
     return "\n".join(lines)
 

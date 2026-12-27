@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -256,18 +257,14 @@ def resolve_profile(
         cache_type_v=str(mode_cfg["cache_type_v"]),
         extra_flags=tuple(mode_cfg.get("extra_flags", [])),
         estimated_vram_gb=float(mode_cfg["estimated_vram_gb"]),
-        mtp_filename=mode_cfg.get("mtp_filename"),
-        mtp_repo=mode_cfg.get("mtp_repo"),
-        **{
-            **_common_profile_fields(model_slug, data),
-            "ple_filename": mode_cfg.get("ple_filename") or data.get("ple_filename"),
-            "ple_repo": mode_cfg.get("ple_repo") or data.get("ple_repo"),
-        },
+        **_common_profile_fields(model_slug, data, mode_cfg),
     )
 
 
-def _common_profile_fields(model_slug: str, data: dict[str, Any]) -> dict[str, Any]:
-    """ResolvedProfile fields taken from the profile's top level, shared by every engine."""
+def _common_profile_fields(
+    model_slug: str, data: dict[str, Any], mode_cfg: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """ResolvedProfile fields shared by every engine, with per-mode sidecar overrides."""
     reasoning_cfg = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
     raw_level_map = reasoning_cfg.get("level_map")
     reasoning_level_map = (
@@ -309,8 +306,12 @@ def _common_profile_fields(model_slug: str, data: dict[str, Any]) -> dict[str, A
         "filename_contains": data.get("filename_contains"),
         "mmproj_filename": data.get("mmproj_filename"),
         "mmproj_repo": data.get("mmproj_repo"),
-        "ple_filename": data.get("ple_filename"),
-        "ple_repo": data.get("ple_repo"),
+        "mtp_filename": mode_cfg.get("mtp_filename") if mode_cfg is not None else None,
+        "mtp_repo": mode_cfg.get("mtp_repo") if mode_cfg is not None else None,
+        "ple_filename": (mode_cfg.get("ple_filename") if mode_cfg is not None else None)
+        or data.get("ple_filename"),
+        "ple_repo": (mode_cfg.get("ple_repo") if mode_cfg is not None else None)
+        or data.get("ple_repo"),
         "control_vector_filename": data.get("control_vector_filename"),
         "control_vector_repo": data.get("control_vector_repo"),
         "control_vector_scale": control_vector_scale,
@@ -383,7 +384,7 @@ def _resolve_strata(
                 else None
             ),
         ),
-        **_common_profile_fields(model_slug, data),
+        **_common_profile_fields(model_slug, data, mode_cfg),
     )
 
 

@@ -185,6 +185,10 @@
             "mtp": { "type": "string", "enum": ["on", "off", "auto"] },
             "tune": { "type": "string", "enum": ["quick", "thorough", "skip"] },
             "effort": { "type": "string", "enum": ["off", "low", "high", "xhigh"] },
+            "mtp_filename": { "type": ["string", "null"] },
+            "mtp_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
+            "ple_filename": { "type": ["string", "null"] },
+            "ple_repo": { "type": ["string", "null"], "pattern": "^[^/]+/[^/]+$" },
             "set": {
               "type": "array",
               "items": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+=.+$" }
