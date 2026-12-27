@@ -4,6 +4,7 @@ import ast
 import importlib
 import inspect
 import json
+import re
 from pathlib import Path
 
 from colab_llm.hardware import GpuInfo
@@ -507,3 +508,42 @@ def test_notebook_cell2_keeps_engine_immutable_and_respects_cvec() -> None:
     exec(resolve_code, ns)
     assert ns["ENGINE"] == "auto"
     assert ns["resolved_engine"] == "strata"
+
+
+def test_ready_card_reduced_motion_css_has_no_duplicate_actions_rule() -> None:
+    rendered = render_ready_card_html(
+        tunnel_url="https://llm.example.com",
+        api_key_display="sk-test",
+        api_key_is_masked=False,
+        model_id="owner/model",
+        ctx_per_slot=65536,
+        engine="strata",
+        update_clients_cmd="uv run scripts/update_clients.py",
+        pi_snippet="{}",
+        hermes_snippet="model: {}",
+        dsh_snippet="providers: {}",
+        claude_snippet="{}",
+    )
+    style_match = re.search(r"<style>(.*?)</style>", rendered, flags=re.S)
+    assert style_match is not None
+    css = style_match.group(1)
+
+    # Global brace balance check
+    assert css.count("{") == css.count("}")
+
+    # Real top-level .cr-actions rule must remain
+    card_match = re.search(r"#(cr-card-[0-9a-f]+)", css)
+    assert card_match is not None
+    card_id = card_match.group(1)
+    assert css.count(f"#{card_id} .cr-actions") == 1
+
+    # Reduced-motion block must only disable transition, not duplicate .cr-actions
+    rm_match = re.search(
+        r"@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{(.*?)\n\}",
+        css,
+        flags=re.S,
+    )
+    assert rm_match is not None
+    rm_body = rm_match.group(1)
+    assert ".cr-actions" not in rm_body
+    assert ".cr-copy { transition: none; }" in rm_body

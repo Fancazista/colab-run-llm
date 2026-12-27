@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -117,6 +118,7 @@ class RunMetadata:
     prefer_local_ssd: bool
     llama_release_tag: str
     engine: str = "llama.cpp"
+    strata_version: str | None = None
 
 
 def _utc_now_iso() -> str:
@@ -386,6 +388,32 @@ def _atomic_write_text(dest: Path, content: str) -> None:
 
 # shortcut: copies only the last 20 MB of an engine log; stream it if longer runs need the start too
 _EXTERNAL_LOG_MAX_BYTES = 20 * 1024 * 1024
+_ENGINE_METRICS_SUMMARY_KEYS = (
+    "engine",
+    "totals",
+    "conversation_cache",
+    "hardware",
+    "quality",
+    "rates",
+    "version",
+    "schema_version",
+)
+_ENGINE_METRICS_INDEX_KEYS = ("totals", "conversation_cache")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _compact_engine_metrics_for_index(engine_metrics: Any) -> dict[str, Any] | None:
+    if not isinstance(engine_metrics, Mapping):
+        return None
+    compact: dict[str, Any] = {}
+    for key in _ENGINE_METRICS_INDEX_KEYS:
+        val = engine_metrics.get(key)
+        if isinstance(val, Mapping):
+            compact[key] = dict(val)
+    return compact or None
 
 
 class SessionLogManager:
@@ -424,6 +452,10 @@ class SessionLogManager:
         self._external_logs: list[tuple[Path, str, str]] = []
         self._engine_metrics_source: Callable[[], Mapping[str, Any] | None] | None = None
         self._engine_metrics: dict[str, Any] | None = None
+        self._external_src_state: dict[Path, tuple[int, int]] = {}
+        self._redacted_live_state: dict[str, tuple[int, int, str]] = {}
+        self._mirrored_digests: dict[str, str] = {}
+        self._mirrored_raw_digests: dict[str, str] = {}
 
         self._live_dir.mkdir(parents=True, exist_ok=True)
         if register_atexit:
@@ -506,16 +538,44 @@ class SessionLogManager:
             with contextlib.suppress(OSError):
                 self.record_event("engine_logs_error", details={"error": str(exc)})
 
+    def _write_redacted_live(self, name: str, content: str) -> str:
+        dest = self._live_dir / name
+        digest = _sha256_bytes(content.encode("utf-8"))
+        prev = self._redacted_live_state.get(name)
+        if prev is not None and prev[2] == digest and dest.exists():
+            try:
+                st = dest.stat()
+            except OSError:
+                st = None
+            if st is not None and (st.st_size, st.st_mtime_ns) == prev[:2]:
+                return digest
+        _atomic_write_text(dest, content)
+        try:
+            st = dest.stat()
+            self._redacted_live_state[name] = (st.st_size, st.st_mtime_ns, digest)
+        except OSError:
+            self._redacted_live_state.pop(name, None)
+        return digest
+
     def _copy_engine_data(self) -> None:
         for directory, pattern, prefix in self._external_logs:
             if not directory.is_dir():
                 continue
             for src in sorted(directory.glob(pattern)):
+                dest_name = f"{prefix}{src.name}"
                 try:
+                    st = src.stat()
+                    src_sig = (st.st_size, st.st_mtime_ns)
+                    if (
+                        self._external_src_state.get(src) == src_sig
+                        and (self._live_dir / dest_name).exists()
+                    ):
+                        continue
                     raw = src.read_bytes()[-_EXTERNAL_LOG_MAX_BYTES:]
                     text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
                     text = redact_text(text, self._secrets)
-                    _atomic_write_text(self._live_dir / f"{prefix}{src.name}", text)
+                    self._write_redacted_live(dest_name, text)
+                    self._external_src_state[src] = src_sig
                 except OSError:
                     continue
         if self._engine_metrics_source is None:
@@ -525,11 +585,16 @@ class SessionLogManager:
         except Exception:
             reading = None
         if reading:
-            self._engine_metrics = dict(reading)
-            _atomic_write_text(
-                self._live_dir / "engine_metrics.json",
-                redact_text(json.dumps(self._engine_metrics, indent=2) + "\n", self._secrets),
-            )
+            new_metrics = dict(reading)
+            if (
+                new_metrics != self._engine_metrics
+                or not (self._live_dir / "engine_metrics.json").exists()
+            ):
+                self._engine_metrics = new_metrics
+                self._write_redacted_live(
+                    "engine_metrics.json",
+                    redact_text(json.dumps(self._engine_metrics, indent=2) + "\n", self._secrets),
+                )
 
     def set_llama_cmd(self, cmd: Sequence[str]) -> None:
         """Store the redacted llama-server CLI command."""
@@ -622,6 +687,7 @@ class SessionLogManager:
             "quant": self._metadata.quant,
             "mode": self._metadata.mode,
             "engine": self._metadata.engine,
+            "strata_version": self._metadata.strata_version,
             "use_drive": self._metadata.use_drive,
             "prefer_local_ssd": self._metadata.prefer_local_ssd,
             "llama_release_tag": self._metadata.llama_release_tag,
@@ -648,7 +714,7 @@ class SessionLogManager:
             "engine_metrics": (
                 {
                     k: self._engine_metrics[k]
-                    for k in ("engine", "totals")
+                    for k in _ENGINE_METRICS_SUMMARY_KEYS
                     if k in self._engine_metrics
                 }
                 if self._engine_metrics is not None
@@ -667,7 +733,7 @@ class SessionLogManager:
         summary_json = redact_text(
             json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets
         )
-        _atomic_write_text(self.summary_path, summary_json)
+        self._write_redacted_live(self.summary_path.name, summary_json)
 
         if self._mirror_dir is None or self._storage_logs_dir is None:
             return True
@@ -677,10 +743,31 @@ class SessionLogManager:
             for src in sorted(self._live_dir.iterdir()):
                 if not src.is_file() or src.name.endswith(".tmp"):
                     continue
+                name = src.name
+                dest = self._mirror_dir / name
+                st = src.stat()
+                recorded = self._redacted_live_state.get(name)
+                if recorded is not None and (st.st_size, st.st_mtime_ns) == recorded[:2]:
+                    redacted_digest = recorded[2]
+                    if self._mirrored_digests.get(name) == redacted_digest and dest.exists():
+                        continue
+                    redacted = src.read_text(encoding="utf-8", errors="replace")
+                    _atomic_write_text(dest, redacted)
+                    self._mirrored_digests[name] = redacted_digest
+                    self._mirrored_raw_digests.pop(name, None)
+                    continue
+
                 raw = src.read_text(encoding="utf-8", errors="replace")
+                raw_digest = _sha256_bytes(raw.encode("utf-8"))
+                if self._mirrored_raw_digests.get(name) == raw_digest and dest.exists():
+                    continue
                 redacted = redact_text(raw, self._secrets)
-                dest = self._mirror_dir / src.name
-                _atomic_write_text(dest, redacted)
+                redacted_digest = _sha256_bytes(redacted.encode("utf-8"))
+                if self._mirrored_digests.get(name) != redacted_digest or not dest.exists():
+                    _atomic_write_text(dest, redacted)
+                    self._mirrored_digests[name] = redacted_digest
+                self._mirrored_raw_digests[name] = raw_digest
+                self._redacted_live_state.pop(name, None)
 
             if phase in ("startup", "final") and self.index_path is not None:
                 index_row = self._build_index_row(phase=phase, summary=summary)
@@ -706,7 +793,7 @@ class SessionLogManager:
         summary_json = redact_text(
             json.dumps(summary, indent=2, sort_keys=False) + "\n", self._secrets
         )
-        _atomic_write_text(self.summary_path, summary_json)
+        self._write_redacted_live(self.summary_path.name, summary_json)
 
         zip_path = (
             Path(dest_zip_path)
@@ -718,9 +805,14 @@ class SessionLogManager:
             for src in sorted(self._live_dir.iterdir()):
                 if not src.is_file() or src.name.endswith(".tmp"):
                     continue
-                raw = src.read_text(encoding="utf-8", errors="replace")
-                redacted = redact_text(raw, self._secrets)
-                zf.writestr(src.name, redacted.encode("utf-8"))
+                st = src.stat()
+                recorded = self._redacted_live_state.get(src.name)
+                if recorded is not None and (st.st_size, st.st_mtime_ns) == recorded[:2]:
+                    content = src.read_text(encoding="utf-8", errors="replace")
+                else:
+                    raw = src.read_text(encoding="utf-8", errors="replace")
+                    content = redact_text(raw, self._secrets)
+                zf.writestr(src.name, content.encode("utf-8"))
         return zip_path
 
     def finalize(self, status: RunStatus = "stopped") -> bool:
@@ -737,7 +829,7 @@ class SessionLogManager:
             fh.write(line)
 
     def _collect_llama_metrics(self) -> LlamaLogMetrics:
-        if not self.server_log_path.exists():
+        if self._metadata.engine == "strata" or not self.server_log_path.exists():
             return LlamaLogMetrics()
         log_text = self.server_log_path.read_text(encoding="utf-8", errors="replace")
         return parse_llama_server_metrics(log_text)
@@ -758,6 +850,8 @@ class SessionLogManager:
             "model_id": summary["model_id"],
             "quant": summary["quant"],
             "mode": summary["mode"],
+            "engine": summary["engine"],
+            "strata_version": summary["strata_version"],
             "use_drive": summary["use_drive"],
             "server_ready_s": timings.get("server_ready"),
             "tunnel_restarts": counters.get("tunnel_restarts", 0),
@@ -775,4 +869,5 @@ class SessionLogManager:
             "prompt_eval_tok_s_weighted": req.get("prompt_eval_tok_s", {}).get("weighted_avg"),
             "eval_tok_s_weighted": req.get("eval_tok_s", {}).get("weighted_avg"),
             "ttft_ms_avg": req.get("ttft_ms", {}).get("avg"),
+            "engine_metrics": _compact_engine_metrics_for_index(summary.get("engine_metrics")),
         }

@@ -310,3 +310,135 @@ def test_detect_gpu_and_metrics_falls_back_to_detect_gpu_on_extended_query_error
     assert gpu.tier == "t4_16gb"
     assert gpu_hw is None
     assert gpu_snap is None
+
+
+def test_parse_nvidia_smi_all_multi_gpu_and_empty() -> None:
+    from colab_llm.hardware import parse_nvidia_smi_all
+
+    csv = "Tesla T4, 15360, 7.5, 550.54.15\n\nNVIDIA A100-SXM4-80GB, 81920, 8.0, 550.90.07\n"
+    gpus = parse_nvidia_smi_all(csv)
+    assert len(gpus) == 2
+    assert gpus[0].tier == "t4_16gb"
+    assert gpus[0].driver_version == "550.54.15"
+    assert gpus[1].tier == "a100_80gb"
+    assert gpus[1].vram_mb == 81920
+
+    with pytest.raises(ValueError, match="Unexpected nvidia-smi output"):
+        parse_nvidia_smi_all("   \n\n")
+
+
+def test_detect_gpu_and_metrics_parses_pcie_link_and_handles_na(monkeypatch) -> None:
+    from colab_llm.hardware import detect_gpu_and_metrics
+
+    class _FakeProcOk:
+        stdout = (
+            "NVIDIA L4, 23034, 8.9, 550.90.07, 2040, 6251, 72.00, "
+            "1000, 22034, 5, 2, 210, 6251, 44, 24.50, 4, 16\n"
+        )
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", lambda *a, **kw: _FakeProcOk())
+    _gpu, gpu_hw, _snap = detect_gpu_and_metrics()
+    assert gpu_hw is not None
+    assert gpu_hw["pcie_link_gen"] == 4
+    assert gpu_hw["pcie_link_width"] == 16
+
+    class _FakeProcNA:
+        stdout = (
+            "Tesla T4, 15360, 7.5, 550.54.15, 1590, 5001, 70.00, "
+            "500, 14860, 0, 0, 300, 405, 38, 12.00, [N/A], N/A\n"
+        )
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", lambda *a, **kw: _FakeProcNA())
+    _gpu2, gpu_hw2, _snap2 = detect_gpu_and_metrics()
+    assert gpu_hw2 is not None
+    assert gpu_hw2["pcie_link_gen"] is None
+    assert gpu_hw2["pcie_link_width"] is None
+
+
+def test_collect_hardware_profile_multi_gpu_and_rotational(tmp_path, monkeypatch) -> None:
+    from colab_llm.hardware import collect_hardware_profile
+
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       55574528 kB\n", encoding="utf-8")
+
+    class _FakeProc:
+        stdout = (
+            "NVIDIA L4, 550.90.07, 23034, 2040, 6251, 72.00, 4, 16\n"
+            "NVIDIA L4, 550.90.07, 23034, 2040, 6251, 72.00, 4, 8\n"
+        )
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", lambda *a, **kw: _FakeProc())
+    monkeypatch.setattr(
+        "colab_llm.hardware.shutil.disk_usage",
+        lambda p: (253055008768, 43808669696, 209246339072),
+    )
+    monkeypatch.setattr("colab_llm.hardware.detect_disk_rotational", lambda p: False)
+
+    prof = collect_hardware_profile(meminfo_path=meminfo, disk_path=tmp_path)
+    assert prof["gpu_count"] == 2
+    assert len(prof["gpus"]) == 2
+    assert prof["gpus"][0]["pcie_link_gen"] == 4
+    assert prof["gpus"][0]["pcie_link_width"] == 16
+    assert prof["gpus"][1]["pcie_link_width"] == 8
+    assert prof["gpu"] == prof["gpus"][0]
+    assert prof["disk"]["rotational"] is False
+
+
+def test_collect_hardware_profile_explicit_gpus_and_none(tmp_path, monkeypatch) -> None:
+    from colab_llm.hardware import collect_hardware_profile
+
+    def _fail(*a, **kw):
+        raise AssertionError("subprocess.run should not be called")
+
+    monkeypatch.setattr("colab_llm.hardware.subprocess.run", _fail)
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemTotal:       13316915 kB\n", encoding="utf-8")
+
+    prof_none = collect_hardware_profile(meminfo_path=meminfo, disk_path=tmp_path, gpu_info=None)
+    assert prof_none["gpu_count"] == 0
+    assert prof_none["gpus"] is None
+    assert "rotational" in prof_none["disk"]
+
+    gpus = [
+        {"name": "NVIDIA L4", "vram_total_mb": 23034},
+        {"name": "NVIDIA L4", "vram_total_mb": 23034},
+    ]
+    prof_multi = collect_hardware_profile(meminfo_path=meminfo, disk_path=tmp_path, gpus=gpus)
+    assert prof_multi["gpu_count"] == 2
+    assert prof_multi["gpus"] == gpus
+    assert prof_multi["gpu"] == gpus[0]
+
+
+@pytest.mark.parametrize(
+    "mount_line,block_name,rot_val,expected",
+    [
+        ("/dev/nvme0n1p1 /content ext4 rw 0 0", "nvme0n1", "0\n", False),
+        ("/dev/sda1 / ext4 rw 0 0", "sda", "1\n", True),
+        ("/dev/mmcblk0p2 /data ext4 rw 0 0", "mmcblk0", "0\n", False),
+        ("/dev/vda /content ext4 rw 0 0", "vda", "0\n", False),
+        ("tmpfs /content tmpfs rw 0 0", "sda", "0\n", None),
+        ("overlay / overlay rw 0 0", "sda", "0\n", None),
+        ("/dev/sda1 / ext4 rw 0 0", "sda", "unknown\n", None),
+    ],
+)
+def test_detect_disk_rotational(tmp_path, mount_line, block_name, rot_val, expected) -> None:
+    from colab_llm.hardware import detect_disk_rotational
+
+    sys_block = tmp_path / "sys_block"
+    queue_dir = sys_block / block_name / "queue"
+    queue_dir.mkdir(parents=True)
+    (queue_dir / "rotational").write_text(rot_val, encoding="utf-8")
+
+    mounts = tmp_path / "mounts"
+    mounts.write_text(f"{mount_line}\n", encoding="utf-8")
+
+    target = "/content/models" if " /content " in mount_line else "/data/x"
+    if " / " in mount_line:
+        target = "/anything"
+    assert detect_disk_rotational(target, sys_block_root=sys_block, mounts_path=mounts) is expected
+
+
+def test_detect_disk_rotational_missing_sys_block_returns_none(tmp_path) -> None:
+    from colab_llm.hardware import detect_disk_rotational
+
+    assert detect_disk_rotational(tmp_path, sys_block_root=tmp_path / "missing") is None
