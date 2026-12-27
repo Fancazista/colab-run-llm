@@ -22,7 +22,7 @@ Read every TLC result with the pstack `/statechart` skill so invariant violation
   - `_abort_upstream` (lines 817-824)
   - `_fetch_upstream` (lines 826-846)
 - **Tool:** TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25
-- **sync_commit:** `d5a4c378426b4b9dbb78568e4625f9fc70fa5c83`
+- **sync_commit:** `daa5210682e1d6ccae47b53c536e2d1710ea5541`
 
 Move `sync_commit` forward **only** after confirming that `SseStreamProxy.tla` still matches `src/colab_llm/proxy.py` at the new commit and re-running the check.
 
@@ -40,7 +40,7 @@ Start with the sync check:
 uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py --check-sync
 ```
 
-If it prints `DRIFT`, inspect `git diff d5a4c378426b4b9dbb78568e4625f9fc70fa5c83..HEAD -- src/colab_llm/proxy.py` and confirm whether the changed lines affect any modeled step before running TLC.
+If it prints `DRIFT`, inspect `git diff daa5210682e1d6ccae47b53c536e2d1710ea5541..HEAD -- src/colab_llm/proxy.py` and confirm whether the changed lines affect any modeled step before running TLC.
 
 ## Commands
 
