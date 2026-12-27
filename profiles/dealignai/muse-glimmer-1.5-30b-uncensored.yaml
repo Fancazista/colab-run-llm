@@ -6,9 +6,10 @@ filename_contains: null
 mmproj_filename: mmproj-Muse-Glimmer-1.5-30B-UNCENSORED-BF16.gguf
 jinja: true
 notes: >-
-  Dense 30B multimodal uncensored model (min quant IQ4_XS = 14.54 GiB, BF16
-  mmproj = 3.59 GiB). Too large for 16GB T4/V100; best on L4 24GB through
-  A100/H100 80GB. Upstream Strata does not support muse-glimmer.
+  This dense 30B multimodal uncensored model has a minimum IQ4_XS quantization
+  of 14.54 GiB and a 3.59 GiB BF16 mmproj file. It is too large for 16 GB T4 and
+  V100 GPUs and fits L4 24 GB through A100 and H100 80 GB GPUs. Upstream Strata
+  does not support muse-glimmer.
 sampling:
   temp: 0.7
   top_p: 0.95
@@ -18,17 +19,17 @@ tiers:
   t4_16gb:
     single:
       supported: false
-      reason: Minimum quant IQ4_XS (14.54 GiB) leaves insufficient VRAM for KV cache and compute buffers on 16GB T4. Use atomicchat/muse-glimmer-1.5-30b-uncensored instead.
+      reason: The 14.54 GiB minimum IQ4_XS quantization leaves too little VRAM for KV cache and compute buffers on a 16 GB T4 GPU. Use atomicchat/muse-glimmer-1.5-30b-uncensored instead.
     parallel:
       supported: false
-      reason: Minimum quant IQ4_XS (14.54 GiB) exceeds 16GB T4 VRAM budget.
+      reason: The 14.54 GiB minimum IQ4_XS quantization exceeds the 16 GB T4 VRAM budget.
   v100_16gb:
     single:
       supported: false
-      reason: Minimum quant IQ4_XS (14.54 GiB) leaves insufficient VRAM for KV cache and compute buffers on 16GB V100. Use atomicchat/muse-glimmer-1.5-30b-uncensored instead.
+      reason: The 14.54 GiB minimum IQ4_XS quantization leaves too little VRAM for KV cache and compute buffers on a 16 GB V100 GPU. Use atomicchat/muse-glimmer-1.5-30b-uncensored instead.
     parallel:
       supported: false
-      reason: Minimum quant IQ4_XS (14.54 GiB) exceeds 16GB V100 VRAM budget.
+      reason: The 14.54 GiB minimum IQ4_XS quantization exceeds the 16 GB V100 VRAM budget.
   l4_24gb:
     single:
       supported: true

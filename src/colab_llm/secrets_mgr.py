@@ -19,7 +19,7 @@ _logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class TunnelConfig:
-    """Resolved Cloudflare tunnel configuration (token is redacted in repr)."""
+    """Resolved Cloudflare tunnel configuration. The token is redacted in repr."""
 
     mode: TunnelMode = "quick"
     url: str | None = None
@@ -32,7 +32,7 @@ class TunnelConfig:
 
 @dataclass(frozen=True)
 class SessionSecrets:
-    """Resolved session credentials (never print raw values)."""
+    """Resolved session credentials. Do not print raw values."""
 
     hf_token: str | None
     api_key: str
@@ -112,7 +112,7 @@ def _resolve_tunnel_config(getter: Callable[[str], str | None]) -> TunnelConfig:
 def load_session_secrets(
     colab_userdata_getter: Callable[[str], str | None] | None = None,
 ) -> SessionSecrets:
-    """Load session secrets from Colab Secrets with env/CSPRNG fallbacks."""
+    """Load session secrets from Colab Secrets, with environment variable and CSPRNG fallbacks."""
     getter = colab_userdata_getter if colab_userdata_getter is not None else _default_colab_getter
 
     hf_token = _clean_secret(getter("HF_TOKEN"))

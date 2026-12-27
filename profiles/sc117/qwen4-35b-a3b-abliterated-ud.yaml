@@ -3,11 +3,13 @@ hf_repo: SC117/Qwen4-35B-A3B-abliterated-UD-GGUF
 architecture: moe
 variant: abliterated
 notes: >-
-  SC117 P3 abliterated Qwen4-35B-A3B in Unsloth-matched UD-GGUF tiers (2-shard GGUF with paired
-  PLE shard 2 and built-in blk.40 MTP). Supports both llama.cpp and Strata (build_prefix: UD-).
-  Uses Qwen4 thinking sampling (temp=1.0, top_p=0.95) with off-mode override (temp=0.7,
-  top_p=0.8) and effort=low on 16 GB Strata tiers to prevent looping/overthinking. Uses
-  unsloth/Qwen4-35B-A3B-GGUF mmproj-F16.gguf for fast vision on T4/V100.
+  This SC117 P3 abliterated Qwen4-35B-A3B profile uses Unsloth-matched UD-GGUF
+  tiers as 2-shard GGUF files with a paired PLE shard 2 and built-in blk.40 MTP.
+  Both llama.cpp and Strata with build_prefix UD- support this model. The
+  profile uses Qwen4 thinking sampling with temp=1.0 and top_p=0.95, an off-mode
+  override with temp=0.7 and top_p=0.8, and effort=low on 16 GB Strata tiers to
+  prevent looping and overthinking. It uses mmproj-F16.gguf from
+  unsloth/Qwen4-35B-A3B-GGUF for vision on T4 and V100 GPUs.
 filename_contains: null
 mmproj_filename: mmproj-F16.gguf
 mmproj_repo: unsloth/Qwen4-35B-A3B-GGUF
@@ -321,17 +323,17 @@ strata:
     t4_16gb:
       single:
         supported: false
-        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL. The smallest supported UD build is UD-IQ3_XXS. Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
       parallel:
         supported: false
-        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL. The smallest supported UD build is UD-IQ3_XXS. Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
     v100_16gb:
       single:
         supported: false
-        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL. The smallest supported UD build is UD-IQ3_XXS. Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
       parallel:
         supported: false
-        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL (smallest supported UD build is UD-IQ3_XXS). Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
+        reason: Strata does not offer UD-IQ2_XS or UD-Q2_K_XL. The smallest supported UD build is UD-IQ3_XXS. Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
     l4_24gb:
       single:
         supported: true
@@ -344,7 +346,7 @@ strata:
         estimated_vram_gb: 20.4
       parallel:
         supported: false
-        reason: Strata does not offer UD-Q3_K_XL or UD-IQ2_XS; UD-IQ3_XXS parallel VRAM fit on L4 is unmeasured. Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
+        reason: Strata does not offer UD-Q3_K_XL or UD-IQ2_XS, and the parallel VRAM fit of UD-IQ3_XXS on an L4 GPU is unmeasured. Use ENGINE = 'llama.cpp' or sc117/qwen4-35b-a3b-abliterated-strata.
     a100_40gb:
       single:
         supported: true

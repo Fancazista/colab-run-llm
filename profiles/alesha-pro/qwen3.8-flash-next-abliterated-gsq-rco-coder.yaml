@@ -9,10 +9,10 @@ control_vector_scale: 1.0
 control_vector_layer_range: [1, 47]
 jinja: true
 notes: >-
-  256-expert coding variant of ISTA-DASLab GSQ-RCO Qwen3.8-Flash-Next
-  (IQ1_M shard 1 = 27.58 GiB + 26.82 GiB PLE shard 2) paired with the Huihui
-  refusal-direction control vector. Supports both llama.cpp and upstream
-  Strata (--family coder).
+  This 256-expert coding variant of ISTA-DASLab GSQ-RCO Qwen3.8-Flash-Next uses
+  a 27.58 GiB IQ1_M shard 1 and a 26.82 GiB PLE shard 2. The profile pairs them
+  with the Huihui refusal-direction control vector. Both llama.cpp and upstream
+  Strata with --family coder support this model.
 sampling:
   temp: 0.6
   top_p: 0.95
@@ -22,17 +22,17 @@ tiers:
   t4_16gb:
     single:
       supported: false
-      reason: Coder IQ1_M shard 1 (27.58 GiB) + PLE shard 2 (26.82 GiB) exceed T4 VRAM and Free RAM limits.
+      reason: The 27.58 GiB Coder IQ1_M shard 1 and the 26.82 GiB PLE shard 2 exceed T4 VRAM and free RAM limits.
     parallel:
       supported: false
-      reason: Coder IQ1_M shard 1 (27.58 GiB) exceeds T4 limits.
+      reason: The 27.58 GiB Coder IQ1_M shard 1 exceeds T4 limits.
   v100_16gb:
     single:
       supported: false
-      reason: Coder IQ1_M shard 1 (27.58 GiB) + PLE shard 2 (26.82 GiB) exceed 16GB V100 headroom.
+      reason: The 27.58 GiB Coder IQ1_M shard 1 and the 26.82 GiB PLE shard 2 exceed V100 16 GB memory limits.
     parallel:
       supported: false
-      reason: Coder IQ1_M shard 1 (27.58 GiB) exceeds 16GB V100 headroom.
+      reason: The 27.58 GiB Coder IQ1_M shard 1 exceeds V100 16 GB memory limits.
   l4_24gb:
     single:
       supported: true
@@ -57,7 +57,7 @@ tiers:
       estimated_vram_gb: 20.1
     parallel:
       supported: false
-      reason: Parallel mode disabled under hybrid CPU MoE offload (20/48 layers on host RAM).
+      reason: This profile disables parallel mode during hybrid CPU MoE offload with 20 of 48 layers in host RAM.
   a100_40gb:
     single:
       supported: true
@@ -177,17 +177,17 @@ strata:
     t4_16gb:
       single:
         supported: false
-        reason: Coder IQ1_M shard 1 (27.58 GiB) + PLE shard 2 (26.82 GiB) exceed T4 limits.
+        reason: The 27.58 GiB Coder IQ1_M shard 1 and the 26.82 GiB PLE shard 2 exceed T4 limits.
       parallel:
         supported: false
-        reason: Coder IQ1_M shard 1 (27.58 GiB) exceeds T4 limits.
+        reason: The 27.58 GiB Coder IQ1_M shard 1 exceeds T4 limits.
     v100_16gb:
       single:
         supported: false
-        reason: Coder IQ1_M shard 1 (27.58 GiB) exceeds V100 16GB limits.
+        reason: The 27.58 GiB Coder IQ1_M shard 1 exceeds V100 16 GB limits.
       parallel:
         supported: false
-        reason: Coder IQ1_M shard 1 (27.58 GiB) exceeds V100 16GB limits.
+        reason: The 27.58 GiB Coder IQ1_M shard 1 exceeds V100 16 GB limits.
     l4_24gb:
       single:
         supported: true
@@ -199,7 +199,7 @@ strata:
         estimated_vram_gb: 20.1
       parallel:
         supported: false
-        reason: Hybrid RAM/VRAM expert tiering on L4 24GB supports single slot only.
+        reason: Hybrid RAM and VRAM expert tiering on an L4 24 GB GPU supports a single slot only.
     a100_40gb:
       single:
         supported: true

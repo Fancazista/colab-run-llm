@@ -43,7 +43,7 @@ def _fetch_remote_runtime_config(
     except urllib.error.HTTPError as exc:
         raise SystemExit(
             f"Failed to fetch {url}: HTTP {exc.code}. "
-            "Check --api-key / --config-key and ensure the Colab tunnel is running."
+            "Check --api-key and --config-key, and verify that the Colab tunnel is running."
         ) from exc
     except (OSError, urllib.error.URLError) as exc:
         raise SystemExit(f"Failed to fetch {url}: {exc}") from exc
@@ -97,7 +97,7 @@ def _load_profile_capabilities(
         if not _strata_block_runnable(data):
             print(
                 f"WARNING: Profile {profile_slug!r} has no runnable 'strata' section; "
-                "check --engine/--ctx.",
+                "check --engine and --ctx.",
                 file=sys.stderr,
             )
         if data.get("control_vector_filename"):
@@ -150,34 +150,34 @@ def main(argv: list[str] | None = None) -> int:
         )
     )
     parser.add_argument("--url", required=True, help="Cloudflare Tunnel URL (with or without /v1)")
-    parser.add_argument("--api-key", required=True, help="Session API key for the proxy/engine")
+    parser.add_argument("--api-key", required=True, help="Session API key for the proxy and engine")
     parser.add_argument(
         "--config-key",
         default=None,
-        help="Optional dedicated Bearer key for /v1/colab-config (defaults to --api-key)",
+        help="Dedicated Bearer key for /v1/colab-config. Defaults to --api-key.",
     )
     parser.add_argument(
         "--model",
         default=None,
-        help="Model alias exposed by /v1/models (auto-fetched from /v1/colab-config if omitted)",
+        help="Model alias returned by /v1/models. Fetched from /v1/colab-config when omitted.",
     )
     parser.add_argument(
         "--ctx",
         default=None,
         type=int,
-        help="Per-slot context window in tokens (auto-fetched from /v1/colab-config if omitted)",
+        help="Per-slot context window in tokens. Fetched from /v1/colab-config when omitted.",
     )
     parser.add_argument(
         "--profile",
         default=None,
-        help="Optional <owner>/<model> profile slug to auto-load vision/reasoning capabilities",
+        help="Profile slug (<owner>/<model>) used to load vision and reasoning capabilities",
     )
     parser.add_argument(
         "--engine",
         choices=("llama.cpp", "strata"),
         default=None,
         help=(
-            "Optional backend engine ('llama.cpp' or 'strata') for --profile checks "
+            "Backend engine ('llama.cpp' or 'strata') for --profile checks "
             "when /v1/colab-config is skipped"
         ),
     )
@@ -194,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
         "--client",
         choices=("pi", "hermes", "dsh", "claude", "all"),
         default="all",
-        help="Target client config to update (default: all)",
+        help="Target client configuration to update (default: all)",
     )
     parser.add_argument(
         "--provider-name",

@@ -323,7 +323,7 @@ def find_chrome() -> str:
         found = shutil.which(candidate)
         if found:
             return found
-    raise FileNotFoundError("Could not find google-chrome (or chrome/msedge) on PATH.")
+    raise FileNotFoundError("Could not find google-chrome, chrome, or msedge on PATH.")
 
 
 def apply_theme(source_html: str, theme: ThemeName) -> str:

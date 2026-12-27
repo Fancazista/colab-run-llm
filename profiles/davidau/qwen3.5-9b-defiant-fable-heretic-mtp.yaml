@@ -3,10 +3,12 @@ hf_repo: DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX
 architecture: dense
 variant: heretic
 notes: >-
-  Qwen3.5-9B hybrid dense (32 main + 1 embedded MTP layer, 8 full-attention KV layers, 262K ctx).
-  Uses NEO-MAX-MTP quants (bf16 resolves to plusIQ-NEO-MAX-MTP-bf16.gguf).
-  plusIQ-TOOLS-NEO-MAX-MTP-{Q6_K,Q8_0}.gguf are also available in the same repo for tool-calling workflows.
-  Not supported by Strata (Strata supports qwen35moe 35B-A3B, not dense qwen35 9B); runs on llama.cpp.
+  This Qwen3.5-9B hybrid dense model has 32 main layers, 1 embedded MTP layer,
+  8 full-attention KV layers, and a 262K context. It uses NEO-MAX-MTP
+  quantizations, where bf16 resolves to plusIQ-NEO-MAX-MTP-bf16.gguf. The same
+  repo also provides plusIQ-TOOLS-NEO-MAX-MTP-{Q6_K,Q8_0}.gguf for tool-calling
+  workflows. This profile runs on llama.cpp. Strata does not support it because
+  Strata supports qwen35moe 35B-A3B, not dense qwen35 9B.
 filename_contains: NEO-MAX-MTP
 mmproj_filename: mmproj-F16.gguf
 jinja: true

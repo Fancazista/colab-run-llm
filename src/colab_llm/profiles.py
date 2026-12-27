@@ -1,4 +1,4 @@
-"""Declarative profile loader, schema validator, and resolver for Model x GPU x Mode."""
+"""YAML profile loader, schema validator, and resolver for model, GPU tier, and mode combinations."""
 
 from __future__ import annotations
 
@@ -125,14 +125,14 @@ def list_available_profiles(profiles_dir: Path) -> list[str]:
     return sorted(slugs)
 
 
-# Strata takes a Qwen4 GGUF only as one of its pinned builds, found by file name (Unsloth UD-*,
-# ISTA-DASLab GSQ-RCO-*): any other maker's file ends in exit 5 "not a model size Strata knows".
-# shortcut: Strata 0.2.29 has no structural match for other Qwen4 files; revisit when it adds rows.
+# Strata accepts a Qwen4 GGUF only as one of its pinned builds matched by file name
+# (Unsloth UD-* or ISTA-DASLab GSQ-RCO-*). Any other file exits with code 5
+# ("not a model size Strata knows").
 _STRATA_FAMILIES_NEEDING_A_BUILD = frozenset({"qwen4-35b-a3b"})
 
 
 def strata_can_run(data: dict[str, Any]) -> bool:
-    """True when the profile's `strata:` section names files Strata can identify."""
+    """Return True when the profile's strata section names files that Strata can identify."""
     strata_cfg = data.get("strata")
     if not strata_cfg:
         return False
@@ -142,7 +142,7 @@ def strata_can_run(data: dict[str, Any]) -> bool:
 
 
 def list_strata_profiles(profiles_dir: Path) -> list[str]:
-    """Return sorted slugs of profiles Strata can run (a `strata:` section naming files it knows)."""
+    """Return sorted slugs of profiles whose strata section names files that Strata can identify."""
     return [
         slug
         for slug in list_available_profiles(profiles_dir)
@@ -176,12 +176,12 @@ def resolve_engine(
     *,
     enable_control_vector: bool = True,
 ) -> Engine:
-    """Resolve ``auto`` to ``strata`` when supported for the model, GPU tier, and mode.
+    """Resolve ``auto`` to ``strata`` when the model, GPU tier, and mode support it.
 
     Profiles with ``control_vector_filename`` route to ``llama.cpp`` under ``auto`` when
-    ``enable_control_vector`` is True: although Strata supports ``--control-vector-scaled``
-    via ``--experimental-speed-projection`` for Qwen3.8-Flash-Next, ``strata_engine.py``
-    does not wire control vectors.
+    ``enable_control_vector`` is True. Strata supports ``--control-vector-scaled`` through
+    ``--experimental-speed-projection`` for Qwen3.8-Flash-Next, but ``strata_engine.py``
+    does not pass control vector flags.
     """
     if requested_engine in ("llama.cpp", "strata"):
         return requested_engine
@@ -264,7 +264,7 @@ def resolve_profile(
 def _common_profile_fields(
     model_slug: str, data: dict[str, Any], mode_cfg: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
-    """ResolvedProfile fields shared by every engine, with per-mode sidecar overrides."""
+    """Return ResolvedProfile fields shared across engines, with per-mode sidecar overrides."""
     reasoning_cfg = data.get("reasoning") if isinstance(data.get("reasoning"), dict) else {}
     raw_level_map = reasoning_cfg.get("level_map")
     reasoning_level_map = (
@@ -328,7 +328,7 @@ def _common_profile_fields(
 def _resolve_strata(
     model_slug: str, data: dict[str, Any], gpu: GpuInfo, mode: Mode, profiles_dir: Path
 ) -> ResolvedProfile:
-    """Map the profile's `strata:` tier onto ResolvedProfile; llama-only fields stay inert."""
+    """Map the profile's strata tier onto a ResolvedProfile. llama.cpp fields are left unused."""
     strata_cfg = data.get("strata")
     if strata_cfg is None:
         compatible = ", ".join(list_strata_profiles(profiles_dir)) or "none"
@@ -397,7 +397,7 @@ def build_runtime_config(
     base_url: str,
     chat_ui_enabled: bool,
 ) -> dict[str, Any]:
-    """Build a JSON-safe, non-secret runtime config payload for /v1/colab-config."""
+    """Build a JSON-safe, non-secret runtime configuration payload for /v1/colab-config."""
     clean_root = base_url.strip().rstrip("/")
     ctx_window = int(profile.ctx_per_slot)
     max_tokens = min(32768, max(1024, ctx_window // 2))

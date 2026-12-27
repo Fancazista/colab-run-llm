@@ -127,7 +127,7 @@ def main() -> int:
     java = find_java()
     jar = find_tla2tools()
     if not java or not jar:
-        print("FAIL: java or tla2tools.jar not found (set TLA2TOOLS_JAR).", file=sys.stderr)
+        print("FAIL: java or tla2tools.jar not found. Set TLA2TOOLS_JAR.", file=sys.stderr)
         return 1
 
     with tempfile.TemporaryDirectory() as tmp:

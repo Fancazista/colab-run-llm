@@ -2,10 +2,14 @@ model_id: oracomputing/qwen4-35b-a3b-ora
 hf_repo: oracomputing/Qwen4-35B-A3B-Ora-GGUF
 architecture: moe
 variant: base
-notes: Ora Computing calibrated GGUF of Qwen4-35B-A3B (3.5bpw = 99.7% accuracy, 2.6bpw
-  = 97.9% accuracy). Both quants ship as 2-shard GGUF (weights + 10.73 GiB n-gram
-  PLE table) with built-in MTP (blk.40, nextn_predict_layers=1) and native mmproj-Qwen4-35B-A3B-BF16.gguf.
-  Requires Colab High-RAM for --lazy-mode off (handled automatically by autotune.py).
+notes: >-
+  This is an Ora Computing calibrated GGUF of Qwen4-35B-A3B. The 3.5bpw
+  quantization achieves 99.7% accuracy, and the 2.6bpw quantization achieves
+  97.9% accuracy. Both quantizations ship as 2-shard GGUF files containing
+  weights and a 10.73 GiB n-gram PLE table, built-in MTP at blk.40 with
+  nextn_predict_layers=1, and the native mmproj-Qwen4-35B-A3B-BF16.gguf file.
+  It requires Colab High-RAM for --lazy-mode off, which autotune.py enables
+  automatically.
 filename_contains: null
 mmproj_filename: mmproj-Qwen4-35B-A3B-BF16.gguf
 jinja: true

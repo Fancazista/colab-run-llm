@@ -1,6 +1,6 @@
 # Profile sync and schema validation
 
-Profile sync ensures every model YAML under `profiles/<owner>/<model>.yaml` stays synchronized with `docs/models.md` model tables, `README.md` profile and GPU-tier counts, and `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 profile/tier counts). Schema validation runs separately in `src/colab_llm/profiles.py` / `tests/test_profiles.py`, and `assets/social-preview.png` is generated separately by `scripts/generate_social_preview.py`.
+Profile sync checks that every model YAML under `profiles/<owner>/<model>.yaml` stays synchronized with `docs/models.md` model tables, `README.md` profile and GPU-tier counts, and `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 profile and tier counts). Schema validation runs separately in `src/colab_llm/profiles.py` and `tests/test_profiles.py`, and `assets/social-preview.png` is generated separately by `scripts/generate_social_preview.py`.
 
 ## Sub-features
 
@@ -22,13 +22,13 @@ Preconditions:
 - Working directory is the repository root.
 - `uv` is available on `PATH`.
 
-- **Sync check.** Run `uv run --no-project --with pyyaml --with jsonschema scripts/sync_profiles.py --check`. Exit code `0` and stdout containing `OK: <N> profiles, <M> tiers in sync.`.
-- **Schema and guardrail tests.** Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_profiles.py tests/test_profiles_audit.py tests/test_profiles_strata.py tests/test_sync_profiles.py -v`. Exit code `0` and all tests passing.
-- **Social preview check.** Run `uv run scripts/generate_social_preview.py --out "$EVIDENCE_DIR/social-preview.png"`. Exit code `0` and a `1280x640` PNG written to `$EVIDENCE_DIR/social-preview.png`.
-- **Proof.** Save stdout, stderr, exit codes, and `$EVIDENCE_DIR/social-preview.png` to `$EVIDENCE_DIR/`.
+- Sync check. Run `uv run --no-project --with pyyaml --with jsonschema scripts/sync_profiles.py --check`. The command exits `0`, and stdout contains `OK: <N> profiles, <M> tiers in sync.`.
+- Schema and guardrail tests. Run `uv run --no-project --with pytest --with pyyaml --with jsonschema pytest tests/test_profiles.py tests/test_profiles_audit.py tests/test_profiles_strata.py tests/test_sync_profiles.py -v`. The command exits `0`, and all tests pass.
+- Social preview check. Run `uv run scripts/generate_social_preview.py --out "$EVIDENCE_DIR/social-preview.png"`. The command exits `0`, and the script writes a `1280x640` PNG to `$EVIDENCE_DIR/social-preview.png`.
+- Proof. Save stdout, stderr, exit codes, and `$EVIDENCE_DIR/social-preview.png` to `$EVIDENCE_DIR/`.
 
 ## Gotchas
 
-- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass; it rewrites `docs/models.md`, `README.md`, and `notebooks/colab_serve.ipynb`.
+- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass. It rewrites `docs/models.md`, `README.md`, and `notebooks/colab_serve.ipynb`.
 - Always pass `--out "$EVIDENCE_DIR/social-preview.png"` when verifying `scripts/generate_social_preview.py` so the tracked `assets/social-preview.png` is not overwritten.
 - Profile slugs must match `<owner>/<model>` file paths exactly.

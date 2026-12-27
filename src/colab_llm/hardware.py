@@ -84,7 +84,7 @@ def parse_nvidia_smi_all(csv_output: str) -> list[GpuInfo]:
 
 
 def parse_nvidia_smi(csv_output: str) -> GpuInfo:
-    """Parse the primary (first) CSV line from nvidia-smi into a GpuInfo instance."""
+    """Parse the first CSV line from nvidia-smi into a GpuInfo instance."""
     lines = [line.strip() for line in csv_output.strip().splitlines() if line.strip()]
     if not lines:
         raise ValueError("Unexpected nvidia-smi output: empty output")
@@ -92,7 +92,7 @@ def parse_nvidia_smi(csv_output: str) -> GpuInfo:
 
 
 def detect_gpu() -> GpuInfo:
-    """Run nvidia-smi and return the detected primary GPU info."""
+    """Run nvidia-smi and return the primary GPU profile."""
     cmd = [
         "nvidia-smi",
         "--query-gpu=name,memory.total,compute_cap,driver_version",
@@ -107,7 +107,7 @@ def detect_gpu() -> GpuInfo:
 
 
 def detect_system_ram_gb(meminfo_path: Path = Path("/proc/meminfo")) -> float:
-    """Return total system RAM in GiB from /proc/meminfo, or os.sysconf fallback."""
+    """Return total system RAM in GiB from /proc/meminfo, or from os.sysconf when unavailable."""
     if meminfo_path.exists():
         for line in meminfo_path.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith("MemTotal:"):
@@ -179,7 +179,7 @@ def detect_disk_rotational(
     *,
     mounts_path: Path = Path("/proc/mounts"),
 ) -> bool | None:
-    """Return True for rotational (HDD), False for SSD/NVMe, or None when unknown."""
+    """Return True for a rotational HDD, False for an SSD or NVMe drive, or None when unknown."""
     if not sys_block_root.is_dir() or not mounts_path.is_file():
         return None
     target = str(path).replace("\\", "/")
@@ -285,7 +285,7 @@ def _parse_gpu_snapshot_fields(parts: list[str]) -> dict[str, Any]:
 
 
 def detect_gpu_and_metrics() -> tuple[GpuInfo, dict[str, Any] | None, dict[str, Any] | None]:
-    """Run a single nvidia-smi call returning (GpuInfo, hw_gpu_info, snapshot_gpu_info)."""
+    """Run one nvidia-smi call and return (GpuInfo, hw_gpu_info, snapshot_gpu_info)."""
     cmd = [
         "nvidia-smi",
         f"--query-gpu={_GPU_ALL_QUERY}",
@@ -417,7 +417,7 @@ def collect_resource_snapshot(
     *,
     gpu_snap: Any = _UNSET,
 ) -> dict[str, Any]:
-    """Collect instantaneous RAM, GPU, and disk utilization snapshot."""
+    """Collect a current RAM, GPU, and disk utilization snapshot."""
     total_gb = round(detect_system_ram_gb(meminfo_path=meminfo_path), 2)
     available_gb: float | None = None
     cached_gb: float | None = None

@@ -6,16 +6,16 @@
 #   "pyyaml",
 # ]
 # ///
-"""Optional ToS-safe benchmark CLI for colab-run-llm using official google-colab-cli.
+"""Optional benchmark CLI for colab-run-llm using the official google-colab-cli.
 
-Local mode validates a profile/GPU/mode/engine configuration, checks that `colab`
-is installed (unless `--dry-run`), and runs a single one-shot `colab run` job
-with live stderr streaming, a named session (`-s bench-<id>`), and automatic
-teardown on completion, error, or Ctrl+C.
+Local mode validates a profile, GPU, mode, and engine configuration. Unless
+`--dry-run` is set, it checks that `colab` is installed and starts one
+`colab run` job with live stderr streaming and a named session `-s bench-<id>`.
+It tears down the session on completion, error, or Ctrl+C.
 
-Remote mode (`--remote-payload`) runs inside the Colab VM, shallow-clones the
-repo, executes the selected engine locally on 127.0.0.1:18080, streams the
-Voxel Pagoda prompt (or a custom prompt), prints one sentinel-framed redacted
+Remote mode (`--remote-payload`) runs inside the Colab VM. It shallow-clones
+the repo, runs the selected engine locally on 127.0.0.1:18080, streams the
+Voxel Pagoda prompt or a custom prompt, prints one sentinel-framed redacted
 JSON report to stdout, and stops the engine.
 """
 
@@ -164,7 +164,7 @@ def _is_secret_env_key(key: str) -> bool:
 
 
 def resolve_env_entries(entries: list[str] | tuple[str, ...]) -> tuple[tuple[str, str], ...]:
-    """Parse repeatable --env entries (KEY=VAL or KEY pulled from os.environ)."""
+    """Parse repeatable --env entries as KEY=VAL or KEY read from os.environ."""
     resolved: list[tuple[str, str]] = []
     for entry in entries:
         if "=" in entry:
@@ -188,7 +188,7 @@ def resolve_env_entries(entries: list[str] | tuple[str, ...]) -> tuple[tuple[str
 
 
 def apply_injected_env(env_vars: tuple[tuple[str, str], ...]) -> list[str]:
-    """Apply injected env vars into os.environ and return values that should be redacted."""
+    """Copy injected env vars into os.environ and return values to redact."""
     secrets_found: list[str] = []
     for key, val in env_vars:
         os.environ[key] = val
@@ -198,7 +198,7 @@ def apply_injected_env(env_vars: tuple[tuple[str, str], ...]) -> list[str]:
 
 
 def mask_env_vars(env_vars: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
-    """Mask values of secret-looking keys for safe display in dry-run output."""
+    """Mask values of secret-looking keys in dry-run output."""
     return tuple((k, "<redacted>" if _is_secret_env_key(k) else v) for k, v in env_vars)
 
 
@@ -208,7 +208,7 @@ def redact_strata_set_entries(entries: tuple[str, ...] | list[str]) -> tuple[str
 
 
 def mask_strata_set_entries(entries: tuple[str, ...] | list[str]) -> tuple[str, ...]:
-    """Mask values of secret-looking --strata-set keys for safe dry-run display."""
+    """Mask values of secret-looking --strata-set keys in dry-run output."""
     masked: list[str] = []
     for entry in entries:
         if "=" in entry:
@@ -323,7 +323,7 @@ def validate_preflight(
         allowed = ", ".join(ALLOWED_GPUS)
         raise ValueError(
             f"Unsupported --gpu {config.gpu!r}. Allowed values: {allowed}. "
-            "(Strict allowlist prevents google-colab-cli from silently falling back to A100.)"
+            "The strict allowlist prevents google-colab-cli from falling back to A100."
         )
     if config.mode not in ("single", "parallel"):
         raise ValueError(f"Unsupported --mode {config.mode!r}. Expected 'single' or 'parallel'.")
@@ -395,11 +395,11 @@ def validate_preflight(
     warnings: list[str] = []
     if config.gpu == "A100" and len(supported) == 1:
         warnings.append(
-            f"colab run --gpu A100 may allocate either 40GB or 80GB; "
-            f"only {supported[0]} is supported for {config.profile!r} ({config.engine}, {config.mode})."
+            f"colab run --gpu A100 may allocate 40GB or 80GB. "
+            f"Only {supported[0]} is supported for {config.profile!r} with {config.engine} in {config.mode} mode."
         )
     if config.engine == "strata" and config.enable_control_vector:
-        warnings.append("Strata does not use llama.cpp control vectors; flag will be ignored.")
+        warnings.append("Strata does not use llama.cpp control vectors. The flag will be ignored.")
 
     return PreflightResult(
         config=config,
@@ -417,7 +417,7 @@ def build_colab_run_cmd(
     script_path: Path | None = None,
     colab_bin: str = "colab",
 ) -> list[str]:
-    """Build the one-shot `colab run` command (never passes --keep)."""
+    """Build the `colab run` command without --keep."""
     if auth not in ("oauth2", "adc"):
         raise ValueError(f"Unsupported --auth {auth!r}. Expected 'oauth2' or 'adc'.")
     if timeout_s < 0:
@@ -460,7 +460,7 @@ def _format_missing_colab_error() -> str:
         f"Install from the official repository: {COLAB_CLI_REPO_URL}\n"
         "  uv tool install google-colab-cli\n"
         "  # or: pip install google-colab-cli\n"
-        "Preview without renting a GPU using --dry-run."
+        "Run with --dry-run to preview without renting a GPU."
     )
 
 
@@ -704,7 +704,7 @@ def _bootstrap_remote_repo(repo_url: str, repo_ref: str, repo_dir: Path) -> None
 
 
 def run_remote_benchmark(config: BenchConfig) -> int:
-    """Execute one benchmark inside a Google Colab VM and print sentinel-framed JSON."""
+    """Run one benchmark inside a Google Colab VM and print sentinel-framed JSON."""
     injected_secrets = apply_injected_env(config.env_vars)
     os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
     t_all = time.monotonic()
@@ -1109,10 +1109,10 @@ def run_colab_streaming(
     auth: str,
     colab_bin: str,
 ) -> tuple[int, str]:
-    """Run `colab run` streaming stderr live and framing stdout JSON cleanly.
+    """Run `colab run`, stream stderr live, and frame stdout JSON.
 
-    On Ctrl+C / SIGTERM, terminates the child process and calls `colab stop -s <session>`
-    so the billable VM is released.
+    On Ctrl+C or SIGTERM, this terminates the child process and calls
+    `colab stop -s <session>` to release the billable VM.
     """
     proc = subprocess.Popen(
         cmd,
@@ -1192,8 +1192,8 @@ def run_colab_streaming(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Validate a colab-run-llm profile locally and run one ToS-safe "
-            "benchmark on Google Colab via official google-colab-cli."
+            "Validate a colab-run-llm profile locally and run one "
+            "benchmark on Google Colab via the official google-colab-cli."
         ),
         epilog=(
             "Examples:\n"
@@ -1217,7 +1217,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="KEY=VAL",
-        help="Override or append a Strata --set KEY=VAL setting (repeatable, Strata only).",
+        help="Override or append a Strata --set KEY=VAL setting. Repeatable; Strata only.",
     )
     parser.add_argument(
         "--strata-context",
@@ -1225,16 +1225,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="TOKENS",
         help=(
-            f"Override Strata total context length across slots for A/B testing "
-            f"(Strata only, >= {MIN_STRATA_CONTEXT}; in parallel mode Strata receives "
-            "TOKENS // parallel per slot, matching profile schema)."
+            f"Override Strata total context length across slots for A/B testing, "
+            f">= {MIN_STRATA_CONTEXT}, Strata only. In parallel mode, Strata receives "
+            "TOKENS // parallel per slot to match the profile schema."
         ),
     )
     parser.add_argument(
         "--strata-kv",
         choices=ALLOWED_STRATA_KV,
         default=None,
-        help="Override Strata KV cache format for A/B testing (Strata only).",
+        help="Override Strata KV cache format for A/B testing. Strata only.",
     )
     parser.add_argument(
         "--env",
@@ -1242,9 +1242,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="KEY[=VAL]",
         help=(
-            "Inject an env var into the remote VM (repeatable). "
-            "Pass KEY alone to read from local os.environ (e.g. --env HF_TOKEN). "
-            "Secret-looking keys are redacted in dry-run, logs, and JSON output."
+            "Inject an env var into the remote VM. Repeatable. "
+            "Pass KEY alone to read from local os.environ, such as --env HF_TOKEN. "
+            "Redacts secret-looking keys in dry-run, logs, and JSON output."
         ),
     )
     parser.add_argument("--vision", choices=("on", "off"), default="on")
@@ -1253,30 +1253,30 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--with-proxy",
         action="store_true",
-        help="Route benchmark request through local KeepaliveProxyServer instead of direct loopback.",
+        help="Route the benchmark request through a local KeepaliveProxyServer instead of direct loopback.",
     )
     parser.add_argument(
         "--auth",
         choices=("oauth2", "adc"),
         default="oauth2",
-        help="google-colab-cli auth mode (default: oauth2).",
+        help="google-colab-cli auth mode. Default is oauth2.",
     )
     parser.add_argument(
         "--timeout",
         type=int,
         default=DEFAULT_TIMEOUT_S,
-        help="Seconds to allow without remote kernel output before aborting (default: 1800).",
+        help="Seconds without remote kernel output before aborting. Default is 1800.",
     )
     parser.add_argument(
         "--prompt-preset",
         choices=tuple(PROMPT_PRESETS),
         default=None,
-        help="Built-in benchmark prompt preset (default: voxel-pagoda).",
+        help="Built-in benchmark prompt preset. Default is voxel-pagoda.",
     )
     parser.add_argument(
         "--prompt",
         default=None,
-        help="Custom benchmark prompt text (use '-' to read from stdin).",
+        help="Custom benchmark prompt text. Use '-' to read from stdin.",
     )
     parser.add_argument(
         "--prompt-file",
@@ -1297,7 +1297,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--out",
         type=Path,
         default=None,
-        help="Write the resulting JSON report to this path (also prints to stdout).",
+        help="Write the JSON report to this path and print it to stdout.",
     )
     parser.add_argument(
         "--out-dir",

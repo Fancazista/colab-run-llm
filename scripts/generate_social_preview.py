@@ -7,7 +7,7 @@
 #   "pyyaml",
 # ]
 # ///
-"""Generate the 1280x640 GitHub social preview image matching samuele.lol's OG style."""
+"""Generate the 1280x640 GitHub social preview image using the samuele.lol Open Graph style."""
 
 from __future__ import annotations
 

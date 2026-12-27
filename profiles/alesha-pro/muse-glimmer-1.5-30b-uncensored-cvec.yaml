@@ -9,11 +9,11 @@ control_vector_scale: 1.0
 control_vector_layer_range: [1, 51]
 jinja: true
 notes: >-
-  GSQ-RCO GGUFs of Muse-Glimmer-1.5-30B paired with alesha-pro's 51-tensor
-  refusal-direction control vector (also published standalone at
-  alesha-pro/Muse-Glimmer-1.5-30B-refusal-direction). The repo's Strata pack
-  targets the custom alesha-pro/Strata (muse-glimmer15-sm86) fork, not
-  upstream niko1221/strata.
+  These GSQ-RCO GGUF files of Muse-Glimmer-1.5-30B pair with the 51-tensor
+  refusal-direction control vector from alesha-pro, which is also published
+  standalone at alesha-pro/Muse-Glimmer-1.5-30B-refusal-direction. The Strata
+  pack in this repo targets the custom alesha-pro/Strata fork on the
+  muse-glimmer15-sm86 branch, not upstream niko1221/strata.
 sampling:
   temp: 0.7
   top_p: 0.95

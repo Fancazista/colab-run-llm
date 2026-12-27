@@ -32,8 +32,8 @@ tiers:
       estimated_vram_gb: 12.8
     parallel:
       supported: false
-      reason: 27B dense model does not fit multi-slot KV cache on 16GB VRAM; use single
-        mode or GPU >= L4.
+      reason: The 27B dense model does not fit a multi-slot KV cache on 16 GB VRAM.
+        Use single mode or an L4 or larger GPU.
   v100_16gb:
     single:
       supported: true
@@ -56,8 +56,8 @@ tiers:
       estimated_vram_gb: 13.4
     parallel:
       supported: false
-      reason: 27B dense model does not fit multi-slot KV cache on 16GB VRAM; use single
-        mode or GPU >= L4.
+      reason: The 27B dense model does not fit a multi-slot KV cache on 16 GB VRAM.
+        Use single mode or an L4 or larger GPU.
   l4_24gb:
     single:
       supported: true

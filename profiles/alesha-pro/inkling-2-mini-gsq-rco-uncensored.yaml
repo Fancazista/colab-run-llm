@@ -8,10 +8,11 @@ control_vector_filename: refusal-directions/Inkling-2-Mini-GSQ-RCO-IQ3_S-refusal
 control_vector_scale: 1.0
 jinja: true
 notes: >-
-  ISTA-DASLab GSQ-RCO quants of Inkling-2-Mini (inkling2_loop: 24 blocks,
-  128 experts / 8 active, 1M native context) paired with BF16 mmproj (0.60 GiB)
-  and runtime refusal-direction control vector. Supports both llama.cpp and
-  upstream Strata (--family inkling-2-mini).
+  These ISTA-DASLab GSQ-RCO quantizations of Inkling-2-Mini use the
+  inkling2_loop architecture with 24 blocks, 128 experts, 8 active experts per
+  token, and a 1M native context. The profile pairs them with a 0.60 GiB BF16
+  mmproj file and a runtime refusal-direction control vector. Both llama.cpp and
+  upstream Strata with --family inkling-2-mini support this model.
 sampling:
   temp: 1.0
   top_p: 0.95

@@ -1,4 +1,4 @@
-"""Tests for zero-dependency browser chat UI (reasoning streaming and vision uploads)."""
+"""Tests for the zero-dependency browser chat UI (reasoning streaming and vision uploads)."""
 
 from __future__ import annotations
 
@@ -336,7 +336,6 @@ console.log(JSON.stringify({
     assert res["detailsOpenAfterContent"] is False
     assert "<img src=x onerror=alert(1)>" in res["reasoningText"]
     assert res["bodyText"] == "final answer"
-    # Reasoning must NOT be copied into assistant history content
     assert res["secondRequestMessages"] == [
         {"role": "user", "content": "question 1"},
         {"role": "assistant", "content": "final answer"},
@@ -412,7 +411,6 @@ console.log(JSON.stringify({
     assert res["r1Body"] != "(empty response)"
     assert "thinking" in res["r1Body"].lower()
     assert res["r2Body"] == "(empty response)"
-    # Neither empty nor reasoning-only turn corrupts history
     assert res["thirdRequestMessages"] == [{"role": "user", "content": "third"}]
 
 

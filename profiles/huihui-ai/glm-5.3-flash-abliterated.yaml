@@ -14,39 +14,47 @@ tiers:
   t4_16gb:
     single:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
     parallel:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
   v100_16gb:
     single:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
     parallel:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
   l4_24gb:
     single:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
     parallel:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
   a100_40gb:
     single:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
     parallel:
       supported: false
-      reason: GLM-5.3-Flash (321B MoE, min UD-IQ1_S = 86.7 GiB) requires an 80GB GPU
-        (A100/H100 80GB) with CPU RAM offload and USE_DRIVE=False.
+      reason: GLM-5.3-Flash is a 321B MoE model with an 86.7 GiB minimum UD-IQ1_S
+        quantization. It requires an A100 or H100 80 GB GPU with CPU RAM
+        offload and USE_DRIVE=False.
   a100_80gb:
     single:
       supported: true
@@ -72,8 +80,8 @@ tiers:
       estimated_vram_gb: 76.5
     parallel:
       supported: false
-      reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent
-        OOM.
+      reason: This profile disables parallel mode during hybrid 80 GB VRAM and CPU
+        RAM offload to prevent out-of-memory errors.
   h100_80gb:
     single:
       supported: true
@@ -99,5 +107,5 @@ tiers:
       estimated_vram_gb: 76.5
     parallel:
       supported: false
-      reason: Parallel mode disabled in hybrid 80GB VRAM + CPU RAM offload to prevent
-        OOM.
+      reason: This profile disables parallel mode during hybrid 80 GB VRAM and CPU
+        RAM offload to prevent out-of-memory errors.

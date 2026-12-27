@@ -3,11 +3,13 @@ hf_repo: SC117/Qwen4-35B-A3B-abliterated-Strata
 architecture: moe
 variant: abliterated
 notes: >-
-  Native Strata v1.2 abliterated Qwen4-35B-A3B packs (Compact 10.7 GiB, Balanced 21.1 GiB,
-  Balanced-v3 23.2 GiB, Ultra 26.2 GiB) with Q4 PLE sidecar. Uses Qwen4 thinking sampling
-  (temp=1.0, top_p=0.95) with off-mode override (temp=0.7, top_p=0.8) and effort=low on
-  16 GB Compact tiers to prevent looping/overthinking. Strata-only; for llama.cpp (and
-  Strata native GGUF speed) use sc117/qwen4-35b-a3b-abliterated-ud.
+  These native Strata v1.2 abliterated Qwen4-35B-A3B packs include Compact at
+  10.7 GiB, Balanced at 21.1 GiB, Balanced-v3 at 23.2 GiB, and Ultra at 26.2
+  GiB, with a Q4 PLE sidecar. The profile uses Qwen4 thinking sampling with
+  temp=1.0 and top_p=0.95, an off-mode override with temp=0.7 and top_p=0.8, and
+  effort=low on 16 GB Compact tiers to prevent looping and overthinking. This
+  profile supports Strata only. For llama.cpp or native GGUF speed in Strata,
+  use sc117/qwen4-35b-a3b-abliterated-ud.
 filename_contains: null
 mmproj_filename: null
 ple_filename: Qwen4-35B-A3B-PLE-Q4.gguf
@@ -35,45 +37,45 @@ tiers:
   t4_16gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   v100_16gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   l4_24gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   a100_40gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   a100_80gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
   h100_80gb:
     single:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
     parallel:
       supported: false
-      reason: "Native .strata pack (Strata v1.2) — run with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
+      reason: "This is a native .strata pack for Strata v1.2. Run it with ENGINE = 'strata', or use sc117/qwen4-35b-a3b-abliterated-ud for llama.cpp."
 strata:
   tiers:
     t4_16gb:

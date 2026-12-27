@@ -18,8 +18,8 @@ Model profiles live at `profiles/<owner>/<model>.yaml` and must conform to [`pro
 Read [`docs/contributing.md`](docs/contributing.md) for:
 
 - Top-level and per-tier profile fields
-- Validation guardrails (anti-OOM VRAM margins, banned `extra_flags`, L4 batch sizing)
-- Profile sync workflow (`scripts/sync_profiles.py`)
+- Validation guardrails for anti-OOM VRAM margins, banned `extra_flags`, and L4 batch sizing
+- Profile sync workflow with `scripts/sync_profiles.py`
 - Repository layout and bundled agent skills
 
 Do not hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.
@@ -54,7 +54,7 @@ print('OK')
 "
 ```
 
-Note that local checks do not run real Colab GPU workloads (`llama-server`, `strata`, `cloudflared`, `nvidia-smi`, Drive OAuth, or Hugging Face downloads). State those as unverified in your pull request description when you cannot test them.
+Local checks do not run real Colab GPU workloads such as `llama-server`, `strata`, `cloudflared`, `nvidia-smi`, Drive OAuth, or Hugging Face downloads. State those as unverified in your pull request description when you cannot test them.
 
 ## Reporting issues and benchmarks
 

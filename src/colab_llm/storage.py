@@ -1,4 +1,4 @@
-"""Google Drive storage layout, dynamic HF GGUF resolution (single + split), and SSD staging."""
+"""Google Drive storage layout, Hugging Face single and split GGUF resolution, and local SSD staging."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def resolve_gguf_files(
     fallback_quant: str | None = None,
     filename_contains: str | None = None,
 ) -> tuple[str, ...]:
-    """Resolve single or multi-shard GGUF files for a target quantization (with fallback)."""
+    """Resolve single or multi-shard GGUF files for a target quantization, with an optional fallback."""
     for candidate_quant in (quant, fallback_quant):
         if not candidate_quant:
             continue
@@ -122,7 +122,7 @@ def resolve_gguf_files(
 
 
 def _resolve_aux_gguf_file(repo_files: Sequence[str], filename: str, label: str) -> str:
-    """Resolve an auxiliary GGUF file (exact match first, then filename suffix fallback)."""
+    """Resolve an auxiliary GGUF file by exact match first, then by filename suffix."""
     target = filename.strip()
     ordered = sorted(repo_files)
     for path in ordered:
@@ -135,22 +135,22 @@ def _resolve_aux_gguf_file(repo_files: Sequence[str], filename: str, label: str)
 
 
 def resolve_mmproj_file(repo_files: Sequence[str], mmproj_filename: str) -> str:
-    """Resolve a Vision mmproj GGUF file (exact match first, then filename suffix fallback)."""
+    """Resolve a Vision mmproj GGUF file by exact match first, then by filename suffix."""
     return _resolve_aux_gguf_file(repo_files, mmproj_filename, label="Vision mmproj")
 
 
 def resolve_mtp_file(repo_files: Sequence[str], mtp_filename: str) -> str:
-    """Resolve an MTP draft sidecar GGUF file (exact match first, then filename suffix fallback)."""
+    """Resolve an MTP draft sidecar GGUF file by exact match first, then by filename suffix."""
     return _resolve_aux_gguf_file(repo_files, mtp_filename, label="MTP sidecar")
 
 
 def resolve_ple_file(repo_files: Sequence[str], ple_filename: str) -> str:
-    """Resolve a PLE/n-gram sidecar GGUF file (exact match first, then filename suffix fallback)."""
+    """Resolve a PLE or n-gram sidecar GGUF file by exact match first, then by filename suffix."""
     return _resolve_aux_gguf_file(repo_files, ple_filename, label="PLE sidecar")
 
 
 def resolve_control_vector_file(repo_files: Sequence[str], control_vector_filename: str) -> str:
-    """Resolve a Control Vector GGUF file (exact match first, then filename suffix fallback)."""
+    """Resolve a control vector GGUF file by exact match first, then by filename suffix."""
     return _resolve_aux_gguf_file(repo_files, control_vector_filename, label="Control vector")
 
 
@@ -366,7 +366,7 @@ def _download_aux_gguf_to_drive(
     verify_sha256: bool = False,
     skip_hub_check_if_cached: bool = True,
 ) -> Path:
-    """Download an auxiliary GGUF file (e.g., mmproj or MTP sidecar) into the model directory."""
+    """Download an auxiliary GGUF file such as an mmproj or MTP sidecar into the model directory."""
     os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
 
     repo_dir = drive_models_dir / hf_repo.replace("/", "--")
@@ -416,7 +416,7 @@ def download_model_bundle_to_drive(
     skip_hub_check_if_cached: bool = True,
     max_workers: int = DEFAULT_DOWNLOAD_MAX_WORKERS,
 ) -> ModelBundlePaths:
-    """Download model weights and optional sidecars concurrently, sharing repo listings per unique repo."""
+    """Download model weights and optional sidecars concurrently. Fetch each repository file listing once."""
     os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
 
     def _repo_dir(repo_id: str) -> Path:
@@ -581,7 +581,7 @@ def download_ple_to_drive(
     verify_sha256: bool = False,
     skip_hub_check_if_cached: bool = True,
 ) -> Path:
-    """Download a PLE/n-gram sidecar GGUF file from Hugging Face into the model directory."""
+    """Download a PLE or n-gram sidecar GGUF file from Hugging Face into the model directory."""
     return _download_aux_gguf_to_drive(
         hf_repo=hf_repo,
         filename=ple_filename,
@@ -628,7 +628,7 @@ def prepare_model_for_serving(
     control_vector_path: Path | None = None,
     reserve_bytes: int = 0,
 ) -> ModelPathResult:
-    """Stage GGUF shards (and optional mmproj/MTP/PLE/control-vector sidecars) to local SSD when space suffices, else serve from Drive."""
+    """Stage GGUF shards and optional mmproj, MTP, PLE, or control vector sidecars to local SSD when space is available. Otherwise serve them from Drive."""
     if not drive_gguf_paths:
         raise ValueError("drive_gguf_paths must contain at least one GGUF file")
 
@@ -751,9 +751,9 @@ def _get_nv_cache_lock(dst: Path) -> threading.Lock:
 
 
 def sync_dir_skip_unchanged(src: Path, dst: Path) -> tuple[int, int]:
-    """Copy only missing or size-changed files from src to dst atomically.
+    """Copy missing or size-changed files from src to dst atomically.
 
-    Returns (copied_count, skipped_count).
+    Return (copied_count, skipped_count).
     """
     if not src.is_dir():
         return (0, 0)

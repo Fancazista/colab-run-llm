@@ -94,7 +94,7 @@ def check_cross_repo_compat(
 
 
 def resolve_hf_token(cache_token_path: Path | None = None) -> str | None:
-    """Resolve HF_TOKEN from env, .env (walking up from cwd), or ~/.cache/huggingface/token."""
+    """Resolve HF_TOKEN from environment variables, .env in cwd or parent directories, or ~/.cache/huggingface/token."""
     for env_key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
         val = os.environ.get(env_key, "").strip()
         if val:
@@ -137,11 +137,11 @@ def _auth_headers(token: str | None) -> dict[str, str]:
 
 def _format_http_auth_error(err: urllib.error.HTTPError, token: str | None) -> str:
     token_state = (
-        "HF_TOKEN is set (repo may be gated, private, or removed)"
+        "HF_TOKEN is set, so the repo may be gated, private, or removed"
         if token
         else "HF_TOKEN is not set; add HF_TOKEN=hf_... to .env or environment"
     )
-    return f"ERROR: HTTP {err.code} ({err.reason}) for {err.url} — {token_state}."
+    return f"ERROR: HTTP {err.code} ({err.reason}) for {err.url}. {token_state}."
 
 
 def fetch_json(url: str, token: str | None = None) -> object:

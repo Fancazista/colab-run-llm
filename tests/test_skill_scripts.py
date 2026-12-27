@@ -28,7 +28,7 @@ GGUF_TYPE_STRING = 8
 
 
 def _make_minimal_gguf(kv_padding_bytes: int = 0) -> bytes:
-    """Build a valid minimal GGUF v3 binary header with 2 KV entries."""
+    """Build a valid minimal GGUF v3 binary header with 2 key-value entries."""
     parts = [b"GGUF", struct.pack("<IQQ", 3, 0, 2)]
     pad_key = b"tokenizer.ggml.padding"
     parts.append(struct.pack("<Q", len(pad_key)) + pad_key)

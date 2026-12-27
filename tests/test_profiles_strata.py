@@ -1,4 +1,4 @@
-"""Engine-aware profile resolution: the optional per-tier `strata:` section."""
+"""Tests for engine-aware profile resolution with the optional per-tier `strata:` section."""
 
 import shutil
 from pathlib import Path
@@ -145,8 +145,6 @@ def test_sc117_ud_strata_excludes_builds_absent_from_strata():
 
 
 def test_resolve_strata_refuses_qwen4_files_strata_cannot_identify(tmp_path: Path):
-    # Strata takes Qwen4 GGUFs only as pinned builds (Unsloth UD-*, ISTA-DASLab GSQ-RCO-*):
-    # a Qwen4 profile with family=qwen4-35b-a3b and no build_prefix is rejected before download.
     _write_ista_copy(tmp_path, lambda d: d["strata"].pop("build_prefix"))
     with pytest.raises(
         ValueError,

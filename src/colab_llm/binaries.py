@@ -38,7 +38,7 @@ def resolve_latest_llama_release_tag(
     timeout_s: float = 10.0,
     fallback_tag: str = DEFAULT_LLAMA_RELEASE_TAG,
 ) -> str:
-    """Resolve the latest ggml-org/llama.cpp b* release tag via GitHub Releases API."""
+    """Resolve the latest ggml-org/llama.cpp b* release tag through the GitHub Releases API."""
     req = urllib.request.Request(
         api_url,
         headers={
@@ -77,7 +77,7 @@ def _copy_binary_bundle(src_dir: Path, dst_dir: Path) -> Path:
 
 
 def validate_llama_server_binary(binary_path: Path, timeout_s: int = 15) -> bool:
-    """Validate that llama-server exists, runs --version, and exposes a CUDA backend."""
+    """Return True when llama-server exists, runs --version, and reports a CUDA backend."""
     if not binary_path.is_file():
         return False
     _make_executable(binary_path)
@@ -129,7 +129,7 @@ def _extract_archive(archive: Path, extract_dir: Path) -> None:
 
 
 def _default_download_precompiled(release_tag: str, dest_dir: Path) -> Path | None:
-    """Attempt to download official precompiled Ubuntu CUDA 12.8 llama.cpp release archives."""
+    """Download official precompiled Ubuntu CUDA 12.8 llama.cpp release archives, or return None on failure."""
     base_url = f"https://github.com/ggml-org/llama.cpp/releases/download/{release_tag}"
     main_asset = f"llama-{release_tag}-bin-ubuntu-cuda-12.8-x64.tar.gz"
     cudart_asset = f"cudart-llama-{release_tag}-bin-ubuntu-cuda-12.8-x64.tar.gz"
@@ -174,7 +174,7 @@ def _default_download_precompiled(release_tag: str, dest_dir: Path) -> Path | No
 
 
 def _default_build_cmake(cuda_arch: str, release_tag: str, dest_dir: Path) -> Path:
-    """Build llama-server from official ggml-org/llama.cpp sources for a specific sm_XX arch."""
+    """Build llama-server from official ggml-org/llama.cpp sources for a specific sm_XX CUDA architecture."""
     arch_num = cuda_arch.removeprefix("sm_")
     dest_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -240,7 +240,7 @@ def resolve_llama_server_binary(
     validator: Callable[[Path], bool] = validate_llama_server_binary,
     latest_tag_fn: Callable[[], str] = resolve_latest_llama_release_tag,
 ) -> Path:
-    """Resolve a validated llama-server binary using Drive cache, precompiled release, or CMake build."""
+    """Resolve a validated llama-server binary from the Drive cache, a precompiled release, or a CMake build."""
     if release_tag == "cached_or_latest":
         for cached_tag in _iter_cached_llama_tags(drive_bin_dir):
             cached_dir = drive_bin_dir / "llama-cpp" / cached_tag / gpu.cuda_arch
@@ -280,13 +280,13 @@ def ensure_cloudflared_binary(
     local_bin_dir: Path,
     url: str = CLOUDFLARED_URL,
 ) -> Path:
-    """Ensure cloudflared binary is available locally, reusing Drive cache when present."""
+    """Copy the cloudflared binary from the Drive cache when present, or download it to local_bin_dir."""
     cache_path = drive_bin_dir / "cloudflared" / "cloudflared-linux-amd64"
     local_bin_dir.mkdir(parents=True, exist_ok=True)
     local_path = local_bin_dir / "cloudflared"
 
-    # write beside, then rename: a tunnel from an earlier run may still execute local_path,
-    # and writing over a running binary fails with ETXTBSY while replacing it does not
+    # Write to a sibling file and rename it into place. A tunnel from an earlier run may
+    # still execute local_path. Overwriting a running binary fails with ETXTBSY, while renaming replaces the directory entry.
     staged = local_path.with_name(local_path.name + ".new")
     if cache_path.is_file():
         shutil.copy2(cache_path, staged)

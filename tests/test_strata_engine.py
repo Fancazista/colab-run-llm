@@ -1,4 +1,4 @@
-"""Strata engine integration: install/cache, launch command, env, model view, server handle."""
+"""Tests for Strata engine integration: install and cache, launch command, environment, model view, and server handle."""
 
 import io
 import json
@@ -42,7 +42,7 @@ def test_install_url_rejects_bad_version(bad):
 
 
 class _FakeInstall:
-    """Fake Strata terminal: a file on disk whose presence means 'installed'."""
+    """Fake Strata terminal whose file on disk marks it as installed."""
 
     def __init__(self, home: Path, version: str = "strata 0.2.29") -> None:
         self.home = home
@@ -459,7 +459,6 @@ def test_default_install_pins_feed_for_tag(monkeypatch):
     monkeypatch.setattr(strata_engine.urllib.request, "urlretrieve", fake_retrieve)
     monkeypatch.setattr(strata_engine.subprocess, "run", fake_run)
     strata_engine._default_install("v0.2.29")
-    # install.sh defaults STRATA_FEED to releases/latest even when fetched from a tag
     assert seen["env"]["STRATA_FEED"] == (
         "https://github.com/Niko1221/Strata/releases/download/v0.2.29"
     )
@@ -478,7 +477,6 @@ def test_resolve_restores_cache_with_absolute_symlinks(tmp_path: Path):
     cache = drive / "strata" / "v0.2.29.tar.gz"
     cache.parent.mkdir(parents=True)
     with tarfile.open(cache, "w:gz") as tf:
-        # install.sh links ~/.local/bin/strata and terminal/current with absolute targets
         link = tarfile.TarInfo(".local/share/strata/terminal/current")
         link.type = tarfile.SYMTYPE
         link.linkname = "/root/.local/share/strata/terminal/0.2.29"
@@ -492,7 +490,6 @@ def test_resolve_restores_cache_with_absolute_symlinks(tmp_path: Path):
 
 
 def test_start_without_log_never_uses_unread_pipe(monkeypatch):
-    # nobody reads a PIPE here: >64 KiB of launcher output would block strata forever
     seen = {}
 
     def fake_popen(cmd, **kwargs):
@@ -529,8 +526,6 @@ def test_launch_cmd_names_the_build_of_the_files_present(tmp_path: Path):
     [(12.7, 5), (24.0, 5), (31.9, 7), (32.0, None), (51.0, None), (167.0, None)],
 )
 def test_launch_cmd_keeps_ram_free_only_on_low_ram_runtimes(ram_gb, keep):
-    # T4 Free: the 9 GiB expert arena plus the rest hit the 12.7 GB cgroup and the kernel killed strata.
-    # High-RAM headless runtimes omit STRATA_RAM_KEEP_GIB unless explicitly requested (DETAILS.md:957).
     cmd = build_strata_launch_cmd(
         BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
     )
@@ -556,8 +551,6 @@ def test_launch_cmd_explicit_ram_keep_override_wins(ram_gb):
 
 @pytest.mark.parametrize(("ram_gb", "mmap"), [(12.7, True), (51.0, False)])
 def test_launch_cmd_maps_ple_table_when_ram_cannot_hold_it(ram_gb, mmap):
-    # T4 Free log: "--ple-io direct measures slow here (... 10 MB/s ...)"; with RAM for the
-    # table plus 8 GiB strata picks --ple-io ram by itself
     cmd = build_strata_launch_cmd(
         BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
     )
@@ -566,8 +559,6 @@ def test_launch_cmd_maps_ple_table_when_ram_cannot_hold_it(ram_gb, mmap):
 
 @pytest.mark.parametrize(("ram_gb", "refuse"), [(12.7, True), (51.0, False)])
 def test_launch_cmd_maps_experts_when_ram_cannot_hold_the_arena(ram_gb, refuse):
-    # third T4 Free OOM: Colab's cgroup files cannot be parsed, so the engine skips its RAM check
-    # and allocates the 9 GiB arena blindly; --mmap-experts reads experts through the page cache
     cmd = build_strata_launch_cmd(
         BIN, _strata_profile(), Path("/m"), Path("/d"), 18080, False, system_ram_gb=ram_gb
     )
@@ -747,7 +738,6 @@ def test_strata_data_home_follows_xdg_data_home(tmp_path: Path, monkeypatch) -> 
 
     home = tmp_path / "home"
     bin_path = home / ".local" / "bin" / "strata"
-    # Put xdg under home so tar arcname relative_to(home) succeeds
     xdg_in_home = home / "custom-data"
     monkeypatch.setenv("XDG_DATA_HOME", str(xdg_in_home))
     custom_data = xdg_in_home / "strata"
@@ -801,7 +791,7 @@ def test_fetch_strata_metrics_sends_the_key_and_returns_none_when_down() -> None
     seen: dict[str, str | None] = {}
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             seen["path"], seen["auth"] = self.path, self.headers.get("Authorization")
             body = json.dumps({"totals": {"output_tokens": 3}}).encode()
             self.send_response(200)
@@ -942,7 +932,6 @@ def test_ensure_strata_tokenizer_strips_trailing_nl_without_redownload_loop(
         calls.append(local_dir)
         tok = Path(local_dir) / "tokenizer"
         tok.mkdir(parents=True, exist_ok=True)
-        # tokenizer.json intentionally omits "merges"
         (tok / "tokenizer.json").write_text(
             json.dumps({"model": {"vocab": {"a": 0, "b": 1}}, "added_tokens": []}),
             encoding="utf-8",
@@ -962,11 +951,9 @@ def test_ensure_strata_tokenizer_strips_trailing_nl_without_redownload_loop(
     assert (tok_dir / "merges.txt").read_bytes() == b"a b"
     assert not (data_dir / "models" / "qwen4-35b-a3b").exists()
 
-    # Second run must NOT re-download
     ensure_strata_tokenizer("org/repo", data_dir, "org/model", family_slug="custom-family")
     assert len(calls) == 1
 
-    # Re-introducing a trailing newline on the materialized copy strips in place without downloading
     (tok_dir / "merges.txt").write_bytes(raw_merges)
     ensure_strata_tokenizer("org/repo", data_dir, "org/model", family_slug="custom-family")
     assert len(calls) == 1
@@ -1081,7 +1068,6 @@ def test_strata_health_ok_checks_loaded_flag_backcompat():
         assert strata_engine._strata_health_ok("127.0.0.1", port) is False
         payload_box[0] = (200, {"service": "strata", "status": "ok", "loaded": 1})
         assert strata_engine._strata_health_ok("127.0.0.1", port) is False
-        # Older Strata versions without "loaded" key remain valid.
         payload_box[0] = (200, {"service": "strata", "status": "ok"})
         assert strata_engine._strata_health_ok("127.0.0.1", port) is True
     finally:
@@ -1091,7 +1077,6 @@ def test_strata_health_ok_checks_loaded_flag_backcompat():
 
 
 def test_poll_allows_slow_startup_while_pid_alive_then_fails_post_ready_crash():
-    # Before first healthy response, live detached PID grants startup_grace_s.
     t_slow = [0.0, 30.0, 60.0, 120.0, 599.0, 601.0]
     slow = StrataServer(
         _Launcher(rc=0),
@@ -1106,7 +1091,6 @@ def test_poll_allows_slow_startup_while_pid_alive_then_fails_post_ready_crash():
     )
     assert [slow.poll() for _ in range(6)] == [None, None, None, None, None, 1]
 
-    # Before first healthy response, if no detached PID is alive, fail promptly after failure_grace_s.
     t_dead = [0.0, 20.0, 44.0, 46.0]
     dead = StrataServer(
         _Launcher(rc=0),
@@ -1121,7 +1105,6 @@ def test_poll_allows_slow_startup_while_pid_alive_then_fails_post_ready_crash():
     )
     assert [dead.poll() for _ in range(4)] == [None, None, None, 1]
 
-    # After /health returned OK once, a crash/hang fails after failure_grace_s even if PID lingers.
     probes = [True, False, False, False]
     t_crash = [0.0, 10.0, 54.0, 56.0]
     crashed = StrataServer(
@@ -1306,9 +1289,7 @@ def test_pid_alive_verifies_proc_cmdline_and_rejects_reused_pid(
     assert strata_engine._pid_alive(1002, proc_root=proc_root) is True
     assert strata_engine._pid_alive(1003, proc_root=proc_root) is True
     assert strata_engine._pid_alive(1004, proc_root=proc_root) is False
-    # Missing /proc/<pid> while /proc exists means process is dead.
     assert strata_engine._pid_alive(9999, proc_root=proc_root) is False
-    # Missing /proc (e.g., Windows/macOS) gracefully falls back to os.kill(pid, 0).
     assert strata_engine._pid_alive(1001, proc_root=tmp_path / "no-proc") is True
 
 
@@ -1328,7 +1309,6 @@ def test_latest_strata_log_path_picks_newest_non_empty_log(tmp_path: Path):
     engine_log.write_text("loading weights\n", encoding="utf-8")
     os.utime(engine_log, (200.0, 200.0))
 
-    # Empty newer log and .json config must be ignored.
     empty_log = launch_dir / "qwen2.engine.log"
     empty_log.write_text("", encoding="utf-8")
     os.utime(empty_log, (300.0, 300.0))

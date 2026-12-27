@@ -959,7 +959,7 @@ footer {{
           bot.detailsEl.open = true;
           bot.summaryEl.textContent = "thinking (incomplete)";
         }}
-        botEl.textContent = "(stopped during thinking — no final answer)";
+        botEl.textContent = "(stopped during thinking, no final answer)";
         history.pop();
         setBusy(false, "model stopped during thinking");
       }} else {{

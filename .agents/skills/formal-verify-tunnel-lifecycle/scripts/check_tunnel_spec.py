@@ -152,7 +152,7 @@ def build_mutated_cfg(base_text: str, overrides: dict[str, str]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="TLC runner for TunnelLifecycle.tla")
     parser.add_argument(
-        "--mutate", action="store_true", help="Run mutation checks proving invariants can fail"
+        "--mutate", action="store_true", help="Run mutation checks to prove invariants can fail."
     )
     parser.add_argument(
         "--check-sync",

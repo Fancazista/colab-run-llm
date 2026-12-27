@@ -6,11 +6,13 @@ filename_contains: null
 mmproj_filename: mmproj-Q8_0.gguf
 jinja: true
 notes: >-
-  Mistral 5 Nano 95B-A7B Unbound MoE (nemochonk: 40 blocks, 28 MoE layers,
-  512 experts / 10 active + 1 shared, 5.07 GiB non-expert, 1M native ctx)
-  with Q8_0 mmproj (1.70 GiB) and MXFP4 MTP sidecar (3.29 GiB).
-  T4 16GB is unsupported due to 27.28 GiB minimum quant; V100/L4 require
-  Colab High-RAM for CPU MoE offload. Upstream Strata does not support nemochonk.
+  This Mistral 5 Nano 95B-A7B Unbound MoE model uses the nemochonk architecture
+  with 40 blocks, 28 MoE layers, 512 experts, 10 active experts and 1 shared
+  expert per token, 5.07 GiB of non-expert weights, and a 1M native context. It
+  includes a 1.70 GiB Q8_0 mmproj file and a 3.29 GiB MXFP4 MTP sidecar. T4 16
+  GB is unsupported because the minimum quantization is 27.28 GiB. V100 and L4
+  require Colab High-RAM for CPU MoE offload. Upstream Strata does not support
+  nemochonk.
 sampling:
   temp: 0.7
   top_p: 0.95
@@ -20,10 +22,10 @@ tiers:
   t4_16gb:
     single:
       supported: false
-      reason: Minimum quant IQ2_XXS (27.28 GiB) exceeds Free T4 RAM (12.7 GB) and VRAM (15.0 GiB). Use V100/L4 High-RAM or A100/H100.
+      reason: The 27.28 GiB minimum IQ2_XXS quantization exceeds free T4 RAM at 12.7 GB and VRAM at 15.0 GiB. Use V100 or L4 High-RAM, or an A100 or H100 GPU.
     parallel:
       supported: false
-      reason: Minimum quant IQ2_XXS (27.28 GiB) exceeds T4 VRAM/RAM limits.
+      reason: The 27.28 GiB minimum IQ2_XXS quantization exceeds T4 VRAM and RAM limits.
   v100_16gb:
     single:
       supported: true
@@ -48,7 +50,7 @@ tiers:
       estimated_vram_gb: 12.1
     parallel:
       supported: false
-      reason: Parallel mode disabled under heavy CPU MoE offload (22/28 layers on host RAM).
+      reason: This profile disables parallel mode during CPU MoE offload with 22 of 28 layers in host RAM.
   l4_24gb:
     single:
       supported: true
@@ -73,7 +75,7 @@ tiers:
       estimated_vram_gb: 19.1
     parallel:
       supported: false
-      reason: Parallel mode disabled under hybrid CPU MoE offload on L4 24GB.
+      reason: This profile disables parallel mode during hybrid CPU MoE offload on an L4 24 GB GPU.
   a100_40gb:
     single:
       supported: true
