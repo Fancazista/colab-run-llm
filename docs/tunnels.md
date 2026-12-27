@@ -1,6 +1,6 @@
 # Tunnels and runtime config discovery
 
-`colab-run-llm` exposes your Colab GPU over HTTPS through `cloudflared`. The default setup needs no Cloudflare account or domain. If you own a domain on Cloudflare DNS, you can add a remotely-managed Named Tunnel to keep one fixed URL and API key across sessions.
+`colab-run-llm` exposes your Colab GPU over HTTPS through `cloudflared`. The default setup needs no Cloudflare account or domain. If you own a domain on Cloudflare DNS, you can add a remotely managed Named Tunnel to keep one fixed URL and API key across sessions.
 
 ## Default Quick Tunnel
 
@@ -8,16 +8,16 @@ If you leave `CF_TUNNEL_TOKEN` and `CF_TUNNEL_URL` unset, the notebook starts a 
 
 - You need no Cloudflare account, domain, or DNS setup.
 - Each session gets a new URL, and a new `LLM_API_KEY` if you did not set one.
-- The Web Chat UI, desktop apps, and `connect.sh` or `connect.ps1` work out of the box.
+- The Web Chat UI, desktop apps, and `connect.sh` or `connect.ps1` work without extra configuration.
 
 ## Optional persistent Named Tunnel
 
-Use a remotely-managed Cloudflare Named Tunnel when you want to stop and restart Colab while keeping the same HTTPS URL and API key in Claude Code, `pi`, Hermes, DeepSeek Harness, or custom apps.
+Use a remotely managed Cloudflare Named Tunnel when you want to stop and restart Colab while keeping the same HTTPS URL and API key in Claude Code, `pi`, Hermes, DeepSeek Harness, or custom apps.
 
 ### One-time Cloudflare setup
 
 1. Create a free Cloudflare account and add a domain managed by Cloudflare DNS.
-2. Open Zero Trust, then Networks, then Tunnels, and create a remotely-managed `cloudflared` tunnel.
+2. Open Zero Trust, then Networks, then Tunnels, and create a remotely managed `cloudflared` tunnel.
 3. Add a Public Hostname route such as `llm.yourdomain.com` pointing to service type `HTTP` and URL `127.0.0.1:18081`.
 4. Copy the tunnel token shown by Cloudflare.
 
@@ -34,8 +34,8 @@ Open the key icon in the Colab left sidebar, add these secrets, and enable Noteb
 
 | Secret | Required | Purpose |
 | :--- | :---: | :--- |
-| `CF_TUNNEL_TOKEN` | Named tunnel only | Remotely-managed tunnel token. Passed through the `TUNNEL_TOKEN` env var, never on the command line, and redacted from logs. |
-| `CF_TUNNEL_URL` | Named tunnel only | Fixed HTTPS URL such as `https://llm.yourdomain.com`. Trailing slashes are stripped. Non-`https://` values fail fast. |
+| `CF_TUNNEL_TOKEN` | Named tunnel only | Remotely managed tunnel token. Passed through the `TUNNEL_TOKEN` env var, never on the command line, and redacted from logs. |
+| `CF_TUNNEL_URL` | Named tunnel only | Fixed HTTPS URL such as `https://llm.yourdomain.com`. The loader strips trailing slashes and fails fast on non-`https://` values. |
 | `LLM_API_KEY` | Recommended | Fixed Bearer API key for inference. If unset, each run generates a random key. |
 | `COLAB_CONFIG_KEY` | Optional | Separate Bearer key for `GET /v1/colab-config`. Defaults to `LLM_API_KEY` when unset. |
 

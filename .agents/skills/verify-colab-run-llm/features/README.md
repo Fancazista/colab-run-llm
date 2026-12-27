@@ -14,7 +14,7 @@ This directory is the maintained source for verifying the locally runnable behav
 
 - Treat every command as literal. Keep quoted paths and flags unchanged.
 - Do not modify upstream files (`README.md`, `notebooks/colab_serve.ipynb`, `profiles/*.yaml`) during read-only verification runs.
-- Keep proof artifacts in `$EVIDENCE_DIR`; clean up only disposable fixture dirs and ephemeral server processes.
+- Keep proof artifacts in `$EVIDENCE_DIR`. Clean up only disposable fixture directories and ephemeral server processes.
 - `KeepaliveProxyServer` is driven via `scripts/verify_proxy.py` on ephemeral `127.0.0.1` ports (`0`) against a stub upstream.
 
 ## Proof and skip reporting
@@ -30,7 +30,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 1. `Sub-features`
 2. `How to get to it (user POV)`
-3. `Driving it with <harness>`
+3. `Driving it with <tool>`
 4. `Gotchas`
 
 ## Features
@@ -41,4 +41,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Notebook integrity](./notebook-integrity.md) covers `notebooks/colab_serve.ipynb` JSON structure, Python AST validity, empty outputs, and signature alignment.
 - [HF GGUF audit skill CLIs](./skill-audit-clis.md) covers `discover_hf_ecosystem.py` and `inspect_gguf_header.py` smoke checks and unit tests.
 - [Colab benchmark CLI](./bench-colab.md) covers `scripts/bench_colab.py` local pre-flight validation, `--dry-run`, and mocked SSE stats parsing.
-- [Strata tar safety and llama-server flag aliases](./strata-and-server-flags.md) covers adversarial tarball checks on `_safe_extract_tar()` and `llama.cpp` short/negation flag aliases via `scripts/verify_strata_tar_and_flags.py`.
+- [Strata tar safety and llama-server flag aliases](./strata-and-server-flags.md) covers adversarial tarball checks on `_safe_extract_tar()` and `llama.cpp` short and negation flag aliases via `scripts/verify_strata_tar_and_flags.py`.
