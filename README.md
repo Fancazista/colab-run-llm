@@ -34,6 +34,16 @@ uv run scripts/bench_colab.py --profile unsloth/medgemma-2-e4b-it --gpu T4 --eng
 
 > Cold-run time includes downloading weights without `HF_TOKEN` and first-launch setup: `bin_resolve_s`, `model_download_s`, and `server_ready_s`. On the first prompt, `medgemma-2-e4b-it` had a TTFT of `78.6 s`, or `1.81 tok/s`, due to first-prompt `sm_75` PTX JIT. `qwen4-35b-a3b-gsq-rco` prompt eval was `41.2 tok/s` with a `2.33 s` TTFT.
 
+## Measured on Colab A100-40GB (no Drive, 512K context)
+
+**Recommended `qwen4-35b-a3b` profile:** `sc117/qwen4-35b-a3b-abliterated-ud` (Unsloth-matched `UD-*` on all 6 tiers via `llama.cpp`, and `l4_24gb` through `h100_80gb` via Strata; on free T4, pick `sc117/qwen4-35b-a3b-abliterated-strata` for Strata).
+
+| Model | Engine | Quant | Context | Long-context decode (`20K–49K`, `n = 15`) | Peak decode | Peak prefill | Cache-hit TTFT | VRAM used |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `sc117/qwen4-35b-a3b-abliterated-ud` | `strata` (`0.1.94`) | `UD-Q6_K_XL` | `524288` | **`117.3 tok/s`** mean (`103.4` weighted, `91.8–171.5`) | **`171.5 tok/s`** | **`4,335.5 tok/s`** | **`111–717 ms`** | `31.7 / 39.5 GiB` |
+
+> Full `n = 18` session (including 3 tiny `< 1K`-token smoke tests at `28.7–51.8 tok/s`): `99.6 tok/s` token-weighted avg, `103.9 tok/s` mean, `26,172` output tokens, `87.84%` prefix cache hit, `99.83%` KV VRAM hit. All numbers come from one run (`n = 1`) **without** `blk.40` MTP active (suffix drafts only, `45.5%` accept) and with `RLIMIT_MEMLOCK = 0` (unlocked `20.3 GiB` PLE table). Cold first `20,377`-token prefill was `171.8 tok/s`; cold startup was `12m 19s`. Five image requests returned HTTP `400` (`images: false` on this Strata build).
+
 ## Quick start in 5 minutes
 
 1. Click **Open In Colab** above.

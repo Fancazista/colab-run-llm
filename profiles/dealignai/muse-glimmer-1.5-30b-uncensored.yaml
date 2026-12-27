@@ -43,13 +43,18 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
       - --no-mmproj-offload
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '3'
       - -b
       - '2048'
       - -ub
       - '512'
-      estimated_vram_gb: 18.6
+      estimated_vram_gb: 20.1
     parallel:
       supported: true
       quant: IQ4_XS
@@ -62,13 +67,18 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
       - --no-mmproj-offload
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '2'
       - -b
       - '2048'
       - -ub
       - '512'
-      estimated_vram_gb: 18.9
+      estimated_vram_gb: 20.4
   a100_40gb:
     single:
       supported: true
@@ -82,12 +92,17 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '3'
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 33.1
+      estimated_vram_gb: 34.6
     parallel:
       supported: true
       quant: Q4_K_M
@@ -100,12 +115,17 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '2'
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 27.6
+      estimated_vram_gb: 29.1
   a100_80gb:
     single:
       supported: true
@@ -119,12 +139,17 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '3'
       - -b
       - '8192'
       - -ub
       - '2048'
-      estimated_vram_gb: 57.5
+      estimated_vram_gb: 59.0
     parallel:
       supported: true
       quant: Q8_0
@@ -137,12 +162,17 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '2'
       - -b
       - '8192'
       - -ub
       - '2048'
-      estimated_vram_gb: 45.8
+      estimated_vram_gb: 47.3
   h100_80gb:
     single:
       supported: true
@@ -156,12 +186,17 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '3'
       - -b
       - '8192'
       - -ub
       - '2048'
-      estimated_vram_gb: 57.5
+      estimated_vram_gb: 59.0
     parallel:
       supported: true
       quant: Q8_0
@@ -174,9 +209,14 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q4_0
       cache_type_v: q4_0
+      mtp_filename: dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf
       extra_flags:
+      - --spec-type
+      - draft-dflash
+      - --spec-draft-n-max
+      - '2'
       - -b
       - '8192'
       - -ub
       - '2048'
-      estimated_vram_gb: 45.8
+      estimated_vram_gb: 47.3
