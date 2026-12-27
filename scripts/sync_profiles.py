@@ -6,7 +6,7 @@
 #   "pyyaml",
 # ]
 # ///
-"""Synchronize notebooks/colab_serve.ipynb and docs/models.md from profiles/*/*.yaml."""
+"""Synchronize notebooks/colab_serve.ipynb, docs/models.md, and README.md counts from profiles/*/*.yaml."""
 
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def _tier_summary(tiers: dict[str, Any]) -> str:
         if m["single"].get("supported") or m["parallel"].get("supported")
     ]
     if len(supported) == 6:
-        return "All 6 tiers (`t4_16gb` → `h100_80gb`)"
+        return "All 6 tiers (`t4_16gb` to `h100_80gb`)"
     return ", ".join(f"`{t}`" for t in supported)
 
 
@@ -125,9 +125,9 @@ def _profile_engines(p: dict[str, Any]) -> tuple[bool, bool, dict[str, Any]]:
 def render_readme_section(profiles: list[dict[str, Any]]) -> str:
     lines: list[str] = [
         START_MARKER,
-        f"### Included Models ({len(profiles)})",
+        f"### Included models ({len(profiles)})",
         "",
-        "| Model Slug (`<owner>/<model>`) | Variant | Arch | Engines | Tier Support | Vision | Control Vector | Hugging Face Repo | Sampling (`temp / top_p / top_k / min_p`) |",
+        "| Model slug (`<owner>/<model>`) | Variant | Architecture | Engines | Tier support | Vision | Control vector | Hugging Face repo | Sampling (`temp / top_p / top_k / min_p`) |",
         "| :--- | :---: | :---: | :---: | :--- | :---: | :---: | :--- | :--- |",
     ]
     for p in profiles:
@@ -168,7 +168,7 @@ def render_readme_section(profiles: list[dict[str, Any]]) -> str:
     lines.extend(
         [
             "",
-            "### Key Tier Configurations (`single` / `parallel`)",
+            "### Key tier configurations (`single` / `parallel`)",
             "",
             "> `v100_16gb` mirrors `t4_16gb` with `flash_attn: auto`, and `h100_80gb` mirrors `a100_80gb`.",
             "",
@@ -315,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
         MODELS_DOC_PATH.write_text(models_new, encoding="utf-8")
     if readme_old != readme_new:
         README_PATH.write_text(readme_new, encoding="utf-8")
-    print(f"Synced {len(profiles)} profiles -> updated: {out_of_sync or ['(no changes)']}")
+    print(f"Synced {len(profiles)} profiles. Updated: {out_of_sync or ['(no changes)']}")
     return 0
 
 

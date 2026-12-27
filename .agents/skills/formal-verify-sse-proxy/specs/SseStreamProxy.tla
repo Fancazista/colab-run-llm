@@ -2,32 +2,31 @@
 EXTENDS Naturals, Sequences
 
 CONSTANTS
-    MaxChunks,           \* Max upstream data chunks per stream (e.g. 2)
-    \* Mutation switches for proving invariants can fail (all TRUE = matches code):
-    CheckAuth,           \* line 521: _is_valid_bearer check before starting worker
-    CatchWorkerExc,      \* line 609: except Exception puts exc on chunk_queue
-    CallAbortInFinally,  \* line 676: finally calls _abort_upstream()
-    CloseConnInWorker,   \* line 614: worker finally calls conn.close()
-    CheckAbortBeforeReq  \* NOT in proxy.py (FALSE = matches current code; TRUE = guarded)
+    MaxChunks,
+    CheckAuth,
+    CatchWorkerExc,
+    CallAbortInFinally,
+    CloseConnInWorker,
+    CheckAbortBeforeReq
 
 VARIABLES
-    authValid,           \* BOOLEAN: result of _is_valid_bearer()
-    handlerPc,           \* Handler thread program counter
-    workerPc,            \* _fetch_upstream thread program counter
-    workerStarted,       \* BOOLEAN: worker thread was started
-    abortEvent,          \* BOOLEAN: abort_event.set() called
-    connOpen,            \* BOOLEAN: upstream TCP socket currently open
-    upstreamTouched,     \* BOOLEAN: conn.request() was called
-    requestAfterAbort,   \* BOOLEAN: conn.request() executed while abortEvent = TRUE
-    chunksSent,          \* 0..MaxChunks: chunks produced by upstream
-    queue,               \* Sequence of "chunk" | "eof" | "err"
-    terminalSent,        \* BOOLEAN: worker enqueued "eof" or "err"
-    workerCrashed,       \* BOOLEAN: worker exited via uncaught exception (no sentinel)
-    clientDisconnected,  \* BOOLEAN: handler saw BrokenPipe/Reset or closed client socket
-    upstreamFailed,      \* BOOLEAN: handler dequeued "err"
-    metricEmitted,       \* BOOLEAN: _emit_request_metrics() called
-    metricStatus,        \* 0 | 200 | 401 | 502
-    metricFinish         \* "none" | "stop" | "client_disconnect" | "upstream_error"
+    authValid,
+    handlerPc,
+    workerPc,
+    workerStarted,
+    abortEvent,
+    connOpen,
+    upstreamTouched,
+    requestAfterAbort,
+    chunksSent,
+    queue,
+    terminalSent,
+    workerCrashed,
+    clientDisconnected,
+    upstreamFailed,
+    metricEmitted,
+    metricStatus,
+    metricFinish
 
 vars == <<
     authValid, handlerPc, workerPc, workerStarted, abortEvent,
@@ -95,7 +94,6 @@ HandlerAuth ==
         metricEmitted, metricFinish
        >>
 
-\* Line 619-628: start _fetch_upstream thread and send SSE 200 headers
 HandlerStartWorker ==
     /\ handlerPc = "start_worker"
     /\ handlerPc' = "wait_queue"
@@ -107,15 +105,14 @@ HandlerStartWorker ==
         upstreamFailed, metricEmitted, metricStatus, metricFinish
        >>
 
-\* Line 636: chunk_queue.get() returns a chunk, None (eof), or Exception (err)
 HandlerDequeueChunk ==
     /\ handlerPc = "wait_queue"
     /\ Len(queue) > 0
     /\ Head(queue) = "chunk"
     /\ queue' = Tail(queue)
-    /\ \/ handlerPc' = "wait_queue"                  \* line 665: forwarded to client
+    /\ \/ handlerPc' = "wait_queue"
           /\ clientDisconnected' = clientDisconnected
-       \/ handlerPc' = "finally_abort"               \* line 667: BrokenPipe/Reset on write
+       \/ handlerPc' = "finally_abort"
           /\ clientDisconnected' = TRUE
     /\ UNCHANGED <<
         authValid, workerPc, workerStarted, abortEvent, connOpen,
@@ -142,9 +139,9 @@ HandlerDequeueErr ==
     /\ Head(queue) = "err"
     /\ queue' = Tail(queue)
     /\ upstreamFailed' = TRUE
-    /\ \/ handlerPc' = "finally_abort"               \* line 662: wrote SSE error, break
+    /\ \/ handlerPc' = "finally_abort"
           /\ clientDisconnected' = clientDisconnected
-       \/ handlerPc' = "finally_abort"               \* line 667: client broke during error write
+       \/ handlerPc' = "finally_abort"
           /\ clientDisconnected' = TRUE
     /\ UNCHANGED <<
         authValid, workerPc, workerStarted, abortEvent, connOpen,
@@ -152,7 +149,6 @@ HandlerDequeueErr ==
         workerCrashed, metricEmitted, metricStatus, metricFinish
        >>
 
-\* Line 639-646: queue.Empty branch — detect closed client socket or send keepalive
 HandlerClientGone ==
     /\ handlerPc = "wait_queue"
     /\ Len(queue) = 0
@@ -165,7 +161,6 @@ HandlerClientGone ==
         metricStatus, metricFinish
        >>
 
-\* Line 676: finally -> _abort_upstream()
 HandlerFinallyAbort ==
     /\ handlerPc = "finally_abort"
     /\ handlerPc' = "finally_join"
@@ -180,7 +175,6 @@ HandlerFinallyAbort ==
         upstreamFailed, metricEmitted, metricStatus, metricFinish
        >>
 
-\* Line 677-697: worker.join(timeout=1.0) and _emit_request_metrics()
 HandlerFinallyJoinAndEmit ==
     /\ handlerPc = "finally_join"
     /\ handlerPc' = "done"
@@ -196,11 +190,6 @@ HandlerFinallyJoinAndEmit ==
         terminalSent, workerCrashed, clientDisconnected, upstreamFailed
        >>
 
-\* ---------------------------------------------------------------------------
-\* Worker thread actions (_fetch_upstream, lines 597-617)
-\* ---------------------------------------------------------------------------
-
-\* Line 599-601: conn.request() + conn.getresponse()
 WorkerRequest ==
     /\ workerPc = "w_request"
     /\ IF CheckAbortBeforeReq /\ abortEvent
@@ -211,7 +200,7 @@ WorkerRequest ==
             /\ queue' = queue
             /\ terminalSent' = terminalSent
             /\ workerCrashed' = workerCrashed
-       ELSE \* Normal request succeeds and opens upstream socket, or raises exception
+       ELSE
             \/ /\ connOpen' = TRUE
                /\ upstreamTouched' = TRUE
                /\ requestAfterAbort' = (requestAfterAbort \/ abortEvent)
@@ -239,7 +228,6 @@ WorkerRequest ==
         metricFinish
        >>
 
-\* Line 602-608: loop reading chunks while not abort_event.is_set()
 WorkerRead ==
     /\ workerPc = "w_read"
     /\ IF abortEvent
@@ -254,12 +242,12 @@ WorkerRead ==
                /\ workerPc' = "w_read"
                /\ terminalSent' = terminalSent
                /\ workerCrashed' = workerCrashed
-            \/ /\ queue' = Append(queue, "eof")      \* line 608: chunk_queue.put(None)
+            \/ /\ queue' = Append(queue, "eof")
                /\ terminalSent' = TRUE
                /\ workerPc' = "w_finally_close"
                /\ chunksSent' = chunksSent
                /\ workerCrashed' = workerCrashed
-            \/ /\ IF CatchWorkerExc                  \* line 609: except Exception
+            \/ /\ IF CatchWorkerExc
                   THEN /\ queue' = Append(queue, "err")
                        /\ terminalSent' = TRUE
                        /\ workerCrashed' = workerCrashed
@@ -274,7 +262,6 @@ WorkerRead ==
         upstreamFailed, metricEmitted, metricStatus, metricFinish
        >>
 
-\* Line 612-614: finally -> conn.close()
 WorkerFinallyClose ==
     /\ workerPc = "w_finally_close"
     /\ workerPc' = "w_done"
@@ -315,53 +302,32 @@ Fairness ==
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
-\* ---------------------------------------------------------------------------
-\* Safety Invariants
-\* ---------------------------------------------------------------------------
-
-\* Unauthenticated SSE requests never start the worker or touch upstream.
 AuthBeforeUpstream ==
     ~authValid => (~workerStarted /\ ~upstreamTouched)
 
-\* Worker never exits without either sending a terminal sentinel (eof/err)
-\* or observing abort_event.
 WorkerTerminalOrAborted ==
     workerPc = "w_done" => (terminalSent \/ abortEvent)
 
-\* Whenever an authenticated handler finishes, abort_event has been set.
 AbortEventSetOnHandlerDone ==
     (handlerPc = "done" /\ workerStarted) => abortEvent
 
-\* Upstream error without client disconnect must report 502 / "upstream_error".
 NoFalseSuccessOnUpstreamError ==
     (handlerPc = "done" /\ upstreamFailed /\ ~clientDisconnected)
         => (metricStatus = 502 /\ metricFinish = "upstream_error")
 
-\* Client disconnect takes precedence over upstream error in finish_reason.
 ClientDisconnectPrecedence ==
     (handlerPc = "done" /\ clientDisconnected)
         => (metricFinish = "client_disconnect")
 
-\* After both threads finish, no upstream socket remains open.
 NoLeakedConn ==
     (handlerPc = "done" /\ workerPc \in {"w_idle", "w_done"}) => ~connOpen
 
-\* Candidate invariant: conn.request() should not run after _abort_upstream().
-\* On current proxy.py (CheckAbortBeforeReq = FALSE), this finds a real race!
 NoRequestAfterAbort ==
     ~requestAfterAbort
 
-\* ---------------------------------------------------------------------------
-\* Liveness Properties
-\* ---------------------------------------------------------------------------
-
-\* Handler always reaches "done" without waiting forever on chunk_queue.
-\* (Note: without HandlerClientGone fairness, an uncaught worker exception
-\* leaves queue empty forever and violates NoHang.)
 NoHang ==
     <>(handlerPc = "done")
 
-\* Once started, the worker always finishes and closes its connection.
 WorkerAlwaysFinishes ==
     workerStarted => <>(workerPc = "w_done")
 

@@ -1,4 +1,4 @@
-# Local agent & planning workspace (expose only public skills)
+# Local agent and planning workspace. Track only public skills.
 .agents/*
 !.agents/skills/
 .agents/skills/*
@@ -9,19 +9,19 @@
 !.agents/skills/formal-verify-sse-proxy/
 !.agents/skills/formal-verify-tunnel-lifecycle/
 !.agents/skills/formal-verify-log-sync/
-# Local notes & planning workspace
+# Local notes and planning workspace
 /notes/
 /notes/plans/
 /notes/audits/
 /notes/logs/
 
-# Python & virtual environments
+# Python and virtual environments
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 
-# Secrets & environment files
+# Secrets and environment files
 .env
 .env.*
 !.env.example
@@ -29,7 +29,7 @@ __pycache__/
 # Jupyter
 .ipynb_checkpoints/
 
-# Build, test, lint & coverage
+# Build, test, lint, and coverage
 dist/
 build/
 *.egg
@@ -39,13 +39,13 @@ build/
 .coverage
 htmlcov/
 
-# Runtime logs, Cell 6 exports & backups
+# Runtime logs, Cell 6 exports, and backups
 *.log
 *.jsonl
 *.zip
 *.bak
 
-# OS & IDE
+# OS and IDE
 .DS_Store
 Thumbs.db
 .vscode/

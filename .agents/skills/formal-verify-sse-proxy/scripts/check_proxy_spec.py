@@ -159,12 +159,12 @@ def build_mutated_cfg(
 def main() -> int:
     parser = argparse.ArgumentParser(description="TLC runner for SseStreamProxy.tla")
     parser.add_argument(
-        "--mutate", action="store_true", help="Run mutation checks proving invariants can fail"
+        "--mutate", action="store_true", help="Run mutation checks to prove invariants can fail."
     )
     parser.add_argument(
         "--check-finding",
         action="store_true",
-        help="Check the open NoRequestAfterAbort finding (exits 0 only if fixed)",
+        help="Check the open NoRequestAfterAbort finding. Exits 0 only if fixed.",
     )
     parser.add_argument(
         "--check-sync",

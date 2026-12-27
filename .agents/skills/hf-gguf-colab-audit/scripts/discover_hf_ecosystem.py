@@ -124,7 +124,7 @@ def rank_candidates(
 
 
 def resolve_hf_token(cache_token_path: Path | None = None) -> str | None:
-    """Resolve HF_TOKEN from env, .env (walking up from cwd), or ~/.cache/huggingface/token."""
+    """Resolve HF_TOKEN from environment variables, .env in cwd or parent directories, or ~/.cache/huggingface/token."""
     for env_key in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
         val = os.environ.get(env_key, "").strip()
         if val:
@@ -169,11 +169,11 @@ def _fetch_json(url: str, timeout_s: float = 10.0, token: str | None = None) -> 
     except urllib.error.HTTPError as err:
         if err.code in (401, 403):
             hint = (
-                "HF_TOKEN is set (repo may be gated, private, or removed)"
+                "HF_TOKEN is set, so the repo may be gated, private, or removed"
                 if tok
                 else "HF_TOKEN is not set; add HF_TOKEN=hf_... to .env or environment"
             )
-            print(f"ERROR: HTTP {err.code} ({err.reason}) for {url} — {hint}.", file=sys.stderr)
+            print(f"ERROR: HTTP {err.code} ({err.reason}) for {url}. {hint}.", file=sys.stderr)
         raise
 
 
@@ -213,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Discover and rank cross-repo Hugging Face GGUF artifacts for a base model."
     )
     parser.add_argument(
-        "--query", required=True, help="Base model search query (e.g. Qwen4-35B-A3B)"
+        "--query", required=True, help="Base model search query, for example Qwen4-35B-A3B."
     )
     parser.add_argument("--variant", choices=("any", "base", "uncensored"), default="any")
     parser.add_argument(

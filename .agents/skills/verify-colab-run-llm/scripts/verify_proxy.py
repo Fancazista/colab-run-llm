@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated local verification harness for KeepaliveProxyServer."""
+"""Isolated local verification script for KeepaliveProxyServer."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class _StubUpstreamHandler(BaseHTTPRequestHandler):
     last_messages_body: dict[str, Any] | None = None
     last_responses_body: dict[str, Any] | None = None
 
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+    def log_message(self, *args: object) -> None:
         return
 
     def do_GET(self) -> None:
@@ -144,19 +144,19 @@ def main(argv: list[str] | None = None) -> int:
         "--keepalive-interval-s",
         type=float,
         default=0.15,
-        help="Keepalive comment interval in seconds (default: 0.15)",
+        help="Keepalive comment interval in seconds. Default is 0.15.",
     )
     parser.add_argument(
         "--sse-delay-s",
         type=float,
         default=0.55,
-        help="Stub upstream prefill delay in seconds (default: 0.55)",
+        help="Stub upstream prefill delay in seconds. Default is 0.55.",
     )
     parser.add_argument(
         "--max-input-tokens",
         type=int,
         default=64,
-        help="Proxy max_input_tokens guard for 413 test (default: 64)",
+        help="Proxy max_input_tokens guard for 413 test. Default is 64.",
     )
     args = parser.parse_args(argv)
 
