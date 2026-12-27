@@ -9,7 +9,8 @@ notes: >-
   This dense 30B multimodal uncensored model has a minimum IQ4_XS quantization
   of 14.54 GiB and a 3.59 GiB BF16 mmproj file. It is too large for 16 GB T4 and
   V100 GPUs and fits L4 24 GB through A100 and H100 80 GB GPUs. Upstream Strata
-  does not support muse-glimmer.
+  v0.2.44 ships strata-glimmer-0.1.94 (family glimmer); this repo is unpinned
+  upstream, so strata runs best-effort on L4+ with vision disabled.
 sampling:
   temp: 0.7
   top_p: 0.95
@@ -220,3 +221,95 @@ tiers:
       - -ub
       - '2048'
       estimated_vram_gb: 47.3
+
+strata:
+  family: glimmer
+  vision: false
+  tiers:
+    t4_16gb:
+      single:
+        supported: false
+        reason: The 14.54 GiB minimum IQ4_XS quantization leaves too little VRAM for KV cache and compute buffers on a 16 GB T4 GPU.
+      parallel:
+        supported: false
+        reason: The 14.54 GiB minimum IQ4_XS quantization exceeds the 16 GB T4 VRAM budget.
+    v100_16gb:
+      single:
+        supported: false
+        reason: The 14.54 GiB minimum IQ4_XS quantization leaves too little VRAM for KV cache and compute buffers on a 16 GB V100 GPU.
+      parallel:
+        supported: false
+        reason: The 14.54 GiB minimum IQ4_XS quantization exceeds the 16 GB V100 VRAM budget.
+    l4_24gb:
+      single:
+        supported: true
+        quant: IQ4_XS
+        context: 131072
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 20.1
+      parallel:
+        supported: true
+        quant: IQ4_XS
+        context: 131072
+        kv: q4_0
+        parallel: 2
+        mtp: 'off'
+        estimated_vram_gb: 19.8
+    a100_40gb:
+      single:
+        supported: true
+        quant: Q6_K
+        fallback_quant: Q4_K_M
+        context: 262144
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 34.6
+      parallel:
+        supported: true
+        quant: Q4_K_M
+        context: 262144
+        kv: q8_0
+        parallel: 3
+        mtp: auto
+        estimated_vram_gb: 30.0
+    a100_80gb:
+      single:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 1048576
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 60.0
+      parallel:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 524288
+        kv: q8_0
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 52.0
+    h100_80gb:
+      single:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 1048576
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 60.0
+      parallel:
+        supported: true
+        quant: Q8_0
+        fallback_quant: Q6_K
+        context: 524288
+        kv: q8_0
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 52.0

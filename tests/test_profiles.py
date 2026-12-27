@@ -929,3 +929,48 @@ def test_resolve_effective_vision_respects_toggle_strata_and_runtime() -> None:
         enable_vision=True,
     )
     assert cfg["vision"] is False
+
+
+def test_strata_glimmer_profiles_and_kv_schema() -> None:
+    import json
+
+    from colab_llm.profiles import resolve_engine
+
+    schema = json.loads((PROFILES_DIR / "schema.json").read_text(encoding="utf-8"))
+    mode_def = schema["$defs"]["strataModeConfig"]["oneOf"][1]
+    kv_values = mode_def["properties"]["kv"]["enum"]
+    for val in ("auto", "q8_0", "bf16", "q4_0", "int8"):
+        assert val in kv_values
+
+    t4 = GpuInfo("NVIDIA Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    l4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
+
+    for slug, expected_prefix in (
+        ("ista-daslab/muse-glimmer-1.5-30b-gsq-rco", "GSQ-RCO-"),
+        ("kujirachan/muse-glimmer-1.5-30b-gsq-rco-chips-abliterated", "GSQ-RCO-CHiPS-"),
+    ):
+        assert resolve_engine(slug, t4, "single", PROFILES_DIR, "auto") == "strata"
+        p_t4 = resolve_profile(slug, t4, "single", PROFILES_DIR, engine="strata")
+        assert p_t4.strata is not None
+        assert p_t4.strata.family == "glimmer"
+        assert p_t4.strata.build == f"{expected_prefix}IQ2_XS"
+        assert p_t4.strata.kv == "q4_0"
+        assert p_t4.strata.mtp == "auto"
+        assert p_t4.mtp_filename is None
+
+        p_t4_par = resolve_profile(slug, t4, "parallel", PROFILES_DIR, engine="strata")
+        assert p_t4_par.strata is not None
+        assert p_t4_par.strata.mtp == "off"
+        assert p_t4_par.parallel == 2
+
+        p_l4 = resolve_profile(slug, l4, "single", PROFILES_DIR, engine="strata")
+        assert p_l4.strata is not None
+        assert p_l4.strata.build == f"{expected_prefix}IQ3_S"
+        assert p_l4.strata.kv == "q8_0"
+
+    assert (
+        resolve_engine(
+            "alesha-pro/muse-glimmer-1.5-30b-uncensored-cvec", t4, "single", PROFILES_DIR, "auto"
+        )
+        == "llama.cpp"
+    )

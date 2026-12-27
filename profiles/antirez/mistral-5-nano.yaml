@@ -10,7 +10,8 @@ notes: >-
   NemoChonk-Nano-95B-A7B-Preview. It uses the mistral5 architecture with 44
   blocks, 28 MoE layers, 512 experts, 10 active experts and 1 shared expert per
   token, 5.16 GiB of non-expert weights, and a 1M native context. Upstream
-  Strata does not support mistral5.
+  Strata v0.2.44 ships strata-nemochonk, but rejects community GGUFs using
+  unsupported quant/split formats.
 sampling:
   temp: 0.7
   top_p: 0.95

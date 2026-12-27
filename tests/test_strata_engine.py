@@ -1364,6 +1364,20 @@ def test_build_strata_env_sets_qwen4_mtp_sidecar(tmp_path: Path) -> None:
     assert "STRATA_QWEN4_MTP_SIDECAR" not in env_no_sidecar
 
 
+def test_build_strata_env_gates_qwen4_mtp_sidecar_by_family(tmp_path: Path) -> None:
+    gpu = GpuInfo("NVIDIA Tesla T4", 15360, "7.5", "sm_75", "t4_16gb", "580.82.07")
+    sidecar = tmp_path / "dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"
+    env_qwen4 = strata_engine.build_strata_env(
+        "test-key", gpu, base_env={}, mtp_sidecar=sidecar, family="qwen4-35b-a3b"
+    )
+    assert env_qwen4["STRATA_QWEN4_MTP_SIDECAR"] == str(sidecar)
+    for fam in ("glimmer", "nemochonk"):
+        env_other = strata_engine.build_strata_env(
+            "test-key", gpu, base_env={}, mtp_sidecar=sidecar, family=fam
+        )
+        assert "STRATA_QWEN4_MTP_SIDECAR" not in env_other
+
+
 def test_extract_engine_start_ts_and_detect_memlock_limit(tmp_path: Path) -> None:
     log_path = tmp_path / "engine.log"
     log_path.write_text(

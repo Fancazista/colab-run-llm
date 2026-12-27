@@ -11,8 +11,9 @@ notes: >-
   active experts and 1 shared expert per token, and 4.24 GiB of non-expert
   weights. It includes a 3.11 GiB F16 mmproj file. The 42.04 GiB minimum IQ3_M
   quantization requires an L4 or larger High-RAM runtime with CPU MoE offload,
-  or an A100 or H100 80 GB GPU with all layers on GPU. Upstream Strata does not
-  support nemochonk.
+  or an A100 or H100 80 GB GPU with all layers on GPU. Upstream Strata v0.2.44
+  ships strata-nemochonk (family nemochonk); this community GGUF is unpinned
+  upstream, so strata runs best-effort with vision disabled.
 sampling:
   temp: 0.7
   top_p: 0.95
@@ -173,3 +174,84 @@ tiers:
       - -ub
       - '2048'
       estimated_vram_gb: 63.5
+
+strata:
+  family: nemochonk
+  vision: false
+  tiers:
+    t4_16gb:
+      single:
+        supported: false
+        reason: The 42.04 GiB minimum IQ3_M quantization exceeds T4 VRAM and free RAM limits.
+      parallel:
+        supported: false
+        reason: The 42.04 GiB minimum IQ3_M quantization exceeds T4 VRAM and RAM limits.
+    v100_16gb:
+      single:
+        supported: false
+        reason: The 42.04 GiB minimum IQ3_M quantization leaves too little memory on a 16 GB V100 GPU with 51 GB RAM.
+      parallel:
+        supported: false
+        reason: The 42.04 GiB minimum IQ3_M quantization exceeds the V100 16 GB budget.
+    l4_24gb:
+      single:
+        supported: true
+        quant: IQ3_M
+        context: 131072
+        kv: q8_0
+        parallel: 1
+        mtp: 'off'
+        estimated_vram_gb: 19.0
+      parallel:
+        supported: false
+        reason: Disabled during CPU expert offload on an L4 24 GB GPU.
+    a100_40gb:
+      single:
+        supported: true
+        quant: IQ3_M
+        context: 262144
+        kv: q8_0
+        parallel: 1
+        mtp: 'off'
+        estimated_vram_gb: 34.0
+      parallel:
+        supported: false
+        reason: Disabled during hybrid CPU expert offload on an A100 40 GB GPU.
+    a100_80gb:
+      single:
+        supported: true
+        quant: MXFP4-Q8_0
+        fallback_quant: IQ3_M
+        context: 262144
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 62.0
+      parallel:
+        supported: true
+        quant: MXFP4-Q8_0
+        fallback_quant: IQ3_M
+        context: 262144
+        kv: q8_0
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 63.5
+    h100_80gb:
+      single:
+        supported: true
+        quant: MXFP4-Q8_0
+        fallback_quant: IQ3_M
+        context: 262144
+        kv: q8_0
+        parallel: 1
+        mtp: auto
+        estimated_vram_gb: 62.0
+      parallel:
+        supported: true
+        quant: MXFP4-Q8_0
+        fallback_quant: IQ3_M
+        context: 262144
+        kv: q8_0
+        parallel: 4
+        mtp: auto
+        estimated_vram_gb: 63.5

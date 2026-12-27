@@ -181,7 +181,7 @@
             "quant": { "type": "string", "minLength": 1 },
             "fallback_quant": { "type": ["string", "null"] },
             "context": { "type": "integer", "minimum": 4096 },
-            "kv": { "type": "string", "enum": ["int8", "q4_0", "k8v4", "fp16", "fp8"] },
+            "kv": { "type": "string", "enum": ["auto", "int8", "q8_0", "q4_0", "k8v4", "fp16", "fp8", "bf16"] },
             "parallel": { "type": "integer", "minimum": 1, "maximum": 64 },
             "mtp": { "type": "string", "enum": ["on", "off", "auto"] },
             "tune": { "type": "string", "enum": ["quick", "thorough", "skip"] },
