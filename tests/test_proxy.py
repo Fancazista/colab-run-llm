@@ -2170,8 +2170,6 @@ def test_proxy_responses_non_streaming_transparent_and_metrics() -> None:
 
 
 def test_sse_metrics_record_upstream_http_400_status() -> None:
-    """Upstream HTTP 400 on a streaming request must be recorded as 400, not 200."""
-
     class _BadRequestHandler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
