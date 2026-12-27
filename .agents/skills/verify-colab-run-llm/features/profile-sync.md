@@ -1,10 +1,10 @@
 # Profile sync and schema validation
 
-Profile sync checks that every model YAML under `profiles/<owner>/<model>.yaml` stays synchronized with `docs/models.md` model tables, `README.md` profile and GPU-tier counts, and `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 profile and tier counts). Schema validation runs separately in `src/colab_llm/profiles.py` and `tests/test_profiles.py`, and `assets/social-preview.png` is generated separately by `scripts/generate_social_preview.py`.
+Profile sync checks that every model YAML under `profiles/<owner>/<model>.yaml` stays synchronized with `docs/models.md` model tables, `README.md` profile and GPU-tier counts, `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 profile and tier counts), and `assets/social-preview.png` embedded PNG `tEXt` metadata. Schema validation runs separately in `src/colab_llm/profiles.py` and `tests/test_profiles.py`, and Pillow rendering lives in `scripts/generate_social_preview.py`.
 
 ## Sub-features
 
-- `profile-sync-check` verifies `docs/models.md`, `README.md` counts, and `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 counts) match `profiles/*/*.yaml` and tier names from `profiles/schema.json`.
+- `profile-sync-check` verifies `docs/models.md`, `README.md` counts, `notebooks/colab_serve.ipynb` (`MODEL_SLUG` and Cell 0 counts), and `assets/social-preview.png` PNG `tEXt` metadata (`colab_run_llm_profiles`, `colab_run_llm_tiers`, `colab_run_llm_render_version`) match `profiles/*/*.yaml` and tier names from `profiles/schema.json` without importing Pillow.
 - `profile-schema` validates all YAML profiles against `profiles/schema.json` (Draft 2020-12).
 - `profile-audit` enforces anti-OOM VRAM margins, no hardcoded dynamic autotune flags, and Strata compatibility rules.
 - `social-preview` renders a `1280x640` evergreen PNG matching `samuele.lol`'s OG layout from vendored `assets/fonts/`.
@@ -29,6 +29,6 @@ Preconditions:
 
 ## Gotchas
 
-- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass. It rewrites `docs/models.md`, `README.md`, and `notebooks/colab_serve.ipynb`.
+- Never run `scripts/sync_profiles.py` without `--check` during a read-only verification pass. It rewrites `docs/models.md`, `README.md`, `notebooks/colab_serve.ipynb`, and `assets/social-preview.png` (use `--force-social-preview` after bumping `SOCIAL_PREVIEW_RENDER_VERSION` or changing visual layout).
 - Always pass `--out "$EVIDENCE_DIR/social-preview.png"` when verifying `scripts/generate_social_preview.py` so the tracked `assets/social-preview.png` is not overwritten.
 - Profile slugs must match `<owner>/<model>` file paths exactly.

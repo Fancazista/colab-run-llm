@@ -53,7 +53,7 @@ Every change maps to one or more features below. Read the matching verification 
 - `KeepaliveProxyServer._fetch_upstream` returns early when `abort_event.is_set()`, and `_AbortableHTTPConnection.connect()` re-checks `abort_event` before and after `socket.create_connection()` so aborted SSE requests never open or send to upstream. This satisfies `NoRequestAfterAbort` in `.agents/skills/formal-verify-sse-proxy/`.
 - `SessionLogManager._refresh_engine_data` keeps `except Exception` around the injected `_engine_metrics_source` callback during final sync.
 - Never hardcode dynamic autotune flags (`--lazy-mode`, `--cache-ram`, `--load-mode`, `-t`, `-tb`) inside profile `extra_flags`.
-- Keep `docs/models.md` tables, `README.md` counts, and `notebooks/colab_serve.ipynb` `MODEL_SLUG` and Cell 0 profile and tier counts synced with `scripts/sync_profiles.py`.
+- Keep `docs/models.md` tables, `README.md` counts, `notebooks/colab_serve.ipynb` `MODEL_SLUG` and Cell 0 profile and tier counts, and `assets/social-preview.png` `tEXt` metadata synced with `scripts/sync_profiles.py`. (`--check` reads PNG `tEXt` chunks via stdlib without Pillow; write mode invokes `scripts/generate_social_preview.py` lazily when metadata is stale or `--force-social-preview` is passed.)
 - Keep all code-cell outputs in `notebooks/colab_serve.ipynb` empty with `outputs == []`.
 - Never edit upstream vendored reference docs under `.agents/skills/llama-cpp/` or `.agents/skills/strata/`.
 - Keep client config tests isolated with disposable `HOME`, `USERPROFILE` on Windows, and `--dsh-home`.
