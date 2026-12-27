@@ -392,6 +392,28 @@ def _read_redacted_last_line(
     return redacted[:max_chars]
 
 
+def _pick_progress_log_path(
+    log_path: Path | None,
+    progress_log_fn: Callable[[], Path | None] | None,
+) -> Path | None:
+    if progress_log_fn is None:
+        return log_path
+    candidate = progress_log_fn()
+    if candidate is None:
+        return log_path
+    if log_path is None:
+        return candidate
+    try:
+        cand_mtime_ns = candidate.stat().st_mtime_ns
+    except OSError:
+        return log_path
+    try:
+        base_mtime_ns = log_path.stat().st_mtime_ns
+    except OSError:
+        return candidate
+    return candidate if cand_mtime_ns >= base_mtime_ns else log_path
+
+
 def wait_for_server_ready(
     base_url: str,
     api_key: str,
@@ -404,6 +426,7 @@ def wait_for_server_ready(
     engine_name: str = "llama-server",
     on_progress: ProgressFn | None = None,
     progress_interval_s: float = 20.0,
+    progress_log_fn: Callable[[], Path | None] | None = None,
 ) -> dict[str, Any]:
     """Poll /health until HTTP 200, then verify authenticated GET /v1/models."""
     root = base_url.rstrip("/")
@@ -431,7 +454,11 @@ def wait_for_server_ready(
                 return models_payload
         now = time.monotonic()
         if on_progress is not None and now >= next_progress:
-            last_line = _read_redacted_last_line(log_path, [api_key, *extra_secrets])
+            secrets = [api_key, *extra_secrets]
+            chosen = _pick_progress_log_path(log_path, progress_log_fn)
+            last_line = _read_redacted_last_line(chosen, secrets)
+            if not last_line and chosen != log_path:
+                last_line = _read_redacted_last_line(log_path, secrets)
             on_progress(now - started_at, last_line)
             next_progress = now + progress_interval_s
         time.sleep(poll_interval_s)

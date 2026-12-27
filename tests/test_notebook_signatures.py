@@ -6,7 +6,9 @@ import inspect
 import json
 from pathlib import Path
 
+from colab_llm.hardware import GpuInfo
 from colab_llm.notebook_ui import render_ready_card_html
+from colab_llm.profiles import resolve_engine
 
 NOTEBOOK_PATH = Path(__file__).resolve().parent.parent / "notebooks" / "colab_serve.ipynb"
 
@@ -419,8 +421,6 @@ def test_notebook_wires_tunnel_config_and_redaction() -> None:
 
 
 def test_ready_card_persistent_badge() -> None:
-    from colab_llm.notebook_ui import render_ready_card_html
-
     common = {
         "tunnel_url": "https://llm.example.com",
         "api_key_display": "sk-test",
@@ -436,3 +436,74 @@ def test_ready_card_persistent_badge() -> None:
     }
     assert "persistent" not in render_ready_card_html(**common, tunnel_mode="quick")
     assert "persistent" in render_ready_card_html(**common, tunnel_mode="named")
+
+
+def test_notebook_cell2_keeps_engine_immutable_and_respects_cvec() -> None:
+    cell2 = _cell_source_containing("#@title Cell 2")
+    cell3 = _cell_source_containing("#@title Cell 3")
+    cell4 = _cell_source_containing("#@title Cell 4")
+    cell5 = _cell_source_containing("#@title Cell 5")
+    cell7 = _cell_source_containing("#@title Cell 7")
+
+    tree2 = ast.parse(_strip_notebook_magics(cell2))
+    assigned_engine = [
+        node
+        for node in ast.walk(tree2)
+        if (
+            isinstance(node, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == "ENGINE" for t in node.targets)
+        )
+        or (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "ENGINE"
+        )
+    ]
+    assert not assigned_engine, "Cell 2 must not mutate ENGINE"
+    assert "enable_control_vector=ENABLE_CONTROL_VECTOR" in cell2
+    assert "resolved_engine = resolve_engine(" in cell2
+
+    for label, src in [("Cell 3", cell3), ("Cell 4", cell4), ("Cell 5", cell5), ("Cell 7", cell7)]:
+        tree = ast.parse(_strip_notebook_magics(src))
+        engine_refs = [
+            node.lineno
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Name) and node.id == "ENGINE"
+        ]
+        assert not engine_refs, f"{label} should use resolved_engine, found ENGINE at {engine_refs}"
+
+    assert "Strata does not use control vectors" not in cell3
+
+    # Prove re-running Cell 2's resolve_engine assignment across model/flag changes works.
+    resolve_stmt = next(
+        n
+        for n in tree2.body
+        if isinstance(n, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "resolved_engine" for t in n.targets)
+    )
+    resolve_code = compile(ast.Module(body=[resolve_stmt], type_ignores=[]), "cell2", "exec")
+    profiles_dir = Path(__file__).resolve().parent.parent / "profiles"
+    t4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+    ns: dict[str, object] = {
+        "resolve_engine": resolve_engine,
+        "Path": lambda _p: profiles_dir,
+        "gpu": t4,
+        "ENGINE": "auto",
+        "MODE": "single",
+        "MODEL_SLUG": "alesha-pro/inkling-2-mini-gsq-rco-uncensored",
+        "ENABLE_CONTROL_VECTOR": True,
+    }
+    exec(resolve_code, ns)
+    assert ns["ENGINE"] == "auto"
+    assert ns["resolved_engine"] == "llama.cpp"
+
+    ns["ENABLE_CONTROL_VECTOR"] = False
+    exec(resolve_code, ns)
+    assert ns["ENGINE"] == "auto"
+    assert ns["resolved_engine"] == "strata"
+
+    ns["ENABLE_CONTROL_VECTOR"] = True
+    ns["MODEL_SLUG"] = "ista-daslab/qwen4-35b-a3b-gsq-rco"
+    exec(resolve_code, ns)
+    assert ns["ENGINE"] == "auto"
+    assert ns["resolved_engine"] == "strata"

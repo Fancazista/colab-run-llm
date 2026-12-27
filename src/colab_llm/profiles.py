@@ -172,8 +172,16 @@ def resolve_engine(
     mode: Mode,
     profiles_dir: Path,
     requested_engine: RequestedEngine = "auto",
+    *,
+    enable_control_vector: bool = True,
 ) -> Engine:
-    """Resolve ``auto`` to ``strata`` when supported for the model, GPU tier, and mode."""
+    """Resolve ``auto`` to ``strata`` when supported for the model, GPU tier, and mode.
+
+    Profiles with ``control_vector_filename`` route to ``llama.cpp`` under ``auto`` when
+    ``enable_control_vector`` is True: although Strata supports ``--control-vector-scaled``
+    via ``--experimental-speed-projection`` for Qwen3.8-Flash-Next, ``strata_engine.py``
+    does not wire control vectors.
+    """
     if requested_engine in ("llama.cpp", "strata"):
         return requested_engine
     if requested_engine != "auto":
@@ -186,6 +194,8 @@ def resolve_engine(
         return "llama.cpp"
     data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not strata_can_run(data):
+        return "llama.cpp"
+    if enable_control_vector and data.get("control_vector_filename"):
         return "llama.cpp"
     strata_tiers = (data.get("strata") or {}).get("tiers") or {}
     tier_cfg = strata_tiers.get(gpu.tier)
