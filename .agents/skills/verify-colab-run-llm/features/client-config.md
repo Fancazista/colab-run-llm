@@ -9,7 +9,7 @@ Client config updater writes atomic configuration updates for `pi`, Hermes Agent
 - `client-dsh` updates `~/.dsh/.credentials.yaml` and `profiles/{web,desktop}/cordis.patch.yml` under `--dsh-home` or `$DSH_HOME`.
 - `client-claude` updates `~/.claude/settings.json` or `--claude-settings` with `ANTHROPIC_BASE_URL` (without `/v1`), `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_MODEL`, and default tier model environment variables.
 - `client-connect-scripts` confirms `scripts/connect.sh` and `scripts/connect.ps1` install `uv` if missing and invoke `colab-llm-connect` from the GitHub archive tarball without requiring `git`.
-- `client-profile-caps` loads vision, reasoning, and per-thinking-level sampling metadata from `--profile <owner>/<model>`. It passes `thinking_level_map` and `sampling_by_thinking_level` to `pi` through `update_pi_models_json`, and does not pass them to `dsh`.
+- `client-profile-caps` loads vision, reasoning, and per-thinking-level sampling metadata from `--profile <owner>/<model>`. It accepts optional `--engine` (`llama.cpp` or `strata`) to validate compatibility and warn on engine or control-vector mismatches. It passes `thinking_level_map` and `sampling_by_thinking_level` to `pi` through `update_pi_models_json`, and does not pass them to `dsh`.
 - `client-remote-config-autofetch` fetches `GET <url>/v1/colab-config` using `--config-key` or `--api-key` when `--model` or `--ctx` is omitted. Explicit CLI flags override fetched values.
 
 ## How to get to it (user POV)

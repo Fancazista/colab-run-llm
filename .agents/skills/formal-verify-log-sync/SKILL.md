@@ -16,7 +16,7 @@ Read every TLC result with the pstack `/statechart` skill. Invariant violations 
 - Runner: `.agents/skills/formal-verify-log-sync/scripts/check_log_sync_spec.py`
 - Covered file: `src/colab_llm/logging_mgr.py` (`_state_lock`, `increment_counter`, `record_timing`, `record_resource_snapshot`, `_append_event`, `build_summary`, `sync`)
 - Tool: TLC (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on Java
-- sync_commit: `3c5d493e2527c995c9079c950604b1583387253c`
+- sync_commit: `ea5243cb4fc5ef511a0ccda79f3a90f621f82afb`
 
 Move `sync_commit` forward only after you confirm `LogSync.tla` matches `src/colab_llm/logging_mgr.py` at the new commit and re-run the check.
 

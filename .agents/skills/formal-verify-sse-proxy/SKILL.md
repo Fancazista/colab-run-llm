@@ -22,7 +22,7 @@ Read every TLC result with the pstack `/statechart` skill. Invariant violations 
   - `_abort_upstream` (lines 817-824)
   - `_fetch_upstream` (lines 826-846)
 - Tool: TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25
-- sync_commit: `daa5210682e1d6ccae47b53c536e2d1710ea5541`
+- sync_commit: `ea5243cb4fc5ef511a0ccda79f3a90f621f82afb`
 
 Move `sync_commit` forward only after you confirm `SseStreamProxy.tla` matches `src/colab_llm/proxy.py` at the new commit and re-run the check.
 
