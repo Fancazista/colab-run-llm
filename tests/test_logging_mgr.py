@@ -951,3 +951,18 @@ def test_sync_skips_double_redaction_and_unchanged_mirror_writes(
     assert mgr.sync(phase="periodic") is True
     assert "strata-m.engine.log" in mirror_writes
     assert "super-secret" not in (mgr.mirror_dir / "strata-m.engine.log").read_text("utf-8")
+
+
+def test_record_event_engine_ready_populates_strata_version(tmp_path: Path) -> None:
+    mgr = SessionLogManager(
+        metadata=_sample_metadata("20261227_013516_strata_ver"),
+        live_root=tmp_path / "live",
+        storage_logs_dir=None,
+        register_atexit=False,
+    )
+    mgr.record_event(
+        "engine_ready",
+        phase="startup",
+        details={"engine": "strata", "version": "strata 0.2.44 (build 0.1.96)"},
+    )
+    assert mgr.build_summary()["strata_version"] == "strata 0.2.44 (build 0.1.96)"

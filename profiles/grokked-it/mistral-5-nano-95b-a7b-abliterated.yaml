@@ -97,6 +97,10 @@ tiers:
       cache_type_k: q8_0
       cache_type_v: q8_0
       extra_flags:
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
       - -b
       - '8192'
       - -ub
@@ -115,6 +119,10 @@ tiers:
       cache_type_k: q8_0
       cache_type_v: q8_0
       extra_flags:
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       - -b
       - '8192'
       - -ub
@@ -134,6 +142,10 @@ tiers:
       cache_type_k: q8_0
       cache_type_v: q8_0
       extra_flags:
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
       - -b
       - '8192'
       - -ub
@@ -152,6 +164,10 @@ tiers:
       cache_type_k: q8_0
       cache_type_v: q8_0
       extra_flags:
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       - -b
       - '8192'
       - -ub

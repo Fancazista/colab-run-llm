@@ -75,6 +75,7 @@ Append `--client claude`, `pi`, `hermes`, or `dsh` to update a single client. Ap
 | `--model` | No | Model alias exposed by `/v1/models`. Auto-fetched from `/v1/colab-config` if omitted. |
 | `--ctx` | No | Per-slot context window in tokens. Auto-fetched from `/v1/colab-config` if omitted. |
 | `--profile` | No | Local `<owner>/<model>` slug to load vision, reasoning, and sampling metadata. |
+| `--engine` | No | `llama.cpp` or `strata`. Validates `--profile` compatibility and emits engine/control-vector warnings when omitted or mismatched. |
 | `--client` | No | `pi`, `hermes`, `dsh`, `claude`, or `all`. Defaults to `all`. |
 | `--provider-name` | No | Provider slug in `pi` `models.json` and DSH `cordis.patch.yml`. Defaults to `colab-llm`. |
 | `--dsh-home` | No | Override DeepSeek Harness home directory. Defaults to `$DSH_HOME` or `~/.dsh`. |

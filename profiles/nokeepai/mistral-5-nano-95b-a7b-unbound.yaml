@@ -89,13 +89,18 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
+      mtp_filename: MTP/mtp-Mistral-5-Nano-95B-A7B-Unbound-MXFP4.gguf
       extra_flags:
       - --no-mmproj-offload
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '3'
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 31.5
+      estimated_vram_gb: 34.8
     parallel:
       supported: true
       quant: IQ2_XXS
@@ -108,13 +113,18 @@ tiers:
       flash_attn: 'on'
       cache_type_k: q8_0
       cache_type_v: q8_0
+      mtp_filename: MTP/mtp-Mistral-5-Nano-95B-A7B-Unbound-MXFP4.gguf
       extra_flags:
       - --no-mmproj-offload
+      - --spec-type
+      - draft-mtp
+      - --spec-draft-n-max
+      - '2'
       - -b
       - '4096'
       - -ub
       - '1024'
-      estimated_vram_gb: 32.5
+      estimated_vram_gb: 35.8
   a100_80gb:
     single:
       supported: true

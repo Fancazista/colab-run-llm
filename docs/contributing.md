@@ -88,6 +88,8 @@ CI in `.github/workflows/test.yml` runs `ruff`, `sync_profiles.py --check`, `pyt
 - **`.agents/skills/strata/`** contains `SKILL.md` and `references/`, an offline Strata reference covering CLI flags, environment variables, and upstream docs.
 - **`.agents/skills/verify-colab-run-llm/`** contains `SKILL.md`, `features/`, and `scripts/verify_proxy.py` with local verification recipes and the loopback proxy script.
 - **`.agents/skills/formal-verify-sse-proxy/`** contains `SKILL.md`, `specs/SseStreamProxy.tla`, `specs/*.cfg`, and `scripts/check_proxy_spec.py`. It runs TLA+ and TLC model checking for `_ProxyHandler._handle_sse_stream`, `_stream_sse_response`, `_fetch_upstream`, and `_AbortableHTTPConnection`, checking auth ordering, error propagation, abort race, and liveness. Run it with `uv run --no-project python .agents/skills/formal-verify-sse-proxy/scripts/check_proxy_spec.py`, which requires Java and `tla2tools.jar`.
+- **`.agents/skills/formal-verify-log-sync/`** contains `SKILL.md`, `specs/LogSync.tla`, `specs/*.cfg`, and `scripts/check_log_sync_spec.py`. It verifies concurrent counter increments, event-line serialization, and atomic mirror writes in `SessionLogManager`.
+- **`.agents/skills/formal-verify-tunnel-lifecycle/`** contains `SKILL.md`, `specs/TunnelLifecycle.tla`, `specs/*.cfg`, and `scripts/check_tunnel_spec.py`. It verifies tunnel mode selection, `TUNNEL_TOKEN` handling, Named Tunnel URL stability, watchdog recovery, and `/v1/colab-config` convergence.
 
 ## Repository structure
 

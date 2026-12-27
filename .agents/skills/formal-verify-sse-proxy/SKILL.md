@@ -18,11 +18,11 @@ Read every TLC result with the pstack `/statechart` skill. Invariant violations 
   - `_is_valid_bearer` (lines 63-69)
   - `_AbortableHTTPConnection` (lines 478-497)
   - `_ProxyHandler._handle_sse_stream` (lines 768-782)
-  - `_ProxyHandler._stream_sse_response` (lines 793-915)
+  - `_ProxyHandler._stream_sse_response` (lines 793-923)
   - `_abort_upstream` (lines 817-824)
-  - `_fetch_upstream` (lines 826-846)
+  - `_fetch_upstream` (lines 826-848)
 - Tool: TLC 2.19 (`tla2tools.jar`, default `~/.local/share/tlaplus/tla2tools.jar` or `$TLA2TOOLS_JAR`) on OpenJDK 25
-- sync_commit: `daa5210682e1d6ccae47b53c536e2d1710ea5541`
+- sync_commit: `ea5243cb4fc5ef511a0ccda79f3a90f621f82afb`
 
 Move `sync_commit` forward only after you confirm `SseStreamProxy.tla` matches `src/colab_llm/proxy.py` at the new commit and re-run the check.
 
@@ -30,7 +30,7 @@ Move `sync_commit` forward only after you confirm `SseStreamProxy.tla` matches `
 
 Run this skill when a change touches:
 - Bearer auth checks on streaming SSE endpoints
-- `chunk_queue` producer and consumer handling or sentinel values (`None` and `Exception`)
+- `chunk_queue` producer and consumer handling or item values (`bytes`, `int` status, `None`, and `Exception`)
 - `abort_event`, `conn.close()`, `sock.shutdown()`, or `worker.join()`
 - `client_disconnected` and `upstream_failed` precedence in request metrics
 

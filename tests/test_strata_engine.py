@@ -713,7 +713,7 @@ def test_launch_cmd_explicit_ple_io_and_mmap_experts_overrides_win(tmp_path: Pat
             "sc117/qwen4-35b-a3b-abliterated-ud",
             GpuInfo("L4", 23034, "8.9", "sm_89", "l4_24gb", "580.65.06"),
             True,
-            "on",
+            "off",
         ),
         ("sc117/qwen4-35b-a3b-abliterated-strata", T4, True, "off"),
         ("davidau/inkling-2-mini-26b", T4, True, "off"),
@@ -1322,3 +1322,43 @@ def test_latest_strata_log_path_picks_newest_non_empty_log(tmp_path: Path):
     srv_log.write_text("server listening\n", encoding="utf-8")
     os.utime(srv_log, (500.0, 500.0))
     assert strata_engine.latest_strata_log_path(env) == srv_log
+
+
+def test_strata_vision_override_disables_vision_despite_mmproj(tmp_path: Path) -> None:
+    from colab_llm.profiles import resolve_profile
+
+    gpu = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb", "580.82.07")
+    profile = resolve_profile(
+        "sc117/qwen4-35b-a3b-abliterated-ud",
+        gpu,
+        "single",
+        Path("profiles"),
+        engine="strata",
+    )
+    assert profile.has_vision is True
+    assert profile.strata is not None
+    assert profile.strata.vision is False
+    cmd = strata_engine.build_strata_launch_cmd(
+        Path("/usr/bin/strata"),
+        profile,
+        tmp_path / "model",
+        tmp_path / "data",
+        port=18080,
+        enable_vision=True,
+    )
+    idx = cmd.index("--vision")
+    assert cmd[idx + 1] == "off"
+
+
+def test_build_strata_env_sets_qwen4_mtp_sidecar(tmp_path: Path) -> None:
+    gpu = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb", "580.82.07")
+    sidecar = tmp_path / "mtp-rt-blk40"
+    env = strata_engine.build_strata_env(
+        "test-key",
+        gpu,
+        base_env={},
+        mtp_sidecar=sidecar,
+    )
+    assert env["STRATA_QWEN4_MTP_SIDECAR"] == str(sidecar)
+    env_no_sidecar = strata_engine.build_strata_env("test-key", gpu, base_env={})
+    assert "STRATA_QWEN4_MTP_SIDECAR" not in env_no_sidecar

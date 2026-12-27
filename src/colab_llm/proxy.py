@@ -799,7 +799,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             inject_include_usage=proxy._inject_include_usage,
             telemetry_enabled=telemetry_enabled,
         )
-        chunk_queue: queue.Queue[bytes | None | Exception] = queue.Queue()
+        chunk_queue: queue.Queue[bytes | int | None | Exception] = queue.Queue()
         upstream_headers = _build_upstream_headers(
             self.headers,
             proxy._upstream_host,
@@ -829,6 +829,8 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             try:
                 conn.request(self.command, self.path, body=upstream_body, headers=upstream_headers)
                 resp = conn.getresponse()
+                if not abort_event.is_set():
+                    chunk_queue.put(resp.status)
                 while not abort_event.is_set():
                     chunk = resp.read1(4096)
                     if not chunk:
@@ -851,6 +853,7 @@ class _ProxyHandler(BaseHTTPRequestHandler):
 
         client_disconnected = False
         upstream_failed = False
+        upstream_status: int | None = None
         next_keepalive = time.monotonic() + proxy._keepalive_interval_s
         try:
             while True:
@@ -869,6 +872,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                     continue
 
                 next_keepalive = time.monotonic() + proxy._keepalive_interval_s
+                if isinstance(item, int) and not isinstance(item, bool):
+                    upstream_status = item
+                    continue
                 if item is None:
                     if collector is not None:
                         tail = collector.flush()
@@ -904,7 +910,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
                         endpoint=endpoint,
                         model=model,
                         stream=True,
-                        status_code=502 if upstream_failed else 200,
+                        status_code=502
+                        if upstream_failed
+                        else (upstream_status if upstream_status is not None else 200),
                         ttft_ms=collector.ttft_ms,
                         total_duration_ms=total_ms,
                         timings=collector.timings,
