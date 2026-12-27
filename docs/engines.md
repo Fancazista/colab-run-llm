@@ -26,7 +26,7 @@ On a T4 Free runtime with `ista-daslab/qwen4-35b-a3b-gsq-rco` at `IQ2_S`, Strata
 
 ### `strata:` YAML section
 
-Optional `family` and `build_prefix` name Strata's own build using `--family qwen4-35b-a3b --model GSQ-RCO-<quant>`. Then define each tier and mode. A missing tier means unsupported on Strata:
+Optional `family`, `build_prefix`, and `vision` (`true`, `false`, or `null` to override `mmproj_filename` when Strata lacks a reader for that build) sit at the top of `strata:`. `build_strata_env(..., mtp_sidecar=...)` passes `STRATA_QWEN4_MTP_SIDECAR` in the process environment, never via `--set`. Then define each tier and mode. A missing tier means unsupported on Strata:
 
 - `quant`, `fallback_quant`
 - `context` in total tokens shared by all slots. Strata receives `context / parallel` per slot because every Strata slot reserves the full `--context`.
@@ -35,6 +35,7 @@ Optional `family` and `build_prefix` name Strata's own build using `--family qwe
 - `mtp` set to `on`, `off`, or `auto`
 - `tune` set to `quick`, `thorough`, or `skip`
 - `effort` set to `off`, `low`, `high`, or `xhigh`
+- `mtp_filename`, `mtp_repo`, `ple_filename`, `ple_repo` (optional per-mode sidecar overrides)
 - `set` with extra `NAME=value` engine settings for `--set`
 - `estimated_vram_gb`
 
@@ -47,7 +48,7 @@ The notebook has 8 cells, **Cell 0** through **Cell 6** in order, plus the optio
 | Cell | Title | What it does |
 | :--- | :--- | :--- |
 | **Cell 0** | Bootstrap repository and dependencies | Shallow-clones `REPO_URL` at `REPO_BRANCH`, defaulting to `main`, into `/content/colab-run-llm`. On re-run, it fetches and checks out that branch. It installs missing `PyYAML`, `jsonschema`, and `huggingface_hub` packages and adds `src/` to `sys.path`. It runs `git` anonymously first with `GIT_TERMINAL_PROMPT=0` and reads `GITHUB_TOKEN` from Colab Secrets only as a fallback if `clone` or `fetch` fails. |
-| **Cell 1** | Session parameters | Declares runtime knobs: `MODEL_SLUG`, `MODE` as `single` or `parallel`, `ENGINE` as `auto`, `llama.cpp`, or `strata`, `STRATA_VERSION` as `latest` or a tag like `v0.2.29`, `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` as `drive` or `none`, `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` as `cached_or_latest` or `latest`, `PORT` at `18080`, `PROXY_PORT` at `18081`, `MAX_INPUT_TOKENS` with `0` disabled, `MASK_API_KEY` at `True`, `ENABLE_VISION` at `True`, `ENABLE_CONTROL_VECTOR` at `True`, and `ENABLE_BACKEND_SAMPLING` at `True`. |
+| **Cell 1** | Session parameters | Declares runtime knobs: `MODEL_SLUG`, `MODE` as `single` or `parallel`, `ENGINE` as `auto`, `llama.cpp`, or `strata`, `STRATA_VERSION` as `latest` or a tag like `v0.2.29`, `USE_DRIVE`, `ENABLE_ANALYTICS`, `LOG_STORAGE` as `drive` or `none`, `PREFER_LOCAL_SSD`, `LLAMA_RELEASE_TAG` as `cached_or_latest` or `latest`, `PORT` at `18080`, `PROXY_PORT` at `18081`, `MAX_INPUT_TOKENS` with `0` disabled, `MASK_API_KEY` at `True`, `ENABLE_CHAT_UI` at `True`, `ENABLE_VISION` at `True`, `ENABLE_CONTROL_VECTOR` at `True`, and `ENABLE_BACKEND_SAMPLING` at `True`. |
 | **Cell 2** | Storage setup, detect GPU, and resolve profile | Conditionally mounts Google Drive only when `USE_DRIVE` is `True`, or when `ENABLE_ANALYTICS` is `True` and `LOG_STORAGE == "drive"`. Runs `detect_gpu_and_metrics()` using one `nvidia-smi` call with a `detect_gpu()` fallback, `resolve_profile()`, and `load_session_secrets()`. It passes the pre-parsed GPU dicts into `collect_hardware_profile()` and `collect_resource_snapshot()` before initializing `SessionLogManager`, or sets `log_mgr = None` when `ENABLE_ANALYTICS = False`. |
 | **Cell 3** | Prepare binaries and GGUF model | Uses `ThreadPoolExecutor` with `4` workers, or `5` when a native `.strata` profile needs `ensure_strata_tokenizer()` concurrently. Resolves `llama-server` from Drive cache, the official Ubuntu CUDA 12.8 precompiled release, or a CMake source build. Resolves Strata from the installed binary, Drive cache, or upstream `install.sh`. Fetches `cloudflared` and pre-starts the Quick or Named tunnel, restores `nv-cache` when `USE_DRIVE and ENGINE == "llama.cpp"`, and calls `download_model_bundle_to_drive()` plus SSD staging. The bundle download fetches weights and sidecars concurrently and calls `HfApi.list_repo_files()` once per unique uncached repo. Re-running stops the earlier tunnel first and skips copying already-staged files. |
 | **Cell 4** | Start the engine, keepalive proxy, and tunnel | Launches the selected engine on `127.0.0.1:18080` and `KeepaliveProxyServer` on `127.0.0.1:18081`, reuses the pre-started tunnel, polls `/health` plus authenticated `/v1/models`, verifies public tunnel auth with `401` unauthenticated and `200` with Bearer, and prints ready-to-paste `update_clients.py`, `pi`, Hermes, and DeepSeek Harness config snippets. Re-running stops the earlier proxy and engine first. |
