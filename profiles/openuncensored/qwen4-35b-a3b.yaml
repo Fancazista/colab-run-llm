@@ -13,47 +13,11 @@ sampling:
 tiers:
   t4_16gb:
     single:
-      supported: true
-      quant: Q4_K_M
-      fallback_quant: null
-      ngl: 99
-      ctx_size: 65536
-      parallel: 1
-      continuous_batching: false
-      cache_reuse: null
-      flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
-      extra_flags:
-      - --n-cpu-moe
-      - '22'
-      - --no-mmproj-offload
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      estimated_vram_gb: 12.6
+      supported: false
+      reason: The smallest quant in this repo (Q4_K_M, 33.53 GiB) plus mmproj (0.84 GiB) exceeds free Colab T4 combined VRAM and RAM. Use bartowski/openuncensored-qwen4-35b-a3b on T4.
     parallel:
-      supported: true
-      quant: Q4_K_M
-      fallback_quant: null
-      ngl: 99
-      ctx_size: 65536
-      parallel: 2
-      continuous_batching: true
-      cache_reuse: 256
-      flash_attn: 'on'
-      cache_type_k: q8_0
-      cache_type_v: q8_0
-      extra_flags:
-      - --n-cpu-moe
-      - '24'
-      - --no-mmproj-offload
-      - -b
-      - '1024'
-      - -ub
-      - '256'
-      estimated_vram_gb: 12.5
+      supported: false
+      reason: The smallest quant in this repo (Q4_K_M, 33.53 GiB) plus mmproj (0.84 GiB) exceeds free Colab T4 combined VRAM and RAM. Use bartowski/openuncensored-qwen4-35b-a3b on T4.
   v100_16gb:
     single:
       supported: true
