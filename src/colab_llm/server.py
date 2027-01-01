@@ -214,6 +214,18 @@ def _post_extra_tuning_flags(
     return flags
 
 
+def _paths_size_gb(paths: Sequence[Path]) -> float | None:
+    total = 0
+    seen = False
+    for path in paths:
+        try:
+            total += path.stat().st_size
+            seen = True
+        except OSError:
+            continue
+    return (total / (1024.0**3)) if seen else None
+
+
 def build_llama_server_cmd(
     binary: Path,
     profile: ResolvedProfile,
@@ -262,12 +274,14 @@ def build_llama_server_cmd(
         "-cmoe",
     )
     has_mtp = _has_flag(profile.extra_flags, "--spec-draft-model", "-md", "--model-draft")
+    model_size_gb = _paths_size_gb(model_res.shard_paths or (model_res.model_path,))
     decision = compute_autotune_decision(
         system_ram_gb=system_ram_gb,
         available_ram_gb=available_ram_gb,
         vram_mb=vram_mb,
         physical_cores=physical_cores,
         ple_size_gb=ple_size_gb,
+        model_size_gb=model_size_gb,
         use_no_mmap=model_res.use_no_mmap,
         has_cpu_offload=has_cpu_offload,
         cuda_arch=cuda_arch,

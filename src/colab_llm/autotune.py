@@ -33,6 +33,7 @@ def compute_autotune_decision(
     vram_mb: int | None = None,
     physical_cores: int | None = None,
     ple_size_gb: float = 0.0,
+    model_size_gb: float | None = None,
     use_no_mmap: bool = False,
     has_cpu_offload: bool = False,
     cuda_arch: str | None = None,
@@ -72,8 +73,15 @@ def compute_autotune_decision(
         load_mode = "mmap"
         reasons.append("load_mode=mmap (required by lazy_mode=on)")
     elif has_cpu_offload:
-        load_mode = "none"
-        reasons.append("load_mode=none (cpu offload without lazy_mode=on)")
+        required_gb = (model_size_gb + 6.0) if model_size_gb is not None else 24.0
+        if effective_avail_gb is not None and effective_avail_gb >= required_gb:
+            load_mode = "none"
+            reasons.append(
+                f"load_mode=none (cpu offload fits: avail={effective_avail_gb:.1f}GB >= {required_gb:.1f}GB)"
+            )
+        else:
+            load_mode = "mmap"
+            reasons.append("load_mode=mmap (cpu offload on tight or unknown RAM)")
 
     if effective_avail_gb is None or effective_avail_gb < 20.0:
         cache_ram_mb = 0

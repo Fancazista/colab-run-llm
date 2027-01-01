@@ -193,3 +193,50 @@ def test_autotune_sets_batch_and_80gb_moe_cache_from_vram():
     assert a100_80.batch_size == 4096
     assert a100_80.ubatch_size == 1024
     assert a100_80.moe_cache_mib == 2048
+
+
+def test_cpu_offload_without_ple_uses_mmap_on_tight_or_unknown_ram():
+    t4_tight = compute_autotune_decision(
+        system_ram_gb=12.7,
+        available_ram_gb=10.5,
+        vram_mb=15360,
+        physical_cores=1,
+        ple_size_gb=0.0,
+        model_size_gb=33.53,
+        use_no_mmap=False,
+        has_cpu_offload=True,
+    )
+    assert t4_tight.load_mode == "mmap"
+
+    insufficient_for_model = compute_autotune_decision(
+        system_ram_gb=36.0,
+        available_ram_gb=30.0,
+        vram_mb=15360,
+        ple_size_gb=0.0,
+        model_size_gb=33.53,
+        use_no_mmap=False,
+        has_cpu_offload=True,
+    )
+    assert insufficient_for_model.load_mode == "mmap"
+
+    unknown_ram = compute_autotune_decision(
+        system_ram_gb=None,
+        available_ram_gb=None,
+        vram_mb=15360,
+        ple_size_gb=0.0,
+        model_size_gb=None,
+        use_no_mmap=False,
+        has_cpu_offload=True,
+    )
+    assert unknown_ram.load_mode == "mmap"
+
+    fits_in_ram = compute_autotune_decision(
+        system_ram_gb=51.0,
+        available_ram_gb=46.0,
+        vram_mb=15360,
+        ple_size_gb=0.0,
+        model_size_gb=15.84,
+        use_no_mmap=False,
+        has_cpu_offload=True,
+    )
+    assert fits_in_ram.load_mode == "none"

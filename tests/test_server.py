@@ -56,7 +56,7 @@ def test_build_llama_server_cmd_never_includes_api_key_and_sets_required_flags()
     assert "-ot" in cmd and ".ffn_.*_exps.=CPU" in cmd
 
 
-def test_build_llama_server_cmd_uses_dio_for_local_ssd_when_tensor_override_present():
+def test_build_llama_server_cmd_uses_mmap_for_local_ssd_when_ram_unknown():
     prof = _sample_profile(parallel=1, cache_reuse=None)
     mres = ModelPathResult(
         model_path=Path("/content/models/m.gguf"),
@@ -66,7 +66,7 @@ def test_build_llama_server_cmd_uses_dio_for_local_ssd_when_tensor_override_pres
     )
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres)
     assert cmd.count("--load-mode") == 1
-    assert cmd[cmd.index("--load-mode") + 1] == "none"
+    assert cmd[cmd.index("--load-mode") + 1] == "mmap"
     assert cmd.count("--no-warmup") == 1
     assert "-ot" in cmd
 
@@ -84,6 +84,31 @@ def test_build_cmd_cpu_offload_without_ple_uses_autotune_load_mode_none():
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, available_ram_gb=48.0)
     assert cmd.count("--load-mode") == 1
     assert cmd[cmd.index("--load-mode") + 1] == "none"
+
+
+def test_build_cmd_cpu_offload_sums_shard_sizes_for_load_mode_gate(tmp_path: Path):
+    shard1 = tmp_path / "m-00001-of-00002.gguf"
+    shard2 = tmp_path / "m-00002-of-00002.gguf"
+    # Use sparse files so the test is instant while reporting real st_size values.
+    with shard1.open("wb") as fh:
+        fh.truncate(12 * 1024**3)
+    with shard2.open("wb") as fh:
+        fh.truncate(12 * 1024**3)
+    base = _sample_profile(parallel=1, cache_reuse=None)
+    prof = ResolvedProfile(**{**base.__dict__, "extra_flags": ("--n-cpu-moe", "4")})
+    mres = ModelPathResult(
+        model_path=shard1,
+        shard_paths=(shard1, shard2),
+        use_no_mmap=False,
+        source="local_ssd",
+        ple_path=None,
+    )
+    # 24 GiB total + 6 GiB overhead = 30 GiB required > 28 GiB available -> mmap
+    cmd_tight = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, available_ram_gb=28.0)
+    assert cmd_tight[cmd_tight.index("--load-mode") + 1] == "mmap"
+    # 32 GiB available >= 30 GiB required -> none
+    cmd_roomy = build_llama_server_cmd(Path("/bin/llama-server"), prof, mres, available_ram_gb=32.0)
+    assert cmd_roomy[cmd_roomy.index("--load-mode") + 1] == "none"
 
 
 @pytest.mark.parametrize("spec_flag", ["--spec-type", "--spec-type=ngram-simple", "--spec-default"])
@@ -695,7 +720,7 @@ def test_build_cmd_emits_ple_and_skips_dio_when_ple_present() -> None:
 
     cmd = build_llama_server_cmd(Path("/bin/llama-server"), profile, model_res)
     assert "--ple" in cmd and cmd[cmd.index("--ple") + 1] == str(ple)
-    assert "--load-mode" in cmd and cmd[cmd.index("--load-mode") + 1] == "none"
+    assert "--load-mode" in cmd and cmd[cmd.index("--load-mode") + 1] == "mmap"
 
 
 def test_build_llama_server_cmd_injects_cache_ram_zero_on_low_ram(tmp_path) -> None:

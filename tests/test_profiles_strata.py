@@ -19,6 +19,7 @@ from colab_llm.profiles import (
 PROFILES_DIR = Path("profiles")
 ISTA = "ista-daslab/qwen4-35b-a3b-gsq-rco"
 T4 = GpuInfo("Tesla T4", 15360, "7.5", "sm_75", "t4_16gb")
+L4 = GpuInfo("NVIDIA L4", 23034, "8.9", "sm_89", "l4_24gb")
 
 
 def _write_ista_copy(tmp_path: Path, mutate) -> None:
@@ -127,8 +128,8 @@ def test_removed_dead_strata_blocks_have_no_strata_section(slug: str):
     data = yaml.safe_load((PROFILES_DIR / f"{slug}.yaml").read_text(encoding="utf-8"))
     assert "strata" not in data
     with pytest.raises(ValueError, match=r"has no 'strata' section"):
-        resolve_profile(slug, T4, "single", PROFILES_DIR, engine="strata")
-    assert resolve_profile(slug, T4, "single", PROFILES_DIR).strata is None
+        resolve_profile(slug, L4, "single", PROFILES_DIR, engine="strata")
+    assert resolve_profile(slug, L4, "single", PROFILES_DIR).strata is None
 
 
 def test_sc117_ud_strata_excludes_builds_absent_from_strata():

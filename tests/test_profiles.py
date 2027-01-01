@@ -153,17 +153,10 @@ def test_qwen4_uses_mix_quants_and_full_gpu_on_a100():
     a100_40 = GpuInfo("NVIDIA A100-SXM4-40GB", 40960, "8.0", "sm_80", "a100_40gb")
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
 
-    p_t4 = resolve_profile("orcarouter/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
-    assert p_t4.quant == "Mix-31G"
-    assert p_t4.fallback_quant == "Mix-33G"
-    assert "--n-cpu-moe" in p_t4.extra_flags and "--no-mmproj-offload" in p_t4.extra_flags
-    assert p_t4.estimated_vram_gb == 12.2
-
-    p_t4_par = resolve_profile("orcarouter/qwen4-35b-a3b", t4, "parallel", PROFILES_DIR)
-    assert p_t4_par.cache_type_k == "q8_0"
-    assert p_t4_par.cache_type_v == "q8_0"
-    assert "--n-cpu-moe" in p_t4_par.extra_flags and "--no-mmproj-offload" in p_t4_par.extra_flags
-    assert p_t4_par.estimated_vram_gb == 12.8
+    with pytest.raises(ValueError, match="not supported"):
+        resolve_profile("orcarouter/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
+    with pytest.raises(ValueError, match="not supported"):
+        resolve_profile("orcarouter/qwen4-35b-a3b", t4, "parallel", PROFILES_DIR)
 
     p_a40 = resolve_profile("orcarouter/qwen4-35b-a3b", a100_40, "single", PROFILES_DIR)
     assert p_a40.quant == "Mix-33G"
@@ -494,19 +487,15 @@ def test_openuncensored_qwen4_profile_across_tiers():
     a100_80 = GpuInfo("NVIDIA A100-SXM4-80GB", 81920, "8.0", "sm_80", "a100_80gb")
     h100 = GpuInfo("NVIDIA H100 80GB HBM3", 81559, "9.0", "sm_90", "h100_80gb")
 
-    p_t4 = resolve_profile("openuncensored/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
-    assert p_t4.hf_repo == "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
-    assert p_t4.filename_contains is None
-    assert p_t4.mmproj_filename == "mmproj-F16.gguf"
-    assert p_t4.mtp_filename is None
-    assert p_t4.quant == "Q4_K_M"
-    assert p_t4.fallback_quant is None
-    assert p_t4.ctx_size == 65536
-    assert "--n-cpu-moe" in p_t4.extra_flags and "--no-mmproj-offload" in p_t4.extra_flags
-    assert "--spec-type" not in p_t4.extra_flags
-    assert p_t4.estimated_vram_gb == 12.6
+    with pytest.raises(ValueError, match="not supported"):
+        resolve_profile("openuncensored/qwen4-35b-a3b", t4, "single", PROFILES_DIR)
+    with pytest.raises(ValueError, match="not supported"):
+        resolve_profile("openuncensored/qwen4-35b-a3b", t4, "parallel", PROFILES_DIR)
 
     p_v100_par = resolve_profile("openuncensored/qwen4-35b-a3b", v100, "parallel", PROFILES_DIR)
+    assert p_v100_par.hf_repo == "OpenUncensored/Qwen4-35B-A3B-Uncensored-GGUF"
+    assert p_v100_par.filename_contains is None
+    assert p_v100_par.mmproj_filename == "mmproj-F16.gguf"
     assert p_v100_par.flash_attn == "auto"
     assert p_v100_par.parallel == 2
     assert p_v100_par.mtp_filename is None
